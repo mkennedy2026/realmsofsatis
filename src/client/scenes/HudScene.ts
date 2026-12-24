@@ -139,7 +139,7 @@ export class HudScene extends Phaser.Scene {
     const touchDevice = !this.sys.game.device.os.desktop || window.matchMedia('(pointer: coarse)').matches;
 
     if (screen === 'title') {
-      lines.push({ text: 'REALMFALL', size: Math.min(62, (width / u) * 0.11), color: '#e6d9bd', gap: 0 });
+      lines.push({ text: 'REALMS OF SATIS', size: Math.min(50, (width / u) * 0.072), color: '#e6d9bd', gap: 0 });
       lines.push({ text: 'The Keep in the Pine Wood', size: 17, color: '#a8261b', gap: 4 });
       if (touchDevice) {
         lines.push({ text: 'Left thumb moves. STRIKE and SHIELD on the right.\nBest played on a computer with keyboard and mouse.', size: 14, color: '#c5b9a1', font: BODY, gap: 30 });
@@ -236,13 +236,16 @@ export class HudScene extends Phaser.Scene {
     if (stamp !== this.mapStamp) {
       this.mapStamp = stamp;
       this.map.clear();
+      const guarded = new Set(state.enemies.map((e) => e.roomId));
       this.map.fillStyle(0x0c0908, 0.55).fillRect(ox - 4 * u, top - 4 * u, w * s + 8 * u, h * s + 8 * u);
       for (let ty = y0; ty < y0 + h; ty++) {
         for (let tx = x0; tx < x0 + w; tx++) {
           if (!isFloorTile(d.tiles[ty * d.width + tx])) continue;
           const room = d.rooms.find((r) => tx >= r.x0 && tx <= r.x1 && ty >= r.y0 && ty <= r.y1);
           const rs = room && state.rooms[room.id];
-          const color = !room ? 0x4a4338 : rs!.cleared ? 0x7d735f : rs!.entered ? 0x6d3129 : 0x39332b;
+          // A room nobody guards is as good as cleared once you have seen it.
+          const safe = rs && (rs.cleared || (rs.entered && !guarded.has(room!.id)));
+          const color = !room ? 0x4a4338 : safe ? 0x7d735f : rs!.entered ? 0x6d3129 : 0x39332b;
           this.map.fillStyle(color, 0.95).fillRect(ox + (tx - x0) * s, top + (ty - y0) * s, s + 0.5, s + 0.5);
         }
       }

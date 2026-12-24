@@ -10,9 +10,10 @@ import { attackOf, attackPhase, inSwing, strike } from './combat';
 import { CLASSES } from './data/classes';
 import { ENEMIES } from './data/enemies';
 import type { Dungeon } from './dungeon/types';
+import { cleanInput } from './input';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
-import { NO_INPUT, type ClassId, type Entity, type PlayerId, type PlayerInput, type PlayerState, type SimEvent, type WorldState } from './types';
+import type { ClassId, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -123,7 +124,10 @@ export class Simulation {
     const s = this.state;
     s.tick++;
 
-    for (const p of s.players) updatePlayer(p, inputs[p.playerId] ?? { ...NO_INPUT, aim: p.facing }, this.map, dt, events);
+    for (const p of s.players) {
+      const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
+      updatePlayer(p, cleanInput(raw, p.facing), this.map, dt, events);
+    }
 
     const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt };
     for (const e of s.enemies) updateEnemy(e, ai);

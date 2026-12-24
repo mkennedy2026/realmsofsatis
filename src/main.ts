@@ -45,7 +45,7 @@ async function start(): Promise<void> {
   });
 
   // A handle for automated play-testing.
-  (window as unknown as { realmfall: Phaser.Game }).realmfall = game;
+  (window as unknown as { realmsOfSatis: Phaser.Game }).realmsOfSatis = game;
 }
 
 void start();

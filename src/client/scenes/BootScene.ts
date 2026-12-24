@@ -1,8 +1,24 @@
+/** Loads the art. A dropped download is tried again; the game never starts with pieces missing. */
 import Phaser from 'phaser';
 
+const ATLASES = ['knight', 'skeleton', 'bandit', 'armored', 'props'];
+const IMAGES = ['floor_flagstone', 'floor_planks', 'floor_earth', 'wall_cap', 'wall_face'];
+const SHEETS = { flame: { frameWidth: 56, frameHeight: 88 }, blood: { frameWidth: 128, frameHeight: 128 } };
+const TRIES = 4;
+
 export class BootScene extends Phaser.Scene {
+  private attempt = 1;
+
   constructor() {
     super('boot');
+  }
+
+  init(data: { attempt?: number }): void {
+    this.attempt = data.attempt ?? 1;
+  }
+
+  private missing(): string[] {
+    return [...ATLASES, ...IMAGES, ...Object.keys(SHEETS)].filter((key) => !this.textures.exists(key));
   }
 
   preload(): void {
@@ -14,16 +30,31 @@ export class BootScene extends Phaser.Scene {
       bar.fillStyle(0x241c18).fillRect((width - w) / 2, height / 2, w, 6);
       bar.fillStyle(0x7d1a14).fillRect((width - w) / 2, height / 2, w * p, 6);
     });
-    this.load.on('loaderror', (file: Phaser.Loader.File) => console.error('Failed to load', file.key));
 
     this.load.setPath('assets/');
-    for (const atlas of ['knight', 'skeleton', 'bandit', 'armored', 'props']) this.load.multiatlas(atlas, `${atlas}.json`);
-    for (const image of ['floor_flagstone', 'floor_planks', 'floor_earth', 'wall_cap', 'wall_face']) this.load.image(image, `${image}.webp`);
-    this.load.spritesheet('flame', 'flame.webp', { frameWidth: 56, frameHeight: 88 });
-    this.load.spritesheet('blood', 'blood.webp', { frameWidth: 128, frameHeight: 128 });
+    const wanted = new Set(this.missing());
+    for (const key of ATLASES) {
+      if (!wanted.has(key)) continue;
+      this.cache.json.remove(key); // left behind if only its picture was lost
+      this.load.multiatlas(key, `${key}.json`);
+    }
+    for (const key of IMAGES) if (wanted.has(key)) this.load.image(key, `${key}.webp`);
+    for (const [key, frame] of Object.entries(SHEETS)) if (wanted.has(key)) this.load.spritesheet(key, `${key}.webp`, frame);
   }
 
   create(): void {
-    this.scene.start('dungeon');
+    if (this.missing().length === 0) {
+      this.scene.start('dungeon');
+    } else if (this.attempt < TRIES) {
+      this.time.delayedCall(400 * 2 ** this.attempt, () => this.scene.restart({ attempt: this.attempt + 1 }));
+    } else {
+      const { width, height } = this.scale;
+      this.add
+        .text(width / 2, height / 2 - 40, 'Part of the game did not download.\nCheck your connection, then click or tap to try again.', {
+          fontFamily: 'Georgia, serif', fontSize: `${Math.round(16 / this.scale.zoom)}px`, color: '#c5b9a1', align: 'center', wordWrap: { width: width * 0.9 },
+        })
+        .setOrigin(0.5, 1);
+      this.input.once('pointerup', () => this.scene.restart({ attempt: 1 }));
+    }
   }
 }

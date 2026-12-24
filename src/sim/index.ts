@@ -3,6 +3,7 @@ export { Simulation, TICK, TICK_RATE } from './world';
 export { attackOf, attackPhase, attackDuration } from './combat';
 export { CLASSES } from './data/classes';
 export { ENEMIES } from './data/enemies';
+export { cleanInput } from './input';
 export { buildKeep } from './dungeon/keep';
 export * from './dungeon/types';
 export * from './types';

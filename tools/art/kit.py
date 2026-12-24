@@ -1,5 +1,5 @@
 """
-Shared Blender helpers for Realmfall's pre-rendered art.
+Shared Blender helpers for Realms of Satis's pre-rendered art.
 
 Everything is built from code (no .blend files): small mesh builders, a set of
 weathered medieval materials, a light rig, a two-bone IK rig and a renderer that

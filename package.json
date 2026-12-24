@@ -1,14 +1,15 @@
 {
-  "name": "realmfall",
+  "name": "realms-of-satis",
   "private": true,
-  "version": "0.1.0",
-  "description": "A top-down medieval dungeon crawler. Prototype.",
+  "version": "1.0.0",
+  "description": "Realms of Satis: a top-down medieval dungeon crawler.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "stress": "STRESS_GAMES=500 vitest run tests/stress.test.ts"
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",
@@ -19,5 +20,8 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

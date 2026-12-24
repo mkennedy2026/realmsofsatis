@@ -48,8 +48,9 @@ export class Controls {
       window.focus();
       if (p.wasTouch) return this.touchDown(p);
       this.mouseAim = true;
-      if (p.rightButtonDown()) this.blockLatch = true;
-      else this.attackLatch = true;
+      // The button that was just pressed, not the ones already held: you may strike from behind the shield.
+      if (p.button === 2) this.blockLatch = true;
+      else if (p.button === 0) this.attackLatch = true;
     });
     scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.wasTouch) this.mouseAim = true;

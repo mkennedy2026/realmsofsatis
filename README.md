@@ -1,8 +1,10 @@
-# Realmfall
+# Realms of Satis
 
-A top-down medieval dungeon crawler, built with Phaser and TypeScript. This is the
-first prototype: one knight, one keep in a black pine wood, and everything in it
-trying to kill you.
+A top-down medieval dungeon crawler, built with Phaser and TypeScript. One
+knight, one keep in a black pine wood, and everything in it trying to kill you.
+
+See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
+[ROADMAP.md](ROADMAP.md) for the way to online co-op.
 
 ## Play
 
@@ -29,12 +31,13 @@ A red arc on the floor shows where an enemy's blow is about to land.
 
 ## Run it locally
 
-Needs Node 20 or newer.
+Needs Node 20.19 or newer.
 
 ```bash
 npm install
 npm run dev        # play at the address it prints
 npm test           # rules tests, including a scripted player who plays it through
+npm run stress     # 500 erratic games, a couple of minutes
 npm run build      # type-check and build into dist/
 ```
 
@@ -49,12 +52,13 @@ src/
     ai.ts         enemy behaviour (rush, skirmish, heavy)
     collision.ts  walls and furniture
     nav.ts        path finding
+    input.ts      checks every input before the rules see it
     data/         classes and enemy stats
     dungeon/      map format, a small map builder, and the keep itself
   net/        Session: the only thing the client talks to
   client/     Phaser: drawing, lighting, HUD, input
 tools/art/    Blender scripts that model and render every figure and prop
-tests/        rules tests
+tests/        rules and stress tests
 ```
 
 The rule that keeps it extendable: **`sim/` decides what happens, `client/` only
@@ -103,7 +107,7 @@ python3 render_characters.py knight skeleton bandit armored   # slow on a CPU
 python3 pack.py
 ```
 
-## Not in this prototype
+## Not in this version
 
 Online play, sound, saving, other classes, bosses, loot and equipment, and
 generated dungeons.

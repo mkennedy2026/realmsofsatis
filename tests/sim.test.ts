@@ -3,11 +3,12 @@ import { CollisionMap } from '../src/sim/collision';
 import { strike } from '../src/sim/combat';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { buildKeep } from '../src/sim/dungeon/keep';
-import { isFloor, type Dungeon } from '../src/sim/dungeon/types';
+import type { Dungeon } from '../src/sim/dungeon/types';
 import { Nav } from '../src/sim/nav';
 import type { EnemyState, EnemyTypeId, PlayerInput, SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
+import { overlapsWall } from './invariants';
 
 const still = (aim = 0): PlayerInput => ({ moveX: 0, moveY: 0, aim, attack: false, block: false });
 
@@ -24,18 +25,6 @@ function run(sim: Simulation, seconds: number, input: () => PlayerInput): SimEve
   const events: SimEvent[] = [];
   for (let i = 0; i < Math.round(seconds * 60); i++) events.push(...sim.step({ p1: input() }));
   return events;
-}
-
-function overlapsWall(d: Dungeon, x: number, y: number, r: number): boolean {
-  for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++) {
-    for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
-      if (isFloor(d, tx, ty)) continue;
-      const cx = Math.max(tx, Math.min(x, tx + 1));
-      const cy = Math.max(ty, Math.min(y, ty + 1));
-      if (Math.hypot(x - cx, y - cy) < r - 1e-3) return true;
-    }
-  }
-  return false;
 }
 
 describe('the keep', () => {
