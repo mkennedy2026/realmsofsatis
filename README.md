@@ -10,24 +10,36 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 
 | Action | Keys |
 | --- | --- |
-| Move | `W` `A` `S` `D` (or arrows) |
+| Move | `W` `A` `S` `D` or arrows |
 | Aim | Mouse |
-| Strike | Left click, `J` or `Space` |
-| Raise shield | Right click, `K` or `Shift` |
+| Strike | Left click or `J`. Hold, then let go, for a heavy blow |
+| Shield, and parry | Right click or left `Shift` |
+| Dodge roll | `Space` or `K` |
+| Drink a flask | `Q` |
 | Pause | `P` or `Esc` |
-| Start again (from pause or the end screen) | `R` |
+| Sound on or off | `M` |
 
-On a touch screen there is a thumb stick and two buttons. It is enough to try the
-game on a phone, but it is designed for keyboard and mouse.
+Every key can be changed under Controls in the menu. On a touch screen there is a
+thumb stick and four buttons: enough to try the game, but it is designed for
+keyboard and mouse.
 
 Put down every enemy in the keep to win. Clearing a room gives back some health.
 
+- **Parry.** Raise the shield just before a blow lands, when the rim of the warning
+  arc turns pale. It costs no stamina and leaves the attacker reeling.
+- **Heavy blow.** Slow, but it goes through the front of armour.
+- **Roll.** Nothing touches you in the middle of it.
+- **Flasks.** Three, on the middle difficulty. A hit while drinking stops you.
+
+What you will meet:
+
 - **Skeleton**: slow and brittle, dangerous in numbers.
 - **Bandit**: quick, circles you, darts in and out.
-- **Armored knight**: slow and very hard to hurt from the front. Its greatsword
-  will break through a shield, so step back from the swing and then get round it.
-
-A red arc on the floor shows where an enemy's blow is about to land.
+- **Crossbowman**: keeps his distance. Pillars and shields stop his bolts, and a
+  parry sends them back.
+- **Armored knight**: very hard to hurt from the front, unless with a heavy blow.
+- **The Warlord of Satis**: waits in the Great Hall. No shield stops his slam. His
+  charge is worst for him if there is a wall behind you.
 
 ## Run it locally
 
@@ -49,14 +61,14 @@ src/
     world.ts      Simulation: takes everyone's input, advances one tick, returns events
     combat.ts     swings, shields, armour, stagger
     player.ts     movement and actions for a player
-    ai.ts         enemy behaviour (rush, skirmish, heavy)
+    ai.ts         enemy behaviour (rush, skirmish, heavy, archer, boss)
     collision.ts  walls and furniture
     nav.ts        path finding
     input.ts      checks every input before the rules see it
-    data/         classes and enemy stats
+    data/         classes, enemies and difficulty levels
     dungeon/      map format, a small map builder, and the keep itself
   net/        Session: the only thing the client talks to
-  client/     Phaser: drawing, lighting, HUD, input
+  client/     Phaser: drawing, lighting, HUD, input; the menu; sound
 tools/art/    Blender scripts that model and render every figure and prop
 tests/        rules and stress tests
 ```
@@ -82,11 +94,11 @@ network.
 
 **A new class.** Add its numbers to `sim/data/classes.ts` and its id to `ClassId`,
 model it in `tools/art/characters.py`, then add its sheet to
-`client/render/frames.ts` and `BootScene.ts`. Ranged attacks will also need a
-projectile type in the simulation.
+`client/render/frames.ts` and `BootScene.ts`.
 
 **A new enemy or a boss.** Add an entry to `sim/data/enemies.ts` and place it in a
-room. A boss with its own moves wants a new `style` in `sim/ai.ts`.
+room. A foe can have several attacks (`moves`), shaped as an arc, a slam or a charge.
+One that chooses between them wants its own `style` in `sim/ai.ts`; see the warlord.
 
 **More rooms.** `sim/dungeon/keep.ts` builds the map with a handful of calls
 (`room`, `carve`, `prop`, `torch`, `enemy`). A generator would make the same calls.
@@ -103,13 +115,13 @@ model changes. It needs Python 3.11 or newer with `bpy` (Blender as a module),
 ```bash
 cd tools/art
 python3 render_environment.py
-python3 render_characters.py knight skeleton bandit armored   # slow on a CPU
+python3 render_characters.py   # every character; slow on a CPU
 python3 pack.py
 ```
 
 ## Not in this version
 
-Online play, sound, saving, other classes, bosses, loot and equipment, and
+Online play, saving a game in progress, other classes, loot and equipment, and
 generated dungeons.
 
 ## Credits

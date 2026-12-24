@@ -256,6 +256,22 @@ class Knight(Rig):
                  sheet("shield_back", 20, 20, lambda u, v: shield(0.03 + u * 0.94, 0.03 + v * 0.93, 0.014), wd))
         sword(self, "weapon", steel("blade", 0.62, 0.24, 0.3), lt, brass)
 
+        # A flask, in hand only while he drinks; the sword is put up meanwhile.
+        glass = material("flask", (0.105, 0.052, 0.030), (0.04, 0.02, 0.012), rough=0.5, scale=9, bump=0.2, ao=0.6)
+        flask = [put(ellipsoid("flask", (0.062, 0.040, 0.075), glass, seg=16, rings=10), (0.055, 0, 0.055)),
+                 put(capsule("flask_neck", 0.020, 0.017, 0.07, brass, seg=10), (0.055, 0, 0.115))]
+        self.add("handR", *flask)
+        for part in flask:
+            part.scale = (0, 0, 0)
+
+        def swap(rig, q):
+            drinking = q.get("flask", 0)
+            for part in flask:
+                part.scale = (1.25,) * 3 if drinking else (0, 0, 0)
+            if drinking:
+                rig.bones["weapon"].matrix_basis = rig.M["weapon"] @ Matrix.Scale(0.0001, 4)
+        self.dynamic.append(swap)
+
 
 # --------------------------------------------------------------------------
 # Skeleton: stained bone, a scrap of mail, a rusted sword
@@ -381,14 +397,17 @@ class Skeleton(Rig):
 # --------------------------------------------------------------------------
 class Bandit(Rig):
     shoulder = (0.0, 0.195, 0.16)
+    hood_colour = (0.098, 0.094, 0.062)
+    gambeson_colour = (0.165, 0.134, 0.090)
+    jerkin_colour = (0.135, 0.070, 0.037)
 
     def __init__(self):
         super().__init__("bandit")
-        hood = cloth("hood", (0.098, 0.094, 0.062), scale=5)
-        gamb = cloth("gambeson", (0.165, 0.134, 0.090), scale=9)
+        hood = cloth("hood", self.hood_colour, scale=5)
+        gamb = cloth("gambeson", self.gambeson_colour, scale=9)
         trou = cloth("trousers", (0.075, 0.068, 0.060))
         wrap = cloth("wrap", (0.190, 0.160, 0.120))
-        lt, dl = leather("jerkin", (0.135, 0.070, 0.037)), leather("boot", (0.062, 0.040, 0.028))
+        lt, dl = leather("jerkin", self.jerkin_colour), leather("boot", (0.062, 0.040, 0.028))
         skin = material("skin", (0.33, 0.19, 0.125), (0.20, 0.105, 0.07), rough=0.6, bump=0.05, ao=0.6)
         iron = steel("iron", 0.27, 0.45, 0.5)
         blk = flat("void", (0.004, 0.003, 0.003))
@@ -452,6 +471,9 @@ class Bandit(Rig):
                  put(ellipsoid("shade", (0.022, 0.066, 0.016), blk), (0.096, 0, 0.128)))
         cloak(self, "cape", hood, width=0.24, length=0.66, top=(-0.135, 0, 0.20), tatter=0.22, flare=0.12)
 
+        self.arm(iron, dl)
+
+    def arm(self, iron, dl):
         # Bearded axe
         wd = wood("haft", (0.120, 0.070, 0.038))
         self.add("weapon", put(capsule("haft", 0.0175, 0.0165, 0.66, wd, seg=9), (0, 0, -0.14)))
@@ -472,18 +494,50 @@ class Bandit(Rig):
 
 
 # --------------------------------------------------------------------------
+# Crossbowman: a poacher in a rust-red hood
+# --------------------------------------------------------------------------
+class Crossbowman(Bandit):
+    hood_colour = (0.150, 0.052, 0.034)
+    gambeson_colour = (0.110, 0.105, 0.088)
+    jerkin_colour = (0.070, 0.050, 0.034)
+
+    def arm(self, iron, dl):
+        wd = wood("stock", (0.150, 0.085, 0.045))
+        st = steel("prod", 0.34, 0.4, 0.4)
+        cord = flat("cord", (0.42, 0.36, 0.26))
+        self.add("weapon",
+                 box("tiller", (0.040, 0.050, 0.62), wd, bevel=0.010, center=(0, 0, 0.13)),
+                 box("butt", (0.050, 0.075, 0.16), wd, bevel=0.016, center=(0, -0.012, -0.24)),
+                 box("nut", (0.034, 0.030, 0.045), iron, bevel=0.006, center=(0, 0.030, 0.10)),
+                 tube("prod", [(-0.30, 0.012, 0.300), (-0.21, 0.014, 0.372), (-0.10, 0.016, 0.408), (0.0, 0.016, 0.418), (0.10, 0.016, 0.408),
+                               (0.21, 0.014, 0.372), (0.30, 0.012, 0.300)], 0.017, st, seg=8),
+                 tube("string", [(-0.30, 0.022, 0.300), (0.0, 0.040, 0.115), (0.30, 0.022, 0.300)], 0.0055, cord, seg=5),
+                 tube("stirrup", [(-0.045, 0.0, 0.43), (-0.050, 0.0, 0.50), (0.0, 0.0, 0.525), (0.050, 0.0, 0.50), (0.045, 0.0, 0.43)], 0.009, iron, seg=6),
+                 put(capsule("bolt", 0.0085, 0.0085, 0.36, wood("bolt", (0.26, 0.19, 0.11)), seg=6), (0, 0.040, 0.12)),
+                 put(ellipsoid("bolt_head", (0.014, 0.014, 0.034), st, seg=8, rings=6), (0, 0.040, 0.49)))
+        # Quiver at the hip
+        self.add("pelvis", put(capsule("quiver", 0.046, 0.054, 0.26, dl, seg=12), (-0.05, -0.185, -0.20), (0, -18, 0)))
+        fl = cloth("fletching", (0.36, 0.32, 0.25))
+        for i in range(5):
+            self.add("pelvis", put(box("fletch", (0.012, 0.020, 0.07), fl, bevel=0.002), (-0.135 + 0.016 * (i % 3), -0.205 + 0.018 * (i // 2), 0.085), (0, -18, i * 40)))
+
+
+# --------------------------------------------------------------------------
 # Armoured knight: blackened harness, great helm, two-handed sword
 # --------------------------------------------------------------------------
 class ArmoredKnight(Rig):
     shoulder = (0.0, 0.235, 0.17)
     hip_w = 0.115
+    cloak_colour = (0.034, 0.030, 0.031)
+    tint = (0.98, 1.0, 1.07)
+    trim = 0.20
 
     def __init__(self):
         super().__init__("armored")
-        bk = steel("black_steel", 0.062, 0.36, 0.32, tint=(0.98, 1.0, 1.07))
-        ed = steel("edge_steel", 0.20, 0.38, 0.5)
+        bk = steel("black_steel", 0.062, 0.36, 0.32, tint=self.tint)
+        ed = steel("edge_steel", self.trim, 0.38, 0.5)
         ml = mail("mail_black", (0.075, 0.075, 0.085))
-        cl = cloth("black_cloth", (0.034, 0.030, 0.031))
+        cl = cloth("black_cloth", self.cloak_colour)
         rd = cloth("dried_blood", (0.095, 0.012, 0.012))
         lt = leather("dark_leather", (0.040, 0.026, 0.019))
         blk = flat("void", (0.002, 0.002, 0.002))
@@ -555,9 +609,66 @@ class ArmoredKnight(Rig):
                     self.add("head", put(ellipsoid("breath", (0.0070,) * 3, blk, seg=8, rings=5),
                                          (math.cos(a) * 0.1385 * 1.10, math.sin(a) * 0.1385 * 0.96, 0.035 + j * 0.024)))
         cloak(self, "cloak", cl, width=0.29, length=1.12, top=(-0.175, 0, 0.215), tatter=0.16, flare=0.15)
+        self.arm(lt, ed)
+
+    def arm(self, lt, ed):
         sword(self, "weapon", steel("great_blade", 0.44, 0.30, 0.5), lt, ed, length=1.14, width=0.040, guard=0.33, z0=0.10)
         self.add("weapon", put(capsule("long_grip", 0.0175, 0.0165, 0.30, lt, seg=10), (0, 0, -0.23)),
                  put(ellipsoid("big_pommel", (0.036, 0.022, 0.036), ed, seg=14, rings=8), (0, 0, -0.255)))
 
 
-CAST = {"knight": Knight, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight}
+# --------------------------------------------------------------------------
+# The Warlord: lord of the keep.  Iron crown, wolf mantle, blood-red cloak, war hammer
+# --------------------------------------------------------------------------
+class Warlord(ArmoredKnight):
+    cloak_colour = (0.120, 0.012, 0.012)
+    tint = (1.10, 1.0, 0.90)
+    trim = 0.26
+
+    def __init__(self):
+        super().__init__()
+        import random
+        rnd = random.Random(7)
+        gold = material("crown", (0.40, 0.27, 0.10), (0.12, 0.075, 0.03), rough=0.42, metal=1.0, ao=0.8)
+        fur = [cloth("wolf_dark", (0.075, 0.066, 0.058), scale=16), cloth("wolf", (0.150, 0.132, 0.112), scale=16),
+               cloth("wolf_pale", (0.235, 0.212, 0.182), scale=16)]
+        # A crown forged onto the helm
+        self.add("head", lathe("band", [(0.146, 0.176), (0.152, 0.186), (0.150, 0.212), (0.142, 0.220)], gold, sx=1.10, sy=0.97, cap=False, seg=32))
+        for i in range(9):
+            a = i / 9 * math.tau
+            h = 0.105 if i % 3 == 0 else 0.070
+            self.add("head", put(box("spike", (0.012, 0.034, h), gold, bevel=0.004),
+                                 (math.cos(a) * 0.147 * 1.10, math.sin(a) * 0.147 * 0.97, 0.212 + h / 2), (0, 9, math.degrees(a))))
+        # Wolf pelt over the shoulders: overlapping tufts
+        for ring in range(4):
+            n = 22 + ring * 4
+            for i in range(n):
+                a = i / n * math.tau + ring * 0.13
+                front = max(0.0, math.cos(a))
+                if front > 0.93:
+                    continue
+                r = 0.135 + ring * 0.050
+                x, y = math.cos(a) * r * 0.98 - 0.02, math.sin(a) * r * 1.42
+                z = 0.262 - ring * 0.036 - 0.03 * front
+                k = rnd.uniform(0.85, 1.25)
+                self.add("chest", put(ellipsoid("tuft", (0.030 * k, 0.026 * k, 0.072 * k), rnd.choice(fur), seg=8, rings=6), (x, y, z),
+                                      (0, 118 + rnd.uniform(-14, 14), math.degrees(a) + rnd.uniform(-16, 16))))
+
+    def arm(self, lt, ed):
+        iron = steel("hammer", 0.20, 0.42, 0.55)
+        wd = wood("haft", (0.105, 0.062, 0.034))
+        self.add("weapon",
+                 put(capsule("haft", 0.022, 0.021, 1.42, wd, seg=10), (0, 0, -0.42)),
+                 put(ellipsoid("butt", (0.034, 0.034, 0.040), ed, seg=12, rings=8), (0, 0, -0.44)),
+                 box("socket", (0.095, 0.095, 0.150), ed, bevel=0.012, center=(0, 0, 0.95)),
+                 box("poll", (0.150, 0.135, 0.135), iron, bevel=0.018, center=(0.125, 0, 0.95)),
+                 box("face", (0.030, 0.158, 0.158), ed, bevel=0.010, center=(0.212, 0, 0.95)),
+                 put(ellipsoid("spike", (0.170, 0.030, 0.034), iron, seg=12, rings=8), (-0.090, 0, 0.95)),
+                 put(ellipsoid("top", (0.026, 0.026, 0.095), iron, seg=10, rings=8), (0, 0, 1.06)))
+        for z in (0.10, 0.42, 0.74):
+            self.add("weapon", lathe("ring", [(0.024, z), (0.029, z + 0.006), (0.029, z + 0.030), (0.024, z + 0.036)], ed, seg=12, cap=False))
+        for i in range(7):
+            self.add("weapon", put(capsule("wrap", 0.0265, 0.0265, 0.022, lt, seg=10), (0, 0, -0.10 + i * 0.030)))
+
+
+CAST = {"knight": Knight, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord}

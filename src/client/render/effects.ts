@@ -13,6 +13,7 @@ export class Effects {
   private readonly sparks: Emitter;
   private readonly chips: Emitter;
   private readonly dust: Emitter;
+  private readonly motes: Emitter;
   private heading = 0;
 
   constructor(private readonly scene: Phaser.Scene) {
@@ -49,6 +50,11 @@ export class Effects {
       angle: around, speed: { min: 10, max: 55 }, lifespan: { min: 350, max: 800 },
       scale: { start: 2.2, end: 4.5 }, alpha: { start: 0.35, end: 0 }, tint: [0x6c6152, 0x4f473c], emitting: false,
     });
+    this.motes = scene.add.particles(0, 0, 'dot', {
+      angle: { min: 250, max: 290 }, speed: { min: 18, max: 60 }, lifespan: { min: 400, max: 900 }, x: { min: -16, max: 16 }, y: { min: -14, max: 22 },
+      scale: { start: 0.7, end: 0 }, alpha: { start: 0.8, end: 0 }, tint: [0xd8b36a, 0xb0492c], blendMode: 'ADD', emitting: false,
+    });
+    this.motes.setDepth(DEPTH.overlay);
     this.blood.setDepth(DEPTH.light - 10);
     this.chips.setDepth(DEPTH.light - 10);
     this.dust.setDepth(DEPTH.light - 11);
@@ -87,6 +93,39 @@ export class Effects {
       if (!target || !source) return;
       const a = Math.atan2(source.y - target.y, source.x - target.x);
       this.sparks.explode(ev.broken ? 26 : 14, target.x * TILE + Math.cos(a) * 22, target.y * TILE + Math.sin(a) * 22 - 34);
+    } else if (ev.type === 'roll') {
+      this.dust.explode(6, ev.x * TILE, ev.y * TILE - 4);
+    } else if (ev.type === 'slam') {
+      const [x, y] = [ev.x * TILE, ev.y * TILE];
+      this.dust.explode(34, x, y);
+      this.chips.explode(16, x, y - 6);
+      const wave = this.scene.add.ellipse(x, y, 60, 42).setStrokeStyle(6, 0xb7a689, 0.7).setDepth(DEPTH.decal + 6);
+      this.scene.tweens.add({ targets: wave, scale: 3.4, alpha: 0, duration: 380, ease: 'Cubic.Out', onComplete: () => wave.destroy() });
+    } else if (ev.type === 'crash') {
+      this.dust.explode(26, ev.x * TILE, ev.y * TILE - 20);
+      this.sparks.explode(26, ev.x * TILE, ev.y * TILE - 50);
+      this.chips.explode(18, ev.x * TILE, ev.y * TILE - 40);
+    } else if (ev.type === 'enraged') {
+      this.dust.explode(20, ev.x * TILE, ev.y * TILE);
+      this.ring(ev.x * TILE, ev.y * TILE - 50, 190);
+    } else if (ev.type === 'boltStopped') {
+      this.chips.explode(4, ev.x * TILE, ev.y * TILE - 34);
+      this.sparks.explode(4, ev.x * TILE, ev.y * TILE - 34);
+    } else if (ev.type === 'charged') {
+      const who = find(ev.actorId);
+      if (who) this.ring(who.x * TILE, who.y * TILE - 62, 20);
+    } else if (ev.type === 'heal') {
+      const who = find(ev.actorId);
+      if (who) this.motes.explode(16, who.x * TILE, who.y * TILE - 30);
+    } else if (ev.type === 'parry') {
+      const target = find(ev.targetId);
+      const source = find(ev.sourceId);
+      if (!target || !source) return;
+      const a = Math.atan2(source.y - target.y, source.x - target.x);
+      const x = target.x * TILE + Math.cos(a) * 24;
+      const y = target.y * TILE + Math.sin(a) * 24 - 36;
+      this.sparks.explode(34, x, y);
+      this.ring(x, y, ev.heavy ? 62 : 46);
     } else if (ev.type === 'death') {
       const who = find(ev.actorId);
       const x = ev.x * TILE;
@@ -100,6 +139,12 @@ export class Effects {
         this.splat(x + Math.cos(ev.dir) * 34, y + Math.sin(ev.dir) * 30, ev.dir + 0.7, 0.6, 0.85);
       }
     }
+  }
+
+  /** A pale ring that snaps outward: the look of a parry. */
+  private ring(x: number, y: number, radius: number): void {
+    const ring = this.scene.add.circle(x, y, radius).setStrokeStyle(4, 0xfff0cf, 0.9).setScale(0.25).setDepth(DEPTH.overlay);
+    this.scene.tweens.add({ targets: ring, scale: 1, alpha: 0, duration: 240, ease: 'Cubic.Out', onComplete: () => ring.destroy() });
   }
 
   clear(): void {

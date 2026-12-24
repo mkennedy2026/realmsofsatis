@@ -2,8 +2,12 @@
 import Phaser from 'phaser';
 import { LocalSession } from '../../net/session';
 import { attackOf, attackPhase } from '../../sim/combat';
-import type { Entity, PlayerState, SimEvent } from '../../sim/types';
+import { CLASSES } from '../../sim/data/classes';
+import { ENEMIES } from '../../sim/data/enemies';
+import type { EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
+import { Sound } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
+import { saveSettings, settings } from '../settings';
 import { Controls } from '../input/controls';
 import { ActorView, headHeight } from '../render/actors';
 import { Effects } from '../render/effects';
@@ -14,6 +18,7 @@ import { type Scenery, addScenery, makeSpot } from '../render/scenery';
 export class DungeonScene extends Phaser.Scene {
   session!: LocalSession;
   controls!: Controls;
+  audio!: Sound;
   /** False while the title screen is up. */
   started = false;
   paused = false;
@@ -43,6 +48,9 @@ export class DungeonScene extends Phaser.Scene {
     this.trails = this.add.graphics().setDepth(DEPTH.light - 5);
     this.bars = this.add.graphics().setDepth(DEPTH.health);
     this.controls = new Controls(this, () => this.unit());
+    this.audio = new Sound(dungeon);
+    this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.audio.sleep(true));
+    this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.audio.sleep(false));
     this.resetViews();
 
     this.fit();
@@ -59,14 +67,32 @@ export class DungeonScene extends Phaser.Scene {
     return density * Phaser.Math.Clamp(short / 720, 0.84, 1.3);
   }
 
-  begin(): void {
-    this.started = true;
-    this.controls.swallow();
-    this.events.emit('sim', { type: 'roomEntered', roomId: 0 } satisfies SimEvent);
+  private loud = 0.8;
+
+  /** Off, or back to where it was. */
+  toggleSound(): boolean {
+    if (settings.volume > 0) this.loud = settings.volume;
+    this.setVolume(settings.volume > 0 ? 0 : this.loud);
+    return settings.volume > 0;
   }
 
+  setVolume(v: number): void {
+    settings.volume = v;
+    this.audio.setVolume(v);
+    saveSettings();
+  }
+
+  /** Back to an untouched keep behind the title screen. */
+  leave(): void {
+    this.restart();
+    this.started = false;
+  }
+
+  /** A new game at the chosen difficulty. */
   restart(): void {
-    this.session.restart();
+    this.started = true;
+    this.audio.unlock();
+    this.session.restart(settings.difficulty);
     this.effects.clear();
     this.resetViews();
     this.centreOnPlayer();
@@ -127,11 +153,25 @@ export class DungeonScene extends Phaser.Scene {
       this.views.get(e.id)?.update(e, pos, this.seconds, this.paused ? 0 : dt);
       if (e.action === 'dead') continue;
       this.drawSwing(e, pos.x * TILE, pos.y * TILE);
-      if (e.kind === 'enemy' && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
+      if (e.kind === 'enemy' && ENEMIES[e.type].style !== 'boss' && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
+    }
+
+    for (const b of this.session.state.bolts) {
+      const pos = this.session.positionOfBolt(b);
+      const speed = Math.hypot(b.vx, b.vy);
+      const [ux, uy] = [b.vx / speed, b.vy / speed];
+      const [x, y] = [pos.x * TILE, pos.y * TILE];
+      this.telegraphs.lineStyle(3, 0x000000, 0.35).lineBetween(x - ux * 13, y - uy * 13, x + ux * 9, y + uy * 9);
+      const g = this.trails;
+      const h = 34; // flies at chest height, above its shadow
+      g.lineStyle(2, b.fromPlayer ? 0xffd9a0 : 0xd8cbb0, 0.16).lineBetween(x - ux * 46, y - uy * 46 - h, x, y - h);
+      g.lineStyle(3, 0x8a6a42, 1).lineBetween(x - ux * 14, y - uy * 14 - h, x + ux * 8, y + uy * 8 - h);
+      g.lineStyle(4, 0xe6e0d2, 1).lineBetween(x + ux * 7, y + uy * 7 - h, x + ux * 12, y + uy * 12 - h);
     }
 
     const at = this.session.positionOf(me);
     this.follow(at.x * TILE, at.y * TILE, dt);
+    this.audio.update(dt, at, [...players, ...enemies], !this.started || this.paused, this.boss() !== null);
     this.scenery.update(this.seconds, { x: at.x * TILE, y: at.y * TILE });
     this.lighting.update(
       this.seconds,
@@ -165,15 +205,50 @@ export class DungeonScene extends Phaser.Scene {
     const { phase, progress } = attackPhase(def, e.actionTime);
     const half = def.arc / 2;
 
+    if (def.ranged) {
+      // The line he is aiming along. It thickens until the string goes.
+      if (phase !== 'windup') return;
+      const map = this.session.map;
+      let far = def.reach;
+      while (far > 0.6 && !map.clearShot(e.x, e.y, e.x + Math.cos(e.facing) * far, e.y + Math.sin(e.facing) * far)) far -= 0.25;
+      const g = this.telegraphs;
+      const set = def.windup - e.actionTime <= 0.14;
+      g.lineStyle(set ? 3 : 1 + progress * 1.5, set ? 0xf3dfb0 : 0xc02a18, 0.2 + 0.5 * progress);
+      g.lineBetween(x + Math.cos(e.facing) * 24, y + Math.sin(e.facing) * 24, x + Math.cos(e.facing) * far * TILE, y + Math.sin(e.facing) * far * TILE);
+      return;
+    }
     if (e.kind === 'enemy') {
       if (phase === 'recovery') return;
       const g = this.telegraphs;
       const reach = (def.reach + 0.3) * TILE;
       const strength = phase === 'windup' ? progress : 1;
+      if (def.shape === 'slam') {
+        const [cx, cy] = [x + Math.cos(e.facing) * def.ahead! * TILE, y + Math.sin(e.facing) * def.ahead! * TILE];
+        g.fillStyle(0x8c1108, 0.12).fillCircle(cx, cy, def.reach * TILE);
+        g.fillStyle(0xb0200f, 0.1 + 0.2 * strength).fillCircle(cx, cy, def.reach * TILE * strength);
+        g.lineStyle(2.5, 0xd23018, 0.35 + 0.5 * strength).strokeCircle(cx, cy, def.reach * TILE);
+        return;
+      }
+      if (def.shape === 'charge') {
+        if (phase !== 'windup') return;
+        const [ux, uy] = [Math.cos(e.facing), Math.sin(e.facing)];
+        const wide = (e.radius + def.reach + 0.1) * TILE;
+        const long = def.speed! * def.active * TILE;
+        const corner = (along: number, side: number) => new Phaser.Math.Vector2(x + ux * along - uy * wide * side, y + uy * along + ux * wide * side);
+        g.fillStyle(0x8c1108, 0.12).fillPoints([corner(0, 1), corner(long, 1), corner(long, -1), corner(0, -1)], true);
+        g.fillStyle(0xb0200f, 0.1 + 0.2 * strength).fillPoints([corner(0, 1), corner(long * strength, 1), corner(long * strength, -1), corner(0, -1)], true);
+        g.lineStyle(2, 0xd23018, 0.3 + 0.5 * strength).strokePoints([corner(0, 1), corner(long, 1), corner(long, -1), corner(0, -1)], true);
+        return;
+      }
       g.fillStyle(0x8c1108, 0.06 + 0.2 * strength);
       g.slice(x, y, reach, e.facing - half, e.facing + half, false);
       g.fillPath();
-      g.lineStyle(1.5, 0xc02a18, 0.15 + 0.45 * strength);
+      // The rim turns pale for the moment in which raising the shield will parry.
+      const cls = CLASSES[this.me().classId];
+      const window = (def.heavy ? cls.parryWindowHeavy : cls.parryWindow) * this.me().parryEase;
+      const now = phase === 'active' || def.windup - e.actionTime <= window;
+      if (now) g.lineStyle(3, 0xf3dfb0, 0.85);
+      else g.lineStyle(1.5, 0xc02a18, 0.15 + 0.45 * strength);
       g.beginPath();
       g.arc(x, y, reach, e.facing - half, e.facing + half, false);
       g.strokePath();
@@ -187,6 +262,23 @@ export class DungeonScene extends Phaser.Scene {
     const head = from + way * def.arc * (phase === 'active' ? progress : 1);
     const fade = phase === 'active' ? 1 : 1 - progress * 2;
     const g = this.trails;
+    if (e.heavy) {
+      // Straight down from over the shoulder: a curve from above the head to the floor in front.
+      const [cx, cy] = [Math.cos(e.facing), Math.sin(e.facing)];
+      const reach = def.reach * TILE * 0.8;
+      const point = (t: number) => {
+        const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
+        return { x: x + cx * reach * (0.75 * b + c) - cx * 14 * a, y: y - 98 * a + b * (cy * reach * 0.75 - 92) + c * (cy * reach - 14) };
+      };
+      const lead = phase === 'active' ? progress : 1;
+      for (let i = 0; i < 10; i++) {
+        const t = lead - i * 0.06;
+        if (t <= 0.06) break;
+        const [p0, p1] = [point(t - 0.06), point(t)];
+        g.lineStyle(9 - i * 0.7, 0xffe2ae, fade * (0.42 - i * 0.04)).lineBetween(p0.x, p0.y, p1.x, p1.y);
+      }
+      return;
+    }
     for (let i = 0; i < 5; i++) {
       const tail = head - way * def.arc * (0.55 - i * 0.1);
       const start = way > 0 ? Math.max(tail, from) : Math.min(tail, from);
@@ -207,16 +299,27 @@ export class DungeonScene extends Phaser.Scene {
     g.lineStyle(1, 0x6d6253, 0.9).strokeRect(x - w / 2 - 1.5, top - 1.5, w + 3, 7);
   }
 
+  /** The boss, while he is up and fighting. */
+  boss(): EnemyState | null {
+    return this.session.state.enemies.find((e) => ENEMIES[e.type].style === 'boss' && e.targetId !== null && e.action !== 'dead') ?? null;
+  }
+
   private react(ev: SimEvent): void {
     this.effects.handle(ev, this.session.state);
+    this.audio.handle(ev, this.session.state);
     const me = this.me();
     const cam = this.cameras.main;
     if (ev.type === 'hit') {
       this.views.get(ev.targetId)?.hit();
       if (ev.targetId === me.id) cam.shake(140, 0.004 + Math.min(0.006, ev.damage * 0.0002));
-      else if (ev.sourceId === me.id) cam.shake(60, 0.0016);
+      else if (ev.sourceId === me.id) cam.shake(me.heavy ? 130 : 60, me.heavy ? 0.006 : 0.0016);
     } else if (ev.type === 'block' && ev.targetId === me.id) {
       cam.shake(ev.broken ? 220 : 90, ev.broken ? 0.008 : 0.003);
+    } else if (ev.type === 'slam' || ev.type === 'crash' || ev.type === 'enraged') {
+      cam.shake(ev.type === 'enraged' ? 600 : 260, ev.type === 'enraged' ? 0.004 : 0.009);
+    } else if (ev.type === 'parry' && ev.targetId === me.id) {
+      this.views.get(ev.sourceId)?.hit();
+      cam.shake(110, 0.005);
     }
     this.events.emit('sim', ev);
   }

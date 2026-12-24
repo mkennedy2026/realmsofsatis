@@ -11,11 +11,14 @@ export interface Circle {
 export class CollisionMap {
   /** Prop circles, bucketed by every tile they touch. */
   private readonly buckets = new Map<number, Circle[]>();
+  /** The ones tall enough to stop a bolt. */
+  private readonly tall: Circle[] = [];
 
   constructor(readonly dungeon: Dungeon) {
     for (const prop of dungeon.props) {
       for (const s of prop.solids) {
         const c = { x: prop.x + s.dx, y: prop.y + s.dy, r: s.r };
+        if (prop.kind === 'pillar' || prop.kind === 'throne') this.tall.push(c);
         for (let ty = Math.floor(c.y - c.r); ty <= Math.floor(c.y + c.r); ty++) {
           for (let tx = Math.floor(c.x - c.r); tx <= Math.floor(c.x + c.r); tx++) {
             const key = ty * dungeon.width + tx;
@@ -117,6 +120,19 @@ export class CollisionMap {
       body.x += nx * depth;
       body.y += ny * depth;
     }
+  }
+
+  /** Whether something flying at chest height gets from a to b: walls and pillars stop it, tables do not. */
+  clearShot(ax: number, ay: number, bx: number, by: number, girth = 0.05): boolean {
+    if (!this.lineOfSight(ax, ay, bx, by)) return false;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy || 1e-9;
+    for (const c of this.tall) {
+      const t = clamp(((c.x - ax) * dx + (c.y - ay) * dy) / len2, 0, 1);
+      if (Math.hypot(ax + dx * t - c.x, ay + dy * t - c.y) < c.r + girth) return false;
+    }
+    return true;
   }
 
   /** Walls block sight (and sword blows). Props do not. */

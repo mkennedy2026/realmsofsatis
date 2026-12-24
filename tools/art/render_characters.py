@@ -26,7 +26,7 @@ ART_SCALE = 1.34           # sprites are drawn denser than the world grid
 PX_PER_M = WORLD_PX_PER_M * ART_SCALE
 DIRS = 16
 FOOT = (0.5, 0.60)         # feet position inside a cell
-CELL_M = {"attack1": 4.5, "attack2": 4.5, "death": 3.9}    # cell size in metres; other clips need less
+CELL_M = {"attack1": 4.5, "attack2": 4.5, "heavy": 4.6, "death": 3.9}    # cell size in metres; other clips need less
 SAMPLES = 22
 
 
@@ -34,6 +34,8 @@ def cell_for(name, clip):
     m = CELL_M.get(clip, 3.1)
     if name == "armored":
         m = {"attack1": 5.0, "death": 4.4}.get(clip, 4.0)
+    if name == "warlord":
+        m = {"attack1": 6.0, "attack2": 6.0, "attack3": 5.2, "death": 5.4}.get(clip, 4.9)
     return int(math.ceil(m * PX_PER_M / 4) * 4)
 
 

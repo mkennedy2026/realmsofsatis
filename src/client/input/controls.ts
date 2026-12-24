@@ -1,10 +1,13 @@
 /**
  * Keyboard and mouse, with a basic touch pad for phones, turned into the one
- * PlayerInput the simulation understands.
+ * PlayerInput the simulation understands. What each key does comes from the
+ * player's bindings.
  */
 import Phaser from 'phaser';
 import { dist } from '../../sim/math';
 import type { EnemyState, PlayerInput } from '../../sim/types';
+import { settings } from '../settings';
+import { actionFor, type ActionId } from './bindings';
 
 export interface Button {
   x: number;
@@ -12,25 +15,33 @@ export interface Button {
   r: number;
 }
 
-export function touchButtons(width: number, height: number, unit: number): { attack: Button; block: Button } {
+export type TouchName = 'attack' | 'block' | 'dodge' | 'drink';
+const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink'];
+
+export function touchButtons(width: number, height: number, unit: number): Record<TouchName, Button> {
   return {
     attack: { x: width - 78 * unit, y: height - 96 * unit, r: 50 * unit },
     block: { x: width - 182 * unit, y: height - 62 * unit, r: 40 * unit },
+    dodge: { x: width - 178 * unit, y: height - 160 * unit, r: 34 * unit },
+    drink: { x: width - 80 * unit, y: height - 196 * unit, r: 30 * unit },
   };
 }
-
-type Keys = Record<'W' | 'A' | 'S' | 'D' | 'UP' | 'LEFT' | 'DOWN' | 'RIGHT' | 'J' | 'K' | 'SPACE' | 'SHIFT', Phaser.Input.Keyboard.Key>;
 
 export class Controls {
   /** True once a finger has been used. */
   touch = false;
   /** Thumb stick: where it started and where the thumb is now, in screen pixels. */
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
-  attackPointer: number | null = null;
-  blockPointer: number | null = null;
-  private readonly keys: Keys;
-  private attackLatch = false;
-  private blockLatch = false;
+  /** Which finger is on which button. */
+  readonly fingers: Record<TouchName, number | null> = { attack: null, block: null, dodge: null, drink: null };
+  /** Called for actions that are not part of fighting: pause and mute. */
+  onMenuKey: (action: ActionId) => void = () => {};
+  /** While a menu is up, keys belong to it. */
+  menuOpen = true;
+  /** Pressed since the simulation last looked, however briefly. */
+  private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false };
+  /** Keys and mouse buttons that are down now. */
+  private readonly down = new Set<string>();
   private mouseAim = false;
   private lastAim = -Math.PI / 2;
   private swallowing = false;
@@ -39,18 +50,35 @@ export class Controls {
     private readonly scene: Phaser.Scene,
     private readonly unit: () => number,
   ) {
-    const keyboard = scene.input.keyboard!;
-    this.keys = keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,J,K,SPACE,SHIFT') as Keys;
-    for (const name of ['J', 'SPACE'] as const) this.keys[name].on('down', () => (this.attackLatch = true));
     scene.input.mouse?.disableContextMenu();
+    const canvas = scene.game.canvas;
+
+    window.addEventListener('keydown', (e) => {
+      if (this.menuOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Escape') return this.onMenuKey('pause');
+      const action = actionFor(settings.bindings, e.code);
+      if (!action) return;
+      e.preventDefault(); // no scrolling on Space or the arrows
+      if (!e.repeat) this.press(e.code, action);
+    });
+    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    canvas.addEventListener('mousedown', (e) => {
+      window.focus();
+      this.mouseAim = true;
+      if (this.menuOpen) return;
+      const code = `Mouse${e.button}`;
+      const action = actionFor(settings.bindings, code);
+      if (!action) return;
+      e.preventDefault(); // no scrolling on the middle button, no going back on the side ones
+      this.press(code, action);
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (actionFor(settings.bindings, `Mouse${e.button}`) && !this.menuOpen) e.preventDefault();
+      this.down.delete(`Mouse${e.button}`);
+    });
 
     scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      window.focus();
-      if (p.wasTouch) return this.touchDown(p);
-      this.mouseAim = true;
-      // The button that was just pressed, not the ones already held: you may strike from behind the shield.
-      if (p.button === 2) this.blockLatch = true;
-      else if (p.button === 0) this.attackLatch = true;
+      if (p.wasTouch && !this.menuOpen) this.touchDown(p);
     });
     scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.wasTouch) this.mouseAim = true;
@@ -61,51 +89,59 @@ export class Controls {
     });
     const release = (p: Phaser.Input.Pointer) => {
       if (this.stick?.id === p.id) this.stick = null;
-      if (this.attackPointer === p.id) this.attackPointer = null;
-      if (this.blockPointer === p.id) this.blockPointer = null;
+      for (const name of PRESSES) if (this.fingers[name] === p.id) this.fingers[name] = null;
     };
     scene.input.on('pointerup', release);
     scene.input.on('pointerupoutside', release);
     scene.game.events.on(Phaser.Core.Events.BLUR, () => this.release());
   }
 
+  private press(code: string, action: ActionId): void {
+    if (action === 'pause' || action === 'mute') return this.onMenuKey(action);
+    this.down.add(code);
+    if ((PRESSES as string[]).includes(action)) this.latch[action as TouchName] = true;
+  }
+
   private touchDown(p: Phaser.Input.Pointer): void {
     this.touch = true;
     this.mouseAim = false;
     const { width, height } = this.scene.scale;
-    const { attack, block } = touchButtons(width, height, this.unit());
-    if (dist(p.x, p.y, attack.x, attack.y) < attack.r * 1.25) {
-      this.attackPointer = p.id;
-      this.attackLatch = true;
-    } else if (dist(p.x, p.y, block.x, block.y) < block.r * 1.25) {
-      this.blockPointer = p.id;
-      this.blockLatch = true;
+    const buttons = touchButtons(width, height, this.unit());
+    // The button whose middle is nearest, if the finger is on or just beside it.
+    const hit = PRESSES.map((name) => ({ name, off: dist(p.x, p.y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
+    if (hit.off < 1.25) {
+      this.fingers[hit.name] = p.id;
+      this.latch[hit.name] = true;
     } else if (p.x < width * 0.6) {
       this.stick = { id: p.id, ox: p.x, oy: p.y, x: p.x, y: p.y };
     }
   }
 
-  private release(): void {
+  /** Let go of everything, as when the window loses focus or a menu opens. */
+  release(): void {
     this.stick = null;
-    this.attackPointer = this.blockPointer = null;
-    this.attackLatch = this.blockLatch = false;
-    this.scene.input.keyboard?.resetKeys();
+    for (const name of PRESSES) this.fingers[name] = null;
+    this.down.clear();
+    this.consumed();
   }
 
   /**
-   * Ignore attack and shield until they have all been let go, so that the click
-   * that starts or resumes the game is not also a sword stroke.
+   * Ignore attack, shield, dodge and drink until they have all been let go, so
+   * that the click that starts or resumes the game is not also a sword stroke.
    */
   swallow(): void {
     this.swallowing = true;
     this.consumed();
   }
 
+  private held(action: ActionId): boolean {
+    return settings.bindings[action].some((code) => code !== null && this.down.has(code));
+  }
+
   /** x, y: the player's feet in world pixels. tile: pixels per metre. */
   read(x: number, y: number, tile: number, enemies: EnemyState[]): PlayerInput {
-    const k = this.keys;
-    let moveX = Number(k.D.isDown || k.RIGHT.isDown) - Number(k.A.isDown || k.LEFT.isDown);
-    let moveY = Number(k.S.isDown || k.DOWN.isDown) - Number(k.W.isDown || k.UP.isDown);
+    let moveX = Number(this.held('right')) - Number(this.held('left'));
+    let moveY = Number(this.held('down')) - Number(this.held('up'));
 
     if (this.stick) {
       const dx = this.stick.x - this.stick.ox;
@@ -119,8 +155,8 @@ export class Controls {
       }
     }
 
-    const pointer = this.scene.input.activePointer;
     if (this.mouseAim) {
+      const pointer = this.scene.input.activePointer;
       const at = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
       // Aim from the chest, so that pointing at a foe's body aims at the foe.
       this.lastAim = Math.atan2(at.y - (y - tile * 0.55), at.x - x);
@@ -139,25 +175,18 @@ export class Controls {
       else if (moveX || moveY) this.lastAim = Math.atan2(moveY, moveX);
     }
 
-    const held = !pointer.wasTouch && pointer.isDown;
-    const attackHeld = k.J.isDown || k.SPACE.isDown || this.attackPointer !== null || (held && pointer.leftButtonDown());
-    const blockHeld = k.K.isDown || k.SHIFT.isDown || this.blockPointer !== null || (held && pointer.rightButtonDown());
+    const now = Object.fromEntries(PRESSES.map((name) => [name, this.fingers[name] !== null || this.held(name)])) as Record<TouchName, boolean>;
     if (this.swallowing) {
       this.consumed();
-      this.swallowing = attackHeld || blockHeld;
-      return { moveX, moveY, aim: this.lastAim, attack: false, block: false };
+      this.swallowing = PRESSES.some((name) => now[name]);
+      return { moveX, moveY, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false };
     }
-    return {
-      moveX,
-      moveY,
-      aim: this.lastAim,
-      attack: this.attackLatch || attackHeld,
-      block: this.blockLatch || blockHeld,
-    };
+    for (const name of PRESSES) now[name] ||= this.latch[name];
+    return { moveX, moveY, aim: this.lastAim, ...now };
   }
 
   /** The simulation has seen the last input: forget one-off clicks. */
   consumed(): void {
-    this.attackLatch = this.blockLatch = false;
+    for (const name of PRESSES) this.latch[name] = false;
   }
 }

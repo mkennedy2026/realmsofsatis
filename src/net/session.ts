@@ -4,10 +4,12 @@
  * runs the simulation in the browser; an online session would send the same
  * input to a server running the same Simulation and receive snapshots from it.
  */
+import type { CollisionMap } from '../sim/collision';
+import type { DifficultyId } from '../sim/data/difficulty';
 import { buildKeep } from '../sim/dungeon/keep';
 import type { Dungeon } from '../sim/dungeon/types';
 import type { Vec } from '../sim/math';
-import { NO_INPUT, type Actor, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
+import { NO_INPUT, type Actor, type Bolt, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
 import { Simulation, TICK } from '../sim/world';
 
 export interface Frame {
@@ -24,7 +26,8 @@ export interface Session {
   update(seconds: number, input: PlayerInput): Frame;
   /** Where to draw an actor right now, smoothed between ticks. */
   positionOf(actor: Actor): Vec;
-  restart(): void;
+  positionOfBolt(bolt: Bolt): Vec;
+  restart(difficulty: DifficultyId): void;
 }
 
 export class LocalSession implements Session {
@@ -35,15 +38,20 @@ export class LocalSession implements Session {
   private readonly previous = new Map<number, Vec>();
 
   constructor() {
-    this.restart();
+    this.restart('knight');
+  }
+
+  /** The map as the rules see it, for drawing lines of fire. */
+  get map(): CollisionMap {
+    return this.sim.map;
   }
 
   get state(): WorldState {
     return this.sim.state;
   }
 
-  restart(): void {
-    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0);
+  restart(difficulty: DifficultyId): void {
+    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0, difficulty);
     this.sim.addPlayer(this.localId, 'knight');
     this.previous.clear();
     this.behind = 0;
@@ -61,6 +69,11 @@ export class LocalSession implements Session {
       consumed = true;
     }
     return { events, consumed };
+  }
+
+  positionOfBolt(bolt: Bolt): Vec {
+    const late = TICK - this.behind;
+    return { x: bolt.x - bolt.vx * late, y: bolt.y - bolt.vy * late };
   }
 
   positionOf(actor: Actor): Vec {

@@ -16,5 +16,7 @@ export function cleanInput(raw: unknown, facing: number): PlayerInput {
     aim: typeof i.aim === 'number' && Number.isFinite(i.aim) ? i.aim % TAU : facing,
     attack: i.attack === true,
     block: i.block === true,
+    dodge: i.dodge === true,
+    drink: i.drink === true,
   };
 }

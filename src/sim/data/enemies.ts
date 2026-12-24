@@ -10,12 +10,16 @@ export interface EnemyDef {
   /** How far it notices a player it can see. */
   sight: number;
   attack: AttackDef;
-  weapon: 'sword' | 'axe' | 'greatsword';
+  /** For foes with several attacks; EnemyState.move says which. The first is `attack`. */
+  moves?: AttackDef[];
+  weapon: 'sword' | 'axe' | 'greatsword' | 'crossbow';
   /** Pause between attacks, [min, max] seconds. */
   cooldown: [number, number];
   /** Poise damage it takes before staggering. */
   poise: number;
   stagger: number;
+  /** How long it reels after being parried. */
+  parryStagger: number;
   /** Forward speed while the blow lands, and how fast it creeps in while winding up. */
   lunge: number;
   creep: number;
@@ -27,11 +31,26 @@ export interface EnemyDef {
    * rush:     comes straight at you and swings.
    * skirmish: circles, darts in, strikes and backs away.
    * heavy:    walks you down and hits very hard, slowly.
+   * archer:   keeps away and shoots.
+   * boss:     holds one room, picks between its attacks, and enrages at half health.
    */
-  style: 'rush' | 'skirmish' | 'heavy';
+  style: 'rush' | 'skirmish' | 'heavy' | 'archer' | 'boss';
+  /** Fraction of a shove that moves it. */
+  heft?: number;
 }
 
 const deg = Math.PI / 180;
+
+/** What a bolt does to a foe when a parry sends it back. */
+export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 45, reach: 0, arc: 0, knockback: 5, poise: 60, blockCost: 0 };
+
+const HAMMER_SWEEP: AttackDef = { windup: 0.72, active: 0.18, recovery: 0.72, damage: 30, reach: 2.35, arc: 200 * deg, knockback: 8, poise: 0, blockCost: 50, heavy: true };
+const HAMMER_SLAM: AttackDef = { windup: 1, active: 0.12, recovery: 1.15, damage: 42, shape: 'slam', ahead: 2, reach: 1.75, arc: 0, knockback: 10, poise: 0, blockCost: 200, heavy: true, noParry: true };
+const HAMMER_CHARGE: AttackDef = { windup: 0.85, active: 0.95, recovery: 0.9, damage: 32, shape: 'charge', speed: 9.5, reach: 0.25, arc: 0, knockback: 11, poise: 0, blockCost: 70, heavy: true, noParry: true };
+/** Indexes into the warlord's moves. */
+export const SWEEP = 0;
+export const SLAM = 1;
+export const CHARGE = 2;
 
 export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
   skeleton: {
@@ -46,6 +65,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     cooldown: [0.6, 1.3],
     poise: 45,
     stagger: 0.38,
+    parryStagger: 1.3,
     lunge: 1.8,
     creep: 0.4,
     frontArmor: 0,
@@ -64,11 +84,31 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     cooldown: [0.9, 1.8],
     poise: 70,
     stagger: 0.3,
+    parryStagger: 1.2,
     lunge: 2.6,
     creep: 0.5,
     frontArmor: 0,
     turnRate: 7,
     style: 'skirmish',
+  },
+  crossbow: {
+    id: 'crossbow',
+    name: 'Crossbowman',
+    maxHp: 54,
+    speed: 2.9,
+    radius: 0.32,
+    sight: 10,
+    attack: { windup: 0.9, active: 0.08, recovery: 1.05, damage: 15, reach: 9.5, arc: 4 * deg, knockback: 3, poise: 0, blockCost: 16, ranged: 13 },
+    weapon: 'crossbow',
+    cooldown: [0.5, 1.3],
+    poise: 40,
+    stagger: 0.45,
+    parryStagger: 1.2,
+    lunge: 0,
+    creep: 0,
+    frontArmor: 0,
+    turnRate: 3.4,
+    style: 'archer',
   },
   armored: {
     id: 'armored',
@@ -77,15 +117,37 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     speed: 1.9,
     radius: 0.42,
     sight: 8,
-    attack: { windup: 0.78, active: 0.16, recovery: 0.95, damage: 30, reach: 1.8, arc: 160 * deg, knockback: 7, poise: 0, blockCost: 55 },
+    attack: { windup: 0.78, active: 0.16, recovery: 0.95, damage: 30, reach: 1.8, arc: 160 * deg, knockback: 7, poise: 0, blockCost: 55, heavy: true },
     weapon: 'greatsword',
     cooldown: [0.7, 1.4],
     poise: 100,
     stagger: 0.55,
+    parryStagger: 1.5,
     lunge: 4.2,
     creep: 0.9,
     frontArmor: 0.35,
     turnRate: 2.6,
     style: 'heavy',
+  },
+  warlord: {
+    id: 'warlord',
+    name: 'The Warlord of Satis',
+    maxHp: 560,
+    speed: 2.1,
+    radius: 0.52,
+    sight: 14,
+    attack: HAMMER_SWEEP,
+    moves: [HAMMER_SWEEP, HAMMER_SLAM, HAMMER_CHARGE],
+    weapon: 'greatsword',
+    cooldown: [0.7, 1.4],
+    poise: 200,
+    stagger: 0.9,
+    parryStagger: 1.5,
+    lunge: 3,
+    creep: 0.8,
+    frontArmor: 0.2,
+    turnRate: 2.7,
+    style: 'boss',
+    heft: 0.12,
   },
 };

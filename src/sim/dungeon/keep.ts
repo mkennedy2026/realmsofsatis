@@ -88,7 +88,7 @@ export function buildKeep(): Dungeon {
   b.prop('crate', 17.6, 44.5);
   b.enemy('bandit', 8.0, 37.6, barracks, EAST);
   b.enemy('bandit', 11.8, 40.2, barracks, EAST);
-  b.enemy('bandit', 8.6, 41.8, barracks, NORTH);
+  b.enemy('crossbow', 7.0, 42.0, barracks, EAST);
 
   // -------------------------------------------------------------------- crypt
   const crypt = b.room('The Crypt', 43, 34, 56, 45);
@@ -124,7 +124,7 @@ export function buildKeep(): Dungeon {
   b.prop('crate', 36.6, 28.4);
   b.prop('rubble', 36.4, 21.8);
   b.enemy('armored', 31.0, 24.0, under);
-  b.enemy('bandit', 26.0, 23.0, under);
+  b.enemy('crossbow', 26.0, 22.6, under);
 
   // ------------------------------------------------------------- outlaws' camp
   const camp = b.room("The Outlaws' Camp", 6, 19, 19, 29, Tile.Earth);
@@ -145,6 +145,7 @@ export function buildKeep(): Dungeon {
   b.enemy('bandit', 11.0, 22.4, camp, EAST);
   b.enemy('bandit', 14.6, 23.0, camp, SOUTH);
   b.enemy('bandit', 12.4, 26.6, camp, EAST);
+  b.enemy('crossbow', 8.4, 21.4, camp, EAST);
 
   // ------------------------------------------------------------------- chapel
   const chapel = b.room('The Broken Chapel', 42, 19, 55, 29);
@@ -163,7 +164,7 @@ export function buildKeep(): Dungeon {
   b.prop('bones', 43.0, 28.4);
   b.prop('pillar', 43.5, 20.5);
   b.prop('pillar', 53.5, 20.5);
-  b.enemy('skeleton', 48.5, 22.8, chapel);
+  b.enemy('armored', 48.5, 23.4, chapel, SOUTH);
   b.enemy('skeleton', 46.6, 25.0, chapel, WEST);
   b.enemy('skeleton', 50.6, 25.2, chapel, WEST);
 
@@ -186,10 +187,7 @@ export function buildKeep(): Dungeon {
   b.prop('table', 38.4, 14.6, 1);
   b.prop('bones', 22.0, 5.4);
   b.prop('rubble', 39.4, 5.0);
-  b.enemy('armored', 29.0, 7.6, hall);
-  b.enemy('armored', 33.0, 7.6, hall);
-  b.enemy('skeleton', 23.0, 10.0, hall, EAST);
-  b.enemy('skeleton', 39.0, 10.0, hall, WEST);
+  b.enemy('warlord', 31.0, 7.4, hall, SOUTH);
 
   return b.build();
 }

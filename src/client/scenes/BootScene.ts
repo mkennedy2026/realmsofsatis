@@ -1,7 +1,7 @@
 /** Loads the art. A dropped download is tried again; the game never starts with pieces missing. */
 import Phaser from 'phaser';
 
-const ATLASES = ['knight', 'skeleton', 'bandit', 'armored', 'props'];
+const ATLASES = ['knight', 'skeleton', 'bandit', 'crossbow', 'armored', 'warlord', 'props'];
 const IMAGES = ['floor_flagstone', 'floor_planks', 'floor_earth', 'wall_cap', 'wall_face'];
 const SHEETS = { flame: { frameWidth: 56, frameHeight: 88 }, blood: { frameWidth: 128, frameHeight: 128 } };
 const TRIES = 4;

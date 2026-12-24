@@ -6,11 +6,13 @@
 import { slideFromKnockback } from './actor';
 import { inRoom, updateEnemy, type AiContext } from './ai';
 import { CollisionMap } from './collision';
-import { attackOf, attackPhase, inSwing, strike } from './combat';
+import { attackOf, attackPhase, inSwing, strike, untouchable } from './combat';
 import { CLASSES } from './data/classes';
-import { ENEMIES } from './data/enemies';
+import { ENEMIES, RETURNED_BOLT } from './data/enemies';
+import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import type { Dungeon } from './dungeon/types';
 import { cleanInput } from './input';
+import { clamp, dist } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
 import type { ClassId, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
@@ -30,7 +32,9 @@ export class Simulation {
   constructor(
     readonly dungeon: Dungeon,
     seed = 1,
+    difficulty: DifficultyId = 'knight',
   ) {
+    const level = DIFFICULTIES[difficulty];
     this.map = new CollisionMap(dungeon);
     this.nav = new Nav(this.map);
     this.state = {
@@ -38,14 +42,16 @@ export class Simulation {
       rng: seed | 0,
       nextId: 1,
       phase: 'playing',
+      difficulty,
       players: [],
       enemies: [],
+      bolts: [],
       rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false })),
     };
     for (const spawn of dungeon.enemySpawns) {
       const def = ENEMIES[spawn.type];
       this.state.enemies.push({
-        ...this.body(spawn.x, spawn.y, def.radius, def.maxHp, spawn.facing),
+        ...this.body(spawn.x, spawn.y, def.radius, Math.round(def.maxHp * level.health), spawn.facing),
         kind: 'enemy',
         type: spawn.type,
         roomId: spawn.roomId,
@@ -58,6 +64,10 @@ export class Simulation {
         strafe: 1,
         poise: 0,
         unseen: 0,
+        move: 0,
+        chain: 0,
+        might: level.might,
+        enraged: false,
       });
     }
   }
@@ -85,6 +95,7 @@ export class Simulation {
   addPlayer(playerId: PlayerId, classId: ClassId = 'knight'): PlayerState {
     if (this.state.players.some((p) => p.playerId === playerId)) throw new Error(`Player ${playerId} already joined`);
     const cls = CLASSES[classId];
+    const level = DIFFICULTIES[this.state.difficulty];
     const spawns = this.dungeon.playerSpawns;
     const at = spawns[this.state.players.length % spawns.length];
     const player: PlayerState = {
@@ -96,7 +107,22 @@ export class Simulation {
       maxStamina: cls.maxStamina,
       staminaDelay: 0,
       combo: 0,
+      attackHeld: false,
       attackQueued: false,
+      heavy: false,
+      mayCharge: false,
+      blockHeld: false,
+      parryArmed: false,
+      parryOpen: false,
+      parryEase: level.parry,
+      parryRest: 0,
+      parried: 0,
+      rollDir: 0,
+      flasks: cls.flask.count + level.flasks,
+      drunk: false,
+      drinkHeld: false,
+      dodgeHeld: false,
+      dodgeBuffer: 0,
     };
     this.state.players.push(player);
     return player;
@@ -137,13 +163,14 @@ export class Simulation {
     for (const a of everyone) slideFromKnockback(a, this.map, dt);
     this.separate(living);
     this.resolveSwings(living, events);
+    this.flyBolts(living, dt, events);
     this.updateRooms(events);
     return events;
   }
 
   /** Bodies do not stand inside one another. Heavier ones give way less. */
   private separate(living: Entity[]): void {
-    const mass = (a: Entity) => (a.kind === 'player' ? 2 : a.radius > 0.38 ? 4 : 1);
+    const mass = (a: Entity) => (a.kind === 'player' ? 2 : a.radius > 0.5 ? 9 : a.radius > 0.38 ? 4 : 1);
     for (let i = 0; i < living.length; i++) {
       const a = living[i];
       for (let j = i + 1; j < living.length; j++) {
@@ -153,7 +180,7 @@ export class Simulation {
         const dy = b.y - a.y;
         if (Math.abs(dx) >= min || Math.abs(dy) >= min) continue;
         const d = Math.hypot(dx, dy);
-        if (d >= min) continue;
+        if (d >= min || untouchable(a) || untouchable(b)) continue; // you can roll past someone
         const nx = d > 1e-6 ? dx / d : 1;
         const ny = d > 1e-6 ? dy / d : 0;
         const overlap = min - d;
@@ -168,14 +195,50 @@ export class Simulation {
     for (const a of living) {
       if (a.action !== 'attack') continue;
       const def = attackOf(a);
+      if (def.ranged) continue;
       if (attackPhase(def, a.actionTime).phase !== 'active') continue;
       for (const b of living) {
-        if (b.kind === a.kind || b.action === 'dead' || a.struck.includes(b.id)) continue;
+        if (a.action !== 'attack') break; // parried halfway through
+        if (b.kind === a.kind || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
         if (!inSwing(a, b, def) || !this.map.lineOfSight(a.x, a.y, b.x, b.y)) continue;
         a.struck.push(b.id);
         strike(a, b, events);
       }
     }
+  }
+
+  private flyBolts(living: Entity[], dt: number, events: SimEvent[]): void {
+    const s = this.state;
+    s.bolts = s.bolts.filter((b) => {
+      const [x, y] = [b.x, b.y];
+      const nx = x + b.vx * dt;
+      const ny = y + b.vy * dt;
+      const dir = Math.atan2(b.vy, b.vx);
+      b.life -= dt;
+      if (b.life <= 0) return false;
+      if (!this.map.clearShot(x, y, nx, ny)) {
+        events.push({ type: 'boltStopped', x, y, dir });
+        return false;
+      }
+      b.x = nx;
+      b.y = ny;
+      const owner = this.entity(b.ownerId);
+      if (!owner) return false;
+      for (const t of living) {
+        if ((t.kind === 'player') === b.fromPlayer || t.action === 'dead' || untouchable(t)) continue;
+        // Nearest point of this tick's flight to the target
+        const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
+        if (dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
+        const def = b.fromPlayer ? RETURNED_BOLT : attackOf(owner);
+        if (strike(owner, t, events, { def, dir }) !== 'parried') return false;
+        // Struck out of the air and straight back where it came from.
+        const back = Math.atan2(owner.y - b.y, owner.x - b.x);
+        const speed = Math.hypot(b.vx, b.vy) * 1.25;
+        Object.assign(b, { ownerId: t.id, fromPlayer: true, vx: Math.cos(back) * speed, vy: Math.sin(back) * speed, life: 1.5 });
+        return true;
+      }
+      return true;
+    });
   }
 
   private updateRooms(events: SimEvent[]): void {

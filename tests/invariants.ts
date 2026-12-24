@@ -32,6 +32,11 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
     if (overlapsWall(sim.dungeon, a.x, a.y, a.radius)) return `${who}: in a wall at ${a.x.toFixed(3)},${a.y.toFixed(3)} (${a.action})`;
     if (a.kind === 'player' && (a.stamina < 0 || a.stamina > a.maxStamina)) return `${who}: stamina ${a.stamina}`;
   }
+  for (const b of s.bolts) {
+    if (![b.x, b.y, b.vx, b.vy, b.life].every(Number.isFinite)) return `${at}: bolt gone wrong ${JSON.stringify(b)}`;
+    if (!isFloor(sim.dungeon, Math.floor(b.x), Math.floor(b.y))) return `${at}: bolt inside a wall at ${b.x},${b.y}`;
+  }
+  if (s.bolts.length > 40) return `${at}: ${s.bolts.length} bolts in the air`;
   for (const e of events) {
     if (e.type === 'hit' && !(e.damage > 0)) return `${at}: hit for ${e.damage}`;
   }

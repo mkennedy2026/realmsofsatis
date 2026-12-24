@@ -1,7 +1,8 @@
 """
 Turn the rendered frames into what the game loads (public/assets).
 
-    python3 pack.py
+    python3 pack.py             # everything
+    python3 pack.py knight      # only these characters
 
 Sprites are packed into Phaser "multiatlas" files. Every frame of a sheet shares
 one virtual canvas with the feet at the same spot, so the game sets a sprite's
@@ -9,6 +10,7 @@ origin once and it never jitters.
 """
 import json
 import pathlib
+import sys
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
@@ -80,15 +82,17 @@ def pack(name, frames, quality=90):
     print(f"{name}: {len(frames)} frames, {len(pages)} page(s), {size / 1024:.0f} KB")
 
 
-def characters():
+def characters(only=()):
     for folder in sorted((OUT / "frames").iterdir()):
+        if only and folder.name not in only:
+            continue
         index = json.loads((folder / "index.json").read_text())
         frames = {}
         for key, (ox, oy, _, _) in index.items():
             im = Image.open(folder / f"{key}.png").convert("RGBA")
-            if folder.name == "bandit":
+            if folder.name in ("bandit", "crossbow"):
                 im = shade(im, 1.12)
-            if folder.name == "armored":
+            if folder.name in ("armored", "warlord"):
                 im = shade(im, 1.1)
             frames[key] = (lift(im, 0.84), ox, oy)
         pack(folder.name, frames)
@@ -187,6 +191,9 @@ def blood(variants=6, size=128):
 
 if __name__ == "__main__":
     ASSETS.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:]:
+        characters(sys.argv[1:])
+        sys.exit()
     surfaces()
     flames()
     blood()

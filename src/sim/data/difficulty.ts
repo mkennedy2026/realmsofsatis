@@ -1,0 +1,24 @@
+export type DifficultyId = 'squire' | 'knight' | 'lord';
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  note: string;
+  /** Multipliers on what enemies deal and can take. */
+  might: number;
+  health: number;
+  /** How many swordsmen may set on one player at once. */
+  attackers: number;
+  /** Multiplier on their pause between blows. */
+  pause: number;
+  /** Multiplier on the time in which raising the shield parries. */
+  parry: number;
+  /** Flasks more or fewer than the class usually carries. */
+  flasks: number;
+}
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
+  squire: { id: 'squire', name: 'Squire', note: 'For learning. Foes hit softer, one at a time, and you carry five flasks.', might: 0.6, health: 0.85, attackers: 1, pause: 1.35, parry: 1.35, flasks: 2 },
+  knight: { id: 'knight', name: 'Knight', note: 'The keep as it was meant to be.', might: 1, health: 1, attackers: 2, pause: 1, parry: 1, flasks: 0 },
+  lord: { id: 'lord', name: 'Lord', note: 'Foes hit harder, press together and give you little rest. Two flasks.', might: 1.25, health: 1.15, attackers: 3, pause: 0.8, parry: 0.85, flasks: -1 },
+};

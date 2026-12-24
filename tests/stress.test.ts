@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildKeep } from '../src/sim/dungeon/keep';
-import type { PlayerInput } from '../src/sim/types';
+import { NO_INPUT, type PlayerInput } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
 import { broken } from './invariants';
@@ -20,7 +20,7 @@ describe('stress', () => {
     for (let seed = 1; seed <= GAMES; seed++) {
       let s = seed * 7919;
       const random = () => (s = (s * 48271) % 2147483647) / 2147483647;
-      let sim = new Simulation(keep, seed);
+      let sim = new Simulation(keep, seed, (['squire', 'knight', 'lord'] as const)[seed % 3]);
       let joined = 0;
       const inputs: Record<string, PlayerInput> = {};
       const bots: Record<string, () => PlayerInput> = {};
@@ -42,12 +42,12 @@ describe('stress', () => {
           for (const p of sim.state.players) bots[p.playerId] = makeBot(sim, p.playerId);
         }
         for (const p of sim.state.players) {
-          if (seed % 3 === 0 && p.action !== 'dead') p.hp = Math.max(p.hp, 60); // some games run long
+          if (seed % 5 === 0 && p.action !== 'dead') p.hp = Math.max(p.hp, 60); // some games run long
           if (inputs[p.playerId] && random() > 0.05) continue; // stale input, as over a bad connection
           inputs[p.playerId] =
             random() < 0.6
               ? bots[p.playerId]()
-              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4 };
+              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4, dodge: random() < 0.15, drink: random() < 0.1 };
         }
         const problem = broken(sim, sim.step(inputs));
         if (problem) throw new Error(`seed ${seed}: ${problem}`);
@@ -58,7 +58,7 @@ describe('stress', () => {
   });
 
   it('shrugs off input no honest client would send', () => {
-    const ok = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false };
+    const ok = { ...NO_INPUT };
     const nasty: unknown[] = [
       null, undefined, 7, 'north', [], {},
       { ...ok, moveX: NaN }, { ...ok, moveX: Infinity, moveY: -Infinity }, { ...ok, aim: NaN, attack: true },
@@ -75,7 +75,7 @@ describe('stress', () => {
     const run = (moveX: number) => {
       const sim = new Simulation(keep, 1);
       const p = sim.addPlayer('p');
-      for (let t = 0; t < 60; t++) sim.step({ p: { moveX, moveY: 0, aim: 0, attack: false, block: false } });
+      for (let t = 0; t < 60; t++) sim.step({ p: { moveX, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false } });
       return p.x;
     };
     expect(run(1e9)).toBeCloseTo(run(1), 6);

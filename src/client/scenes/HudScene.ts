@@ -1,8 +1,12 @@
 /** Health, stamina, the map, announcements and the title and end screens. */
 import Phaser from 'phaser';
-import { isFloorTile } from '../../sim/dungeon/types';
+import { regionsOf, type Regions } from '../../sim/dungeon/regions';
+import { ENEMIES } from '../../sim/data/enemies';
 import type { SimEvent } from '../../sim/types';
+import { hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
+import { Menu, type MenuScreen } from '../menu/menu';
+import { settings } from '../settings';
 import type { DungeonScene } from './DungeonScene';
 
 const TITLE = 'Cinzel, "Trajan Pro", Georgia, serif';
@@ -10,12 +14,13 @@ const BODY = 'Georgia, "Times New Roman", serif';
 
 const NOTES: Record<string, string> = {
   'The Undercroft': 'His armour turns blows from the front. Get round him.',
-  'The Great Hall': 'Step back from a greatsword. A shield will not take many.',
+  'The Great Hall': 'He who took the keep. No shield will stop the hammer when it falls from above.',
   'The Entry Hall': 'Something stirs.',
+  'Guard Barracks': 'A crossbow! Put a shield or a pillar in the way.',
   "The Outlaws' Camp": 'They circle. Keep your shield toward them.',
 };
 
-type Screen = 'title' | 'none' | 'pause' | 'victory' | 'defeat';
+type Screen = MenuScreen | 'none';
 
 export class HudScene extends Phaser.Scene {
   private world!: DungeonScene;
@@ -28,10 +33,17 @@ export class HudScene extends Phaser.Scene {
   private heading!: Phaser.GameObjects.Text;
   private note!: Phaser.GameObjects.Text;
   private padLabels: Phaser.GameObjects.Text[] = [];
-  private overlay?: Phaser.GameObjects.Container;
+  private menu!: Menu;
+  private drinkKey!: Phaser.GameObjects.Text;
   private screen: Screen = 'title';
   private mapStamp = '';
+  private regions!: Regions;
+  /** Rooms and passages somebody in the party has set foot in. */
+  private readonly discovered = new Set<number>();
   private shownHp = 1;
+  private shownBossHp = 1;
+  private bossName!: Phaser.GameObjects.Text;
+  private flaskCount = 0;
 
   constructor() {
     super('hud');
@@ -39,63 +51,71 @@ export class HudScene extends Phaser.Scene {
 
   create(): void {
     this.world = this.scene.get('dungeon') as DungeonScene;
+    this.regions = regionsOf(this.world.session.dungeon);
     this.bars = this.add.graphics();
     this.map = this.add.graphics();
     this.dots = this.add.graphics();
     this.pad = this.add.graphics();
     const text = (size: number, color: string, font = TITLE) =>
       this.add.text(0, 0, '', { fontFamily: font, fontSize: `${size}px`, color, fontStyle: '600' }).setShadow(0, 2, '#000', 4, false, true);
+    this.bossName = text(16, '#d9ccb0').setOrigin(0.5, 1);
+    this.drinkKey = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
     this.health = text(12, '#cbbfa6');
     this.foes = text(13, '#cbbfa6').setOrigin(1, 0);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setFontStyle('italic');
-    this.padLabels = ['STRIKE', 'SHIELD'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
+    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
 
     this.world.events.on('sim', this.onSim, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.world.events.off('sim', this.onSim, this));
-    this.scale.on(Phaser.Scale.Events.RESIZE, () => {
-      this.mapStamp = '';
-      this.show(this.screen);
-    });
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => (this.mapStamp = ''));
 
-    this.input.on('pointerup', () => this.advance());
-    const keys = this.input.keyboard!;
-    keys.on('keydown-ENTER', () => this.advance());
-    keys.on('keydown-SPACE', () => this.screen === 'title' && this.advance());
-    keys.on('keydown-R', () => (this.screen === 'victory' || this.screen === 'defeat' || this.screen === 'pause') && this.again());
-    for (const key of ['keydown-P', 'keydown-ESC']) keys.on(key, () => this.togglePause());
-    this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.screen === 'none' && this.togglePause());
+    this.menu = new Menu({
+      play: () => this.play(),
+      again: () => this.play(),
+      resume: () => this.resume(),
+      leave: () => {
+        this.world.leave();
+        this.forget();
+        this.show('title');
+      },
+      volume: (v) => this.world.setVolume(v),
+      touched: () => {
+        this.world.audio.unlock();
+        this.world.audio.play('click');
+      },
+    });
+    this.world.controls.onMenuKey = (action) => {
+      if (action === 'pause') this.pause();
+      else if (action === 'mute') this.announce('', this.world.toggleSound() ? 'Sound on' : 'Sound off');
+    };
+    this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.pause());
 
     this.show('title');
   }
 
-  private advance(): void {
-    if (this.screen === 'title') {
-      this.show('none');
-      this.world.begin();
-    } else if (this.screen === 'pause') {
-      this.togglePause();
-    } else if ((this.screen === 'victory' || this.screen === 'defeat') && this.overlay?.alpha === 1) {
-      this.again();
-    }
+  private forget(): void {
+    this.shownHp = 1;
+    this.discovered.clear();
+    this.flaskCount = 0;
   }
 
-  private again(): void {
+  private play(): void {
+    this.forget();
     this.show('none');
-    this.shownHp = 1;
-    this.mapStamp = '';
     this.world.restart();
   }
 
-  private togglePause(): void {
-    if (this.screen === 'none') {
-      this.world.paused = true;
-      this.show('pause');
-    } else if (this.screen === 'pause') {
-      this.world.controls.swallow();
-      this.world.paused = false;
-      this.show('none');
-    }
+  private pause(): void {
+    if (this.screen !== 'none') return;
+    this.world.paused = true;
+    this.show('pause');
+  }
+
+  private resume(): void {
+    this.show('none');
+    this.world.controls.swallow();
+    this.world.paused = false;
   }
 
   private onSim(ev: SimEvent): void {
@@ -124,62 +144,10 @@ export class HudScene extends Phaser.Scene {
 
   private show(screen: Screen): void {
     this.screen = screen;
-    this.overlay?.destroy();
-    this.overlay = undefined;
-    if (screen === 'none') return;
-
-    const { width, height } = this.scale;
-    const u = this.world.unit();
-    const box = this.add.container(0, 0).setDepth(10);
-    const shade = this.add.rectangle(0, 0, width, height, 0x060405, screen === 'title' ? 0.7 : 0.82).setOrigin(0);
-    box.add(shade);
-    const wrap = Math.min(width - 32 * u, 640 * u);
-    const lines: { text: string; size: number; color: string; font?: string; gap: number }[] = [];
-    // Some tablets call themselves desktops, so ask about the pointer as well.
-    const touchDevice = !this.sys.game.device.os.desktop || window.matchMedia('(pointer: coarse)').matches;
-
-    if (screen === 'title') {
-      lines.push({ text: 'REALMS OF SATIS', size: Math.min(50, (width / u) * 0.072), color: '#e6d9bd', gap: 0 });
-      lines.push({ text: 'The Keep in the Pine Wood', size: 17, color: '#a8261b', gap: 4 });
-      if (touchDevice) {
-        lines.push({ text: 'Left thumb moves. STRIKE and SHIELD on the right.\nBest played on a computer with keyboard and mouse.', size: 14, color: '#c5b9a1', font: BODY, gap: 30 });
-      } else {
-        lines.push({ text: 'WASD  move        Mouse  aim\nLeft click  strike        Right click  raise shield\nP  pause', size: 15, color: '#c5b9a1', font: BODY, gap: 30 });
-      }
-      lines.push({ text: 'Put down everything that walks in the keep.\nClearing a room restores some of your health.', size: 13, color: '#8f8573', font: BODY, gap: 20 });
-      lines.push({ text: touchDevice ? 'TAP TO BEGIN' : 'CLICK TO BEGIN', size: 17, color: '#e6d9bd', gap: 34 });
-    } else if (screen === 'pause') {
-      lines.push({ text: 'PAUSED', size: 34, color: '#e6d9bd', gap: 0 });
-      lines.push({ text: touchDevice ? 'Tap to return' : 'Click or press P to return.  R starts again.', size: 14, color: '#c5b9a1', font: BODY, gap: 18 });
-    } else {
-      const won = screen === 'victory';
-      lines.push({ text: won ? 'THE KEEP IS YOURS' : 'YOU HAVE FALLEN', size: Math.min(40, (width / u) * 0.075), color: won ? '#e6d9bd' : '#b22a1e', gap: 0 });
-      const left = this.world.session.state.enemies.filter((e) => e.action !== 'dead').length;
-      lines.push({ text: won ? 'Nothing stirs in the dark.' : `${left} of the keep's defenders still stand.`, size: 15, color: '#c5b9a1', font: BODY, gap: 14 });
-      lines.push({ text: touchDevice ? 'TAP TO PLAY AGAIN' : 'CLICK OR PRESS R TO PLAY AGAIN', size: 14, color: '#e6d9bd', gap: 30 });
-    }
-
-    const made = lines.map((l) =>
-      this.add
-        .text(width / 2, 0, l.text, {
-          fontFamily: l.font ?? TITLE, fontSize: `${Math.round(l.size * u)}px`, color: l.color, align: 'center',
-          fontStyle: l.font ? 'normal' : '700', lineSpacing: 6 * u, wordWrap: { width: wrap },
-        })
-        .setOrigin(0.5, 0),
-    );
-    const total = made.reduce((sum, t, i) => sum + t.height + lines[i].gap * u, 0);
-    let y = Math.max(12, (height - total) / 2);
-    made.forEach((t, i) => {
-      y += lines[i].gap * u;
-      t.setY(y);
-      y += t.height;
-      box.add(t);
-    });
-    this.overlay = box;
-    if (screen === 'victory' || screen === 'defeat') {
-      box.setAlpha(0);
-      this.tweens.add({ targets: box, alpha: 1, duration: 700 });
-    }
+    this.world.controls.release();
+    this.world.controls.menuOpen = screen !== 'none';
+    if (screen === 'none') this.menu.hide();
+    else this.menu.show(screen, this.world.session.state.enemies.filter((e) => e.action !== 'dead').length);
   }
 
   override update(): void {
@@ -192,6 +160,7 @@ export class HudScene extends Phaser.Scene {
     const barW = Math.min(230 * u, width * 0.46);
 
     this.bars.clear();
+    this.drinkKey.setVisible(playing);
     this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, m - 2 * u).setText('VIGOUR');
     if (playing) {
       const frame = (y: number, h: number) => {
@@ -210,8 +179,12 @@ export class HudScene extends Phaser.Scene {
       frame(y + 23 * u, 5 * u);
       this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 23 * u, barW, 5 * u);
       this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 23 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
+      for (let i = 0; i < this.flaskCount; i++) this.drawFlask(m + (8 + i * 21) * u, y + 48 * u, u, i < me.flasks);
+      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + this.flaskCount * 21) * u, y + 46 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
     }
 
+    this.flaskCount = Math.max(this.flaskCount, me.flasks);
+    this.drawBoss(width, height, u, playing);
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
     this.drawMap(width - m, m + 22 * u, u, playing);
@@ -223,6 +196,37 @@ export class HudScene extends Phaser.Scene {
     this.drawPad(u, playing && this.world.controls.touch && this.screen === 'none');
   }
 
+  private drawBoss(width: number, height: number, u: number, visible: boolean): void {
+    const boss = this.world.boss();
+    this.bossName.setVisible(visible && boss !== null);
+    if (!boss || !visible) {
+      this.shownBossHp = 1;
+      return;
+    }
+    const w = Math.min(520 * u, width * 0.72);
+    const x = (width - w) / 2;
+    // Clear of the thumbs on a touch screen
+    const y = this.world.controls.touch ? 104 * u : height - 40 * u;
+    const hp = boss.hp / boss.maxHp;
+    this.shownBossHp = hp > this.shownBossHp ? hp : Math.max(hp, this.shownBossHp - 0.004);
+    const g = this.bars;
+    g.fillStyle(0x0c0908, 0.9).fillRect(x - 3 * u, y - 3 * u, w + 6 * u, 16 * u);
+    g.lineStyle(1.5 * u, boss.enraged ? 0xa8442e : 0x6d6253, 1).strokeRect(x - 3 * u, y - 3 * u, w + 6 * u, 16 * u);
+    g.fillStyle(0x2a100e, 1).fillRect(x, y, w, 10 * u);
+    g.fillStyle(0xc9a58a, 0.7).fillRect(x, y, w * this.shownBossHp, 10 * u);
+    g.fillStyle(boss.enraged ? 0xb52a14 : 0x8e1b12, 1).fillRect(x, y, w * hp, 10 * u);
+    g.fillStyle(0x0c0908, 0.8).fillRect(x + w / 2 - u, y, 2 * u, 10 * u); // where he turns
+    this.bossName.setText(ENEMIES[boss.type].name).setFontSize(Math.round(16 * u)).setPosition(width / 2, y - 6 * u);
+  }
+
+  private drawFlask(x: number, y: number, u: number, full: boolean): void {
+    const g = this.bars;
+    g.fillStyle(0x0c0908, 0.85).fillCircle(x, y, 8.5 * u).fillRect(x - 3.5 * u, y - 14 * u, 7 * u, 8 * u);
+    g.fillStyle(full ? 0x9c2a1c : 0x2a211c, 1).fillCircle(x, y, 6.5 * u);
+    if (full) g.fillStyle(0xe08a5c, 0.55).fillCircle(x - 2 * u, y - 2 * u, 2 * u);
+    g.fillStyle(full ? 0x8a7448 : 0x3a332b, 1).fillRect(x - 2 * u, y - 12.5 * u, 4 * u, 6 * u);
+  }
+
   private drawMap(right: number, top: number, u: number, visible: boolean): void {
     const d = this.world.session.dungeon;
     const state = this.world.session.state;
@@ -232,7 +236,12 @@ export class HudScene extends Phaser.Scene {
     const ox = right - w * s;
     this.map.setVisible(visible);
     this.dots.setVisible(visible);
-    const stamp = `${state.rooms.map((r) => (r.cleared ? 2 : r.entered ? 1 : 0)).join('')}:${ox}:${s}`;
+    for (const p of state.players) {
+      const here = this.regions.of[Math.floor(p.y) * d.width + Math.floor(p.x)];
+      if (here >= 0 && this.world.started) this.discovered.add(here);
+    }
+    for (const r of state.rooms) if (r.entered) this.discovered.add(r.id);
+    const stamp = `${this.discovered.size}:${state.rooms.map((r) => (r.cleared ? 2 : r.entered ? 1 : 0)).join('')}:${ox}:${s}`;
     if (stamp !== this.mapStamp) {
       this.mapStamp = stamp;
       this.map.clear();
@@ -240,12 +249,12 @@ export class HudScene extends Phaser.Scene {
       this.map.fillStyle(0x0c0908, 0.55).fillRect(ox - 4 * u, top - 4 * u, w * s + 8 * u, h * s + 8 * u);
       for (let ty = y0; ty < y0 + h; ty++) {
         for (let tx = x0; tx < x0 + w; tx++) {
-          if (!isFloorTile(d.tiles[ty * d.width + tx])) continue;
-          const room = d.rooms.find((r) => tx >= r.x0 && tx <= r.x1 && ty >= r.y0 && ty <= r.y1);
-          const rs = room && state.rooms[room.id];
+          // Nothing is drawn, not even an outline, until you have been there.
+          const region = this.regions.of[ty * d.width + tx];
+          if (!this.discovered.has(region)) continue;
+          const room = state.rooms[region]; // passages have no room
           // A room nobody guards is as good as cleared once you have seen it.
-          const safe = rs && (rs.cleared || (rs.entered && !guarded.has(room!.id)));
-          const color = !room ? 0x4a4338 : safe ? 0x7d735f : rs!.entered ? 0x6d3129 : 0x39332b;
+          const color = !room ? 0x4a4338 : room.cleared || !guarded.has(room.id) ? 0x7d735f : 0x6d3129;
           this.map.fillStyle(color, 0.95).fillRect(ox + (tx - x0) * s, top + (ty - y0) * s, s + 0.5, s + 0.5);
         }
       }
@@ -267,10 +276,11 @@ export class HudScene extends Phaser.Scene {
     for (const l of this.padLabels) l.setVisible(visible);
     if (!visible) return;
     const { width, height } = this.scale;
-    const { attack, block } = touchButtons(width, height, u);
+    const buttons = touchButtons(width, height, u);
     const controls = this.world.controls;
-    [attack, block].forEach((b, i) => {
-      const on = i === 0 ? controls.attackPointer !== null : controls.blockPointer !== null;
+    (['attack', 'block', 'dodge', 'drink'] as const).forEach((name, i) => {
+      const b = buttons[name];
+      const on = controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);
       g.lineStyle(2 * u, 0x9a8c70, 0.8).strokeCircle(b.x, b.y, b.r);
       this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y);

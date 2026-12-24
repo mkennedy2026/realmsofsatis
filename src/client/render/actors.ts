@@ -6,7 +6,7 @@ import { RISE, SPRITE_SCALE, TILE } from '../config';
 import { frameName, sheetOf } from './frames';
 
 /** Rough height of each figure in metres, for placing health bars. */
-export const HEIGHT: Record<string, number> = { knight: 1.9, skeleton: 1.75, bandit: 1.75, armored: 2.15 };
+export const HEIGHT: Record<string, number> = { knight: 1.9, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6 };
 
 export function headHeight(e: Entity): number {
   return HEIGHT[sheetOf(e)] * RISE * TILE + 16;

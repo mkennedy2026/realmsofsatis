@@ -1,15 +1,27 @@
 /** Turns one player's input into what their character does. */
 import { setAction, walk } from './actor';
 import type { CollisionMap } from './collision';
-import { attackDuration } from './combat';
+import { attackDuration, attackOf, attackPhase } from './combat';
 import { CLASSES } from './data/classes';
 import { clamp } from './math';
 import type { PlayerInput, PlayerState, SimEvent } from './types';
+
+/** Raising the shield again sooner than this only blocks. */
+const PARRY_REST = 0.6;
+
+/** Pressing dodge this long before you are free to move still counts. */
+const DODGE_BUFFER = 0.18;
 
 export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionMap, dt: number, events: SimEvent[]): void {
   const cls = CLASSES[p.classId];
   p.actionTime += dt;
   if (p.action === 'dead') return;
+
+  p.parryRest = Math.max(0, p.parryRest - dt);
+  p.parried = Math.max(0, p.parried - dt);
+  if (!input.block) p.parryArmed = false;
+  else if (!p.blockHeld) p.parryArmed = true;
+  p.blockHeld = input.block;
 
   if (p.staminaDelay > 0) p.staminaDelay -= dt;
   else {
@@ -17,32 +29,115 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     p.stamina = Math.min(p.maxStamina, p.stamina + cls.staminaRegen * rate * dt);
   }
 
+  p.dodgeBuffer = input.dodge && !p.dodgeHeld ? DODGE_BUFFER : Math.max(0, p.dodgeBuffer - dt);
+  p.dodgeHeld = input.dodge;
+
+  if (p.action === 'roll') {
+    const { roll } = cls;
+    if (p.actionTime < roll.duration) {
+      // Fast out of the crouch, slower coming up.
+      const speed = roll.speed * (1 - 0.72 * (p.actionTime / roll.duration) ** 1.5);
+      map.move(p, Math.cos(p.rollDir) * speed * dt, Math.sin(p.rollDir) * speed * dt);
+      p.moving = false;
+      return;
+    }
+    setAction(p, 'idle');
+  }
+
   if (p.action === 'stagger') {
     if (p.actionTime < p.staggerFor) return;
     setAction(p, 'idle');
   }
 
-  const atk = cls.attack;
-  if (p.action === 'attack') {
-    // A click late in one swing chains the next.
-    if (input.attack && p.actionTime > atk.windup + atk.active * 0.5) p.attackQueued = true;
-    if (p.actionTime >= attackDuration(atk)) setAction(p, 'idle');
+  const atk = attackOf(p);
+  // You can break off a swing before the blade comes round, or after it has passed, but not while it bites.
+  const committed = p.action === 'attack' && attackPhase(atk, p.actionTime).phase === 'active';
+  if (p.dodgeBuffer > 0 && !committed && p.stamina >= cls.roll.stamina * 0.6) {
+    p.rollDir = input.moveX || input.moveY ? Math.atan2(input.moveY, input.moveX) : input.aim;
+    p.facing = p.rollDir;
+    p.dodgeBuffer = 0;
+    p.attackQueued = false;
+    p.stamina = Math.max(0, p.stamina - cls.roll.stamina);
+    p.staminaDelay = 0.55;
+    p.kx = p.ky = 0;
+    p.moving = false;
+    setAction(p, 'roll');
+    events.push({ type: 'roll', actorId: p.id, x: p.x, y: p.y });
+    return;
   }
 
-  if (p.action !== 'attack') {
+  if (p.action === 'drink') {
+    if (!p.drunk && p.actionTime >= cls.flask.at) {
+      const amount = Math.min(p.maxHp - p.hp, Math.round(p.maxHp * cls.flask.heal));
+      p.drunk = true;
+      p.flasks--;
+      p.hp += amount;
+      events.push({ type: 'heal', actorId: p.id, amount });
+    }
+    if (p.actionTime >= cls.flask.duration) setAction(p, 'idle');
+  } else if (input.drink && !p.drinkHeld && p.flasks > 0 && p.hp < p.maxHp && p.action !== 'attack' && p.action !== 'charge') {
+    setAction(p, 'drink');
+    p.drunk = false;
+    p.attackQueued = false;
+    events.push({ type: 'drink', actorId: p.id });
+  }
+  p.drinkHeld = input.drink;
+
+  const pressed = input.attack && !p.attackHeld;
+  p.attackHeld = input.attack;
+
+  if (p.action === 'attack') {
+    if (p.mayCharge && p.actionTime >= atk.windup) {
+      p.mayCharge = false;
+      if (input.attack) setAction(p, 'charge'); // still held: draw back instead of striking
+    }
+    // A click late in one swing chains the next.
+    if (pressed && p.actionTime > atk.windup + atk.active * 0.5) p.attackQueued = true;
+    if (p.action === 'attack' && p.actionTime >= attackDuration(atk)) setAction(p, 'idle');
+  }
+
+  if (p.action === 'charge') {
+    p.staminaDelay = Math.max(p.staminaDelay, 0.3);
+    const ready = p.actionTime >= cls.chargeTime;
+    if (ready && p.actionTime - dt < cls.chargeTime) events.push({ type: 'charged', actorId: p.id });
+    if (input.block) setAction(p, 'idle'); // think better of it
+    else if (!input.attack) {
+      p.heavy = ready && p.stamina >= cls.heavyStamina * 0.6;
+      setAction(p, 'attack');
+      if (p.heavy) p.stamina = Math.max(0, p.stamina - cls.heavyStamina);
+      else p.actionTime = cls.attack.windup; // already drawn back, so an early release lands at once
+      p.struck = [];
+      events.push({ type: 'swing', actorId: p.id, weapon: p.heavy ? 'heavy' : 'sword' });
+    }
+  }
+
+  if (p.action === 'drink' || p.action === 'charge') p.facing = input.aim;
+  else if (p.action !== 'attack') {
     p.facing = input.aim;
-    if ((input.attack || p.attackQueued) && p.stamina >= cls.attackStamina * 0.6) {
+    // Behind a raised shield only a fresh press strikes; a button still down from before does not.
+    const strike = pressed || p.attackQueued || (input.attack && !input.block);
+    if (strike && p.stamina >= cls.attackStamina * 0.6) {
       setAction(p, 'attack');
       p.stamina = Math.max(0, p.stamina - cls.attackStamina);
       p.staminaDelay = 0.45;
       p.attackQueued = false;
       p.combo++;
+      p.heavy = false;
+      p.mayCharge = true;
       p.struck = [];
       events.push({ type: 'swing', actorId: p.id, weapon: 'sword' });
     } else {
       p.attackQueued = false;
-      if (input.block) setAction(p, 'block');
-      else if (p.action === 'block') setAction(p, 'idle');
+      if (p.action === 'block') {
+        // A quick tap still sees the parry through.
+        const committed = p.parryOpen && p.actionTime < cls.parryWindow * p.parryEase;
+        if (!input.block && !committed) setAction(p, 'idle');
+      } else if (input.block) {
+        setAction(p, 'block');
+        p.parryOpen = p.parryArmed && p.parryRest <= 0;
+        p.parryRest = PARRY_REST;
+      }
+      if (p.action === 'block') p.parryArmed = false;
     }
   }
 
@@ -53,7 +148,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     mx /= length;
     my /= length;
   }
-  const speed = p.action === 'attack' ? cls.speed * 0.35 : p.action === 'block' ? cls.blockSpeed : cls.speed;
+  const speed = p.action === 'attack' ? cls.speed * 0.35 : p.action === 'drink' || p.action === 'charge' ? cls.speed * 0.32 : p.action === 'block' ? cls.blockSpeed : cls.speed;
   walk(p, map, mx * speed, my * speed, dt);
   if (p.action === 'idle' || p.action === 'move') setAction(p, p.moving ? 'move' : 'idle');
 }

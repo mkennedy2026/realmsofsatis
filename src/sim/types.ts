@@ -3,9 +3,11 @@
  * send it to clients, and a client can save and restore it.
  */
 
+import type { DifficultyId } from './data/difficulty';
+
 export type PlayerId = string;
 export type ClassId = 'knight';
-export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored';
+export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord';
 
 /** What one player wants to do during one tick. This is all a client ever sends. */
 export interface PlayerInput {
@@ -14,15 +16,19 @@ export interface PlayerInput {
   moveY: number;
   /** Direction the player is aiming, radians. 0 = east, PI/2 = south. */
   aim: number;
-  /** Held. */
+  /** Tap to strike, hold to charge a heavy blow and let go to land it. */
   attack: boolean;
   /** Held. */
   block: boolean;
+  /** Pressed. Rolls the way you are moving, or straight ahead. */
+  dodge: boolean;
+  /** Pressed. Drinks a healing flask. */
+  drink: boolean;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false };
+export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false };
 
-export type Action = 'idle' | 'move' | 'attack' | 'block' | 'stagger' | 'dead';
+export type Action = 'idle' | 'move' | 'attack' | 'charge' | 'block' | 'roll' | 'drink' | 'roar' | 'stagger' | 'dead';
 
 export interface Actor {
   id: number;
@@ -57,8 +63,36 @@ export interface PlayerState extends Actor {
   staminaDelay: number;
   /** Counts swings, to alternate between the two sword cuts. */
   combo: number;
-  /** Attack held during the previous tick, or queued. */
+  /** Attack held during the previous tick. */
+  attackHeld: boolean;
+  /** Attack pressed late in a swing: another follows. */
   attackQueued: boolean;
+  /** The swing under way is the charged, heavy one. */
+  heavy: boolean;
+  /** This swing can still turn into a charge if the button stays down. */
+  mayCharge: boolean;
+  /** Block held during the previous tick. */
+  blockHeld: boolean;
+  /** A fresh press of block that has not raised the shield yet. */
+  parryArmed: boolean;
+  /** This raise of the shield can still turn a blow into a parry. */
+  parryOpen: boolean;
+  /** Multiplier on the parry window, from the difficulty. */
+  parryEase: number;
+  /** Seconds before raising the shield can parry again, so mashing does not work. */
+  parryRest: number;
+  /** Seconds left of the parrying motion, for show. */
+  parried: number;
+  flasks: number;
+  /** The current drink has already done its good. */
+  drunk: boolean;
+  drinkHeld: boolean;
+  /** Direction of the current roll. */
+  rollDir: number;
+  /** Dodge held during the previous tick, so holding it rolls once. */
+  dodgeHeld: boolean;
+  /** A dodge pressed a moment too early waits this many seconds. */
+  dodgeBuffer: number;
 }
 
 export type AiMode = 'idle' | 'chase' | 'circle' | 'retreat' | 'return';
@@ -81,6 +115,28 @@ export interface EnemyState extends Actor {
   poise: number;
   /** Seconds since it last saw its target. */
   unseen: number;
+  /** Which of its attacks is under way, for foes that have several. */
+  move: number;
+  /** Follow-up blows already made in this flurry. */
+  chain: number;
+  /** Multiplier on the damage it deals, from the difficulty. */
+  might: number;
+  /** A boss below half health. */
+  enraged: boolean;
+}
+
+/** A crossbow bolt in the air. */
+export interface Bolt {
+  id: number;
+  /** Who it belongs to now: a parry makes it the player's. */
+  ownerId: number;
+  fromPlayer: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Seconds before it drops. */
+  life: number;
 }
 
 export type Entity = PlayerState | EnemyState;
@@ -98,16 +154,28 @@ export interface WorldState {
   rng: number;
   nextId: number;
   phase: Phase;
+  difficulty: DifficultyId;
   players: PlayerState[];
   enemies: EnemyState[];
+  bolts: Bolt[];
   rooms: RoomState[];
 }
 
 /** Things that happened during a tick, for sound, blood and screen shake. */
 export type SimEvent =
-  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' }
+  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' }
   | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean }
   | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean }
+  | { type: 'roll'; actorId: number; x: number; y: number }
+  | { type: 'shot'; actorId: number; x: number; y: number; dir: number }
+  | { type: 'slam'; actorId: number; x: number; y: number }
+  | { type: 'crash'; actorId: number; x: number; y: number }
+  | { type: 'enraged'; actorId: number; x: number; y: number }
+  | { type: 'boltStopped'; x: number; y: number; dir: number }
+  | { type: 'charged'; actorId: number }
+  | { type: 'drink'; actorId: number }
+  | { type: 'heal'; actorId: number; amount: number }
+  | { type: 'parry'; targetId: number; sourceId: number; x: number; y: number; heavy: boolean }
   | { type: 'death'; actorId: number; x: number; y: number; dir: number }
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }

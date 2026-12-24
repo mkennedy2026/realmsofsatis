@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0 (2026-12-24)
+
+- Parry: a well-timed shield costs no stamina and staggers the attacker.
+- Dodge roll.
+- Heavy blow: hold the attack, then let go. It goes through armour.
+- Healing flasks.
+- The Warlord of Satis, a boss with three attacks, holds the Great Hall.
+- Crossbowmen, whose bolts can be blocked, dodged or parried back at them.
+- Three difficulty levels: Squire, Knight and Lord.
+- Sound, all of it synthesised by the game itself.
+- The map shows only the places you have been.
+- A menu, with keys and mouse buttons you can change. Choices are remembered.
+
 ## 1.0.0 (2026-12-24)
 
 The first full release of Realms of Satis, a single-player dungeon crawl through

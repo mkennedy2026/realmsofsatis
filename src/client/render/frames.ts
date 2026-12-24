@@ -4,10 +4,11 @@
  * The frame counts match tools/art/animations.py.
  */
 import { attackOf, attackPhase } from '../../sim/combat';
+import { CLASSES } from '../../sim/data/classes';
 import { TAU } from '../../sim/math';
 import type { Entity } from '../../sim/types';
 
-export type SheetId = 'knight' | 'skeleton' | 'bandit' | 'armored';
+export type SheetId = 'knight' | 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord';
 
 interface Sheet {
   /** Frames in wind-up, blow and recovery. */
@@ -22,6 +23,8 @@ export const SHEETS: Record<SheetId, Sheet> = {
   knight: { swing: [2, 3, 2], stride: 1.48, guardStride: 0.8, death: 7 },
   skeleton: { swing: [2, 3, 2], stride: 1.08, guardStride: 1, death: 6 },
   bandit: { swing: [2, 3, 2], stride: 1.48, guardStride: 1, death: 7 },
+  crossbow: { swing: [2, 2, 3], stride: 1.37, guardStride: 1, death: 7 },
+  warlord: { swing: [3, 3, 3], stride: 1.58, guardStride: 1, death: 7 },
   armored: { swing: [3, 3, 3], stride: 1.08, guardStride: 1, death: 7 },
 };
 
@@ -43,17 +46,34 @@ export function frameName(e: Entity, seconds: number): string {
     const i = Math.min(sheet.death - 1, Math.floor((e.actionTime / DEATH_SECONDS) * sheet.death));
     return `death_${direction(e.facing, 8)}_${i}`;
   }
+  if (e.action === 'roar') return `attack2_${d}_${1 + (Math.floor(e.actionTime * 9) % 2)}`;
   if (e.action === 'stagger') return `hurt_${d}_0`;
+
+  if (e.kind === 'player' && e.action === 'charge') return `heavy_${d}_${e.actionTime < CLASSES[e.classId].chargeTime * 0.7 ? 0 : 1}`;
+  if (e.action === 'drink') return `drink_${d}_${e.actionTime < 0.22 || e.actionTime > 0.9 ? 0 : 1 + (Math.floor(e.actionTime * 6) % 2)}`;
+
+  if (e.kind === 'player' && e.action === 'roll') {
+    const n = 7;
+    return `roll_${d}_${Math.min(n - 1, Math.floor((e.actionTime / CLASSES[e.classId].roll.duration) * n))}`;
+  }
 
   if (e.action === 'attack') {
     const { phase, progress } = attackPhase(attackOf(e), e.actionTime);
+    // The warlord's charge: two frames crouched, four running, two pulling up.
+    if (e.kind === 'enemy' && attackOf(e).shape === 'charge') {
+      if (phase === 'windup') return `attack3_${d}_${progress < 0.35 ? 0 : 1}`;
+      if (phase === 'active') return `attack3_${d}_${2 + (Math.floor((e.walked / 2.3) * 4) % 4)}`;
+      return `attack3_${d}_${progress < 0.6 ? 6 : 7}`;
+    }
     const [windup, blow, recover] = sheet.swing;
     const pick = (n: number) => Math.min(n - 1, Math.floor(progress * n));
     const i = phase === 'windup' ? pick(windup) : phase === 'active' ? windup + pick(blow) : windup + blow + pick(recover);
     // The knight alternates a forehand and a backhand cut.
-    const clip = e.kind === 'player' && e.combo % 2 === 0 ? 'attack2' : 'attack1';
+    const clip = e.kind === 'player' && e.heavy ? 'heavy' : e.kind === 'enemy' && e.move > 0 ? 'attack2' : e.kind === 'player' && e.combo % 2 === 0 ? 'attack2' : 'attack1';
     return `${clip}_${d}_${i}`;
   }
+
+  if (e.kind === 'player' && e.parried > 0) return `parry_${d}_${e.parried > 0.14 ? 0 : 1}`;
 
   if (e.action === 'block') {
     if (e.moving) return `blockwalk_${d}_${Math.floor((e.walked / sheet.guardStride) * 8) % 8}`;
