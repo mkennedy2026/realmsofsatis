@@ -1,0 +1,72 @@
+/**
+ * The seam multiplayer plugs into. The client only ever talks to a Session: it
+ * hands over its player's input and draws whatever state comes back. LocalSession
+ * runs the simulation in the browser; an online session would send the same
+ * input to a server running the same Simulation and receive snapshots from it.
+ */
+import { buildKeep } from '../sim/dungeon/keep';
+import type { Dungeon } from '../sim/dungeon/types';
+import type { Vec } from '../sim/math';
+import { NO_INPUT, type Actor, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
+import { Simulation, TICK } from '../sim/world';
+
+export interface Frame {
+  events: SimEvent[];
+  /** True once the input has reached the simulation, so one-off clicks can be forgotten. */
+  consumed: boolean;
+}
+
+export interface Session {
+  readonly dungeon: Dungeon;
+  readonly localId: PlayerId;
+  readonly state: WorldState;
+  /** Advance by real time, in seconds. */
+  update(seconds: number, input: PlayerInput): Frame;
+  /** Where to draw an actor right now, smoothed between ticks. */
+  positionOf(actor: Actor): Vec;
+  restart(): void;
+}
+
+export class LocalSession implements Session {
+  readonly localId: PlayerId = 'local';
+  readonly dungeon = buildKeep();
+  private sim!: Simulation;
+  private behind = 0;
+  private readonly previous = new Map<number, Vec>();
+
+  constructor() {
+    this.restart();
+  }
+
+  get state(): WorldState {
+    return this.sim.state;
+  }
+
+  restart(): void {
+    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0);
+    this.sim.addPlayer(this.localId, 'knight');
+    this.previous.clear();
+    this.behind = 0;
+  }
+
+  update(seconds: number, input: PlayerInput): Frame {
+    const events: SimEvent[] = [];
+    let consumed = false;
+    // After a stall (a hidden tab, say) the game resumes; it does not fast-forward.
+    this.behind = Math.min(this.behind + seconds, 0.1);
+    while (this.behind >= TICK) {
+      for (const a of [...this.state.players, ...this.state.enemies]) this.previous.set(a.id, { x: a.x, y: a.y });
+      events.push(...this.sim.step({ [this.localId]: input ?? NO_INPUT }));
+      this.behind -= TICK;
+      consumed = true;
+    }
+    return { events, consumed };
+  }
+
+  positionOf(actor: Actor): Vec {
+    const from = this.previous.get(actor.id);
+    if (!from) return { x: actor.x, y: actor.y };
+    const t = this.behind / TICK;
+    return { x: from.x + (actor.x - from.x) * t, y: from.y + (actor.y - from.y) * t };
+  }
+}

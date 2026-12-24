@@ -1,0 +1,563 @@
+"""The cast, modelled from primitives: equipment first, anatomy only where it shows."""
+import math
+
+import bpy
+from mathutils import Matrix, Vector
+
+import kit
+from kit import (V, Rig, box, capsule, ellipsoid, flat, lathe, mail, material, obj, put, set_verts, sheet, tube)
+
+
+# --------------------------------------------------------------------------
+# Shared materials
+# --------------------------------------------------------------------------
+def steel(name="steel", tone=0.42, rough=0.40, wear=0.55, tint=(1.0, 1.0, 1.02)):
+    c = tuple(tone * t for t in tint)
+    return material(name, c, tuple(v * 0.38 for v in c), rough=rough, rough2=rough * 0.62, metal=1.0, scale=9,
+                    bump=0.10, ao=0.8, wear=(0.80, 0.80, 0.80), wear_amt=wear, contrast=0.35)
+
+
+def leather(name="leather", c=(0.090, 0.050, 0.028)):
+    return material(name, c, tuple(v * 0.45 for v in c), rough=0.75, rough2=0.5, scale=11, bump=0.35, ao=0.75)
+
+
+def cloth(name, c, scale=6):
+    return material(name, c, tuple(v * 0.42 for v in c), rough=0.97, scale=scale, bump=0.35, ao=0.8, sheen=0.15)
+
+
+def wood(name="wood", c=(0.13, 0.078, 0.042)):
+    return material(name, c, tuple(v * 0.4 for v in c), rough=0.85, scale=5, bump=0.4, stretch=(1, 1, 0.15), ao=0.75)
+
+
+# --------------------------------------------------------------------------
+# Shared pieces
+# --------------------------------------------------------------------------
+def blade(name, z0, z1, w0, w1, t, mat, tip=0.10):
+    """Diamond-section blade along +Z, edge along X."""
+    rows = [(z0, w0), (z0 + (z1 - z0) * 0.5, (w0 + w1) / 2), (z1 - tip, w1), (z1 - tip * 0.35, w1 * 0.55), (z1, 0.0008)]
+    verts, faces = [], []
+    for z, w in rows:
+        k = 0.35 + 0.65 * min(1, w / max(w0, 1e-5))
+        verts += [(w, 0, z), (0, t * k, z), (-w, 0, z), (0, -t * k, z)]
+    for j in range(len(rows) - 1):
+        for i in range(4):
+            faces.append((j * 4 + i, j * 4 + (i + 1) % 4, (j + 1) * 4 + (i + 1) % 4, (j + 1) * 4 + i))
+    faces += [(3, 2, 1, 0)]
+    return obj(name, verts, faces, mat, smooth=False)
+
+
+def skirt(rig, name, mat, waist=(0.135, 0.165), hem=(0.215, 0.235), top=0.10, length=0.52, folds=9, fold=0.016,
+          nu=44, nv=9, split=0.0, tatter=0.0):
+    """Cloth hanging from the waist, pushed out by the thighs each frame."""
+    def shape(q=None):
+        inv = rig.M["pelvis"].inverted() if q else None
+        legs = {}
+        if q:
+            for s in "LR":
+                hip = inv @ rig.M["thigh" + s].translation
+                knee = inv @ rig.M["shin" + s].translation
+                foot = inv @ rig.M["foot" + s].translation
+                legs[s] = (hip, knee, foot)
+        pts = []
+        for j in range(nv + 1):
+            v = j / nv
+            for i in range(nu + 1):
+                th = math.tau * i / nu
+                c, s_ = math.cos(th), math.sin(th)
+                ln = length * (1 - tatter * (0.5 + 0.5 * math.sin(th * 7 + 1.3) * math.sin(th * 13)))
+                z = top - v * ln
+                e = v ** 0.8
+                a = waist[0] + (hem[0] - waist[0]) * e
+                b = waist[1] + (hem[1] - waist[1]) * e
+                f = 1 + fold * folds * 0.9 * v * math.sin(folds * th + 0.6)
+                x, y = c * a * f, s_ * b * f
+                if legs:
+                    wl = min(1, max(0, 0.5 + 0.95 * s_))
+                    lx = 0.0
+                    for side, w in (("L", wl), ("R", 1 - wl)):
+                        hip, knee, foot = legs[side]
+                        if z > knee.z:
+                            k = min(1, max(0, (hip.z - z) / max(hip.z - knee.z, 0.05)))
+                            px = hip.x + (knee.x - hip.x) * k
+                        else:
+                            k = min(1, (knee.z - z) / max(knee.z - foot.z, 0.05))
+                            px = knee.x + (foot.x - knee.x) * k * 0.7
+                        lx += px * w
+                    push = 0.095 * min(1, v * 3)
+                    front = max(0, c)
+                    back = max(0, -c)
+                    x += lx * 0.55 * v
+                    x += max(0, (lx + push) - x) * front * 0.9 * min(1, v * 2.2)
+                    x += min(0, (lx - push) - x) * back * 0.9 * min(1, v * 2.2)
+                pts.append((x, y, z))
+        return pts
+
+    flat_pts = shape()
+    faces = []
+    for j in range(nv):
+        for i in range(nu):
+            if split and j > nv * 0.25 and i in (0, nu - 1):
+                continue
+            a = j * (nu + 1) + i
+            faces.append((a, a + 1, a + nu + 2, a + nu + 1))
+    o = obj(name, flat_pts, faces, mat, solidify=0.008)
+    rig.add("pelvis", o)
+    rig.dynamic.append(lambda r, q: set_verts(o, shape(q)))
+    return o
+
+
+def cloak(rig, name, mat, width=0.25, length=0.95, top=(-0.10, 0.0, 0.20), nu=18, nv=16, tatter=0.10, flare=0.16,
+          collar=0.75):
+    """A cloak pinned to the shoulders.  pose key `wind` trails it, `cloak_x` lifts it."""
+    def shape(q):
+        wind = (q or {}).get("wind", 0.0)
+        flap = (q or {}).get("flap", 0.0)
+        pts = []
+        for j in range(nv + 1):
+            v = j / nv
+            for i in range(nu + 1):
+                u = i / nu * 2 - 1
+                w = width * (0.80 + flare * 3.2 * v ** 1.2)
+                edge = 1 - tatter * abs(math.sin(u * 9.1 + 0.7) * math.sin(u * 5.3)) * (v > 0.9)
+                z = top[2] - v * length * edge
+                drape = math.cos(u * math.pi * 0.5) ** 0.5
+                x = top[0] + (1 - drape) * 0.17 * (1 - v * 0.5) * collar
+                x -= v * (0.05 + wind * 0.55) + 0.05 * v * drape
+                x += 0.022 * v * math.sin(u * 11 + flap * math.tau) + 0.03 * v * v * math.sin(flap * math.tau + v * 3)
+                z += v * v * wind * 0.28
+                y = u * w * (1 + 0.04 * math.sin(v * 5 + flap * math.tau))
+                pts.append((x, y, z))
+        return pts
+
+    faces = []
+    for j in range(nv):
+        for i in range(nu):
+            a = j * (nu + 1) + i
+            faces.append((a, a + 1, a + nu + 2, a + nu + 1))
+    o = obj(name, shape(None), faces, mat, solidify=0.010)
+    rig.add("chest", o)
+    rig.dynamic.append(lambda r, q: set_verts(o, shape(q)))
+    return o
+
+
+def plate_leg(rig, st, under, k=1.0):
+    for s in "LR":
+        rig.add("thigh" + s,
+                capsule("thigh", 0.088 * k, 0.070 * k, rig.thigh, under),
+                lathe("cuisse", [(0.094 * k, 0.10), (0.098 * k, 0.20), (0.086 * k, 0.34), (0.080 * k, 0.42)], st,
+                      arc=(-105, 105), solidify=0.008))
+        rig.add("knee" + s, ellipsoid("poleyn", (0.080 * k, 0.074 * k, 0.074 * k), st),
+                put(ellipsoid("wing", (0.03 * k, 0.05 * k, 0.045 * k), st), (0.03, (0.055 if s == "L" else -0.055) * k, 0)))
+        rig.add("shin" + s, capsule("greave", 0.066 * k, 0.050 * k, rig.shin, st, bulge=0.012))
+        rig.add("foot" + s, put(ellipsoid("sabaton", (0.140 * k, 0.054 * k, 0.052 * k), st), (0.055, 0, -0.03)),
+                put(ellipsoid("heel", (0.06 * k, 0.05 * k, 0.05 * k), st), (-0.03, 0, -0.03)))
+
+
+def plate_arm(rig, st, under, k=1.0, dome=(0.105, 0.108, 0.092), lames=3):
+    for s in "LR":
+        rig.add("upper" + s, capsule("arm", 0.060 * k, 0.052 * k, rig.upper, under),
+                put(ellipsoid("pauldron", tuple(d * k for d in dome), st), (0.012, 0, 0.005)))
+        for i in range(lames):
+            z = 0.055 + i * 0.038
+            r = (0.094 - i * 0.007) * k
+            rig.add("upper" + s, lathe("lame", [(r + 0.004, z), (r + 0.007, z + 0.028), (r - 0.003, z + 0.048)], st,
+                                       arc=(-115, 115), solidify=0.006))
+        rig.add("elbow" + s, ellipsoid("couter", (0.064 * k, 0.060 * k, 0.060 * k), st))
+        rig.add("fore" + s, lathe("vambrace", [(0.050 * k, 0.03), (0.057 * k, 0.09), (0.045 * k, 0.21), (0.046 * k, 0.24)],
+                                  st, cap=False),
+                lathe("cuff", [(0.044 * k, 0.20), (0.064 * k, 0.165)], st, solidify=0.006, cap=False))
+        rig.add("hand" + s, put(ellipsoid("gauntlet", (0.050 * k, 0.046 * k, 0.058 * k), st), (0, 0, 0.035)))
+
+
+def sword(rig, bone, st, grip_mat, metal, length=0.80, width=0.034, guard=0.21, z0=0.075):
+    rig.add(bone,
+            blade("blade", z0, z0 + length, width, width * 0.72, 0.0085, st),
+            put(box("fuller", (width * 0.42, 0.0176, length * 0.55), steel("fuller", 0.16, 0.5, 0), bevel=0),
+                (0, 0, z0 + length * 0.30)),
+            box("guard", (guard, 0.030, 0.026), metal, bevel=0.007, center=(0, 0, z0 - 0.006)),
+            put(capsule("grip", 0.0165, 0.0150, 0.14, grip_mat, seg=10), (0, 0, -0.075)),
+            put(ellipsoid("pommel", (0.030, 0.018, 0.030), metal, seg=14, rings=8), (0, 0, -0.095)))
+
+
+# --------------------------------------------------------------------------
+# The player's knight: plate and mail under a blood-red surcoat
+# --------------------------------------------------------------------------
+class Knight(Rig):
+    def __init__(self):
+        super().__init__("knight")
+        st = steel("steel", 0.46, 0.36)
+        dk = steel("steel_dark", 0.22, 0.45)
+        ml = mail("mail", (0.17, 0.17, 0.185), 84)
+        red = cloth("surcoat", (0.150, 0.012, 0.011))
+        grey = cloth("ash", (0.20, 0.19, 0.175))
+        lt = leather()
+        brass = material("brass", (0.36, 0.23, 0.09), (0.12, 0.075, 0.03), rough=0.45, metal=1.0, ao=0.8)
+        blk = flat("void", (0.004, 0.004, 0.005))
+        wd = wood()
+
+        plate_leg(self, st, ml)
+        plate_arm(self, st, ml)
+        skirt(self, "surcoat_skirt", red, split=1)
+
+        self.add("pelvis", lathe("hips", [(0.10, -0.14), (0.15, -0.05), (0.155, 0.08), (0.14, 0.14)], ml, sx=0.86, sy=1.08))
+        self.add("chest",
+                 lathe("torso", [(0.142, -0.22), (0.150, -0.12), (0.182, 0.03), (0.186, 0.11), (0.155, 0.185), (0.09, 0.225)],
+                       red, sx=0.80, sy=1.10, seg=28),
+                 lathe("belt", [(0.150, -0.215), (0.160, -0.200), (0.160, -0.165), (0.152, -0.150)], lt, sx=0.86, sy=1.08, cap=False),
+                 put(box("buckle", (0.014, 0.05, 0.045), brass, bevel=0.006), (0.136, 0, -0.183)),
+                 lathe("collar", [(0.232, 0.118), (0.205, 0.165), (0.150, 0.225), (0.112, 0.275), (0.104, 0.30)], ml,
+                       sx=0.82, sy=1.06, cap=False, seg=28))
+
+        # Bascinet: tall skull, rounded visor with a single sight
+        tip = lambda p: p + V(-0.030 * max(0, (p.z - 0.10) / 0.2) ** 2, 0, 0)
+        self.add("head",
+                 lathe("skull", [(0.116, 0.005), (0.126, 0.06), (0.126, 0.13), (0.114, 0.195), (0.083, 0.250),
+                                 (0.042, 0.288), (0.0005, 0.302)], st, sx=1.07, sy=0.95, seg=28, bend=tip),
+                 lathe("visor", [(0.124, 0.010), (0.147, 0.050), (0.153, 0.095), (0.143, 0.133), (0.139, 0.139)], st,
+                       sx=1.13, sy=0.98, arc=(-78, 78), solidify=0.007, seg=26),
+                 lathe("brow", [(0.139, 0.158), (0.141, 0.164), (0.128, 0.196)], st, sx=1.13, sy=0.98, arc=(-78, 78),
+                       solidify=0.007, seg=26),
+                 lathe("sight", [(0.132, 0.136), (0.132, 0.162)], blk, sx=1.13, sy=0.98, arc=(-70, 70), seg=20),
+                 put(box("ridge", (0.012, 0.014, 0.085), st, bevel=0.004), (0.169, 0, 0.092)))
+        for s in (-1, 1):
+            for i in range(3):
+                for j in range(2):
+                    a = math.radians(s * (16 + i * 13))
+                    self.add("head", put(ellipsoid("breath", (0.0075,) * 3, blk, seg=8, rings=5),
+                                         (math.cos(a) * 0.150 * 1.13, math.sin(a) * 0.150 * 0.98, 0.066 + j * 0.026)))
+            self.add("head", put(ellipsoid("pivot", (0.022, 0.012, 0.022), brass, seg=10, rings=6), (0.012, s * 0.124, 0.118)))
+
+        def torse(u, v):
+            a, b = u * math.tau, v * math.tau
+            r = 0.129 + 0.019 * math.cos(b) + 0.004 * math.sin(a * 11 + b)
+            return V(math.cos(a) * r * 1.07 - 0.006, math.sin(a) * r * 0.97, 0.212 + 0.017 * math.sin(b))
+        self.add("head", sheet("torse", 66, 8, torse, [red, grey], lambda u, v: int(((u * 11 + v) % 1) < 0.36)))
+
+        # Heater shield
+        def shield(u, v, back=0.0):
+            t = max(0.0, (v - 0.30) / 0.70)
+            w = 0.255 * max(0.004, math.cos(t * math.pi / 2)) ** 0.78
+            y = (u * 2 - 1) * w
+            return V(0.085 - 0.075 * (y / 0.255) ** 2 - back, y, 0.29 - v * 0.66)
+
+        def face(u, v):
+            t = max(0.0, (v - 0.30) / 0.70)
+            w = max(0.02, math.cos(t * math.pi / 2)) ** 0.78
+            edge = 0.055 / w
+            if u < edge / 2 or u > 1 - edge / 2 or v < 0.04 or v > 0.955:
+                return 2
+            y = abs(u - 0.5) * 2 * w
+            return 1 if abs(v - (0.26 + y * 0.36)) < 0.075 else 0
+
+        paint = material("shield_red", (0.150, 0.012, 0.011), (0.055, 0.007, 0.006), rough=0.6, rough2=0.4, scale=7, bump=0.12,
+                         ao=0.5, wear=(0.18, 0.12, 0.08), wear_amt=0.35)
+        bone = material("shield_bone", (0.40, 0.36, 0.29), (0.20, 0.165, 0.12), rough=0.7, scale=9, bump=0.12, ao=0.5)
+        self.add("off", sheet("shield", 40, 40, shield, [paint, bone, st], face, solidify=0.010, smooth=True),
+                 sheet("shield_back", 20, 20, lambda u, v: shield(0.03 + u * 0.94, 0.03 + v * 0.93, 0.014), wd))
+        sword(self, "weapon", steel("blade", 0.62, 0.24, 0.3), lt, brass)
+
+
+# --------------------------------------------------------------------------
+# Skeleton: stained bone, a scrap of mail, a rusted sword
+# --------------------------------------------------------------------------
+class Skeleton(Rig):
+    hip_w = 0.085
+    shoulder = (0.0, 0.185, 0.15)
+
+    def __init__(self):
+        super().__init__("skeleton")
+        bn = material("bone", (0.46, 0.39, 0.28), (0.17, 0.125, 0.075), rough=0.75, scale=8, bump=0.25, ao=0.9, ao_dist=0.05,
+                      contrast=0.4)
+        rust = material("rust", (0.120, 0.072, 0.048), (0.040, 0.029, 0.025), rough=0.8, rough2=0.5, metal=0.75, scale=14,
+                        bump=0.35, ao=0.7, contrast=0.6)
+        ml = mail("mail_rust", (0.13, 0.085, 0.060))
+        rag = cloth("rag", (0.075, 0.062, 0.050))
+        blk = flat("void", (0.003, 0.002, 0.002))
+
+        def long_bone(bone, length, r, knob, off=(0, 0)):
+            self.add(bone, put(capsule("bone", r, r * 0.92, length, bn, seg=8), (off[0], off[1], 0)),
+                     put(ellipsoid("knob", (knob, knob * 1.15, knob * 0.9), bn, seg=10, rings=7), (off[0], off[1], 0.005)),
+                     put(ellipsoid("knob", (knob * 0.85, knob, knob * 0.8), bn, seg=10, rings=7), (off[0], off[1], length)))
+
+        for s in "LR":
+            long_bone("thigh" + s, self.thigh, 0.021, 0.040)
+            long_bone("shin" + s, self.shin, 0.018, 0.034)
+            self.add("shin" + s, put(capsule("fibula", 0.010, 0.010, self.shin * 0.9, bn, seg=6), (-0.012, 0.026, 0.02)))
+            self.add("knee" + s, put(ellipsoid("patella", (0.022, 0.030, 0.030), bn, seg=10, rings=6), (0.030, 0, 0)))
+            for i in range(4):
+                y = (i - 1.5) * 0.019
+                self.add("foot" + s, tube("toe", [(-0.05, y * 0.4, -0.045), (0.04, y * 0.8, -0.030), (0.12, y * 1.25, -0.060),
+                                                  (0.165, y * 1.35, -0.068)], 0.0105, bn, seg=6))
+            self.add("foot" + s, put(ellipsoid("heel", (0.035, 0.025, 0.030), bn, seg=10, rings=6), (-0.04, 0, -0.045)))
+            long_bone("upper" + s, self.upper, 0.018, 0.034)
+            self.add("fore" + s, put(capsule("radius", 0.012, 0.013, self.fore, bn, seg=7), (0.014, 0, 0)),
+                     put(capsule("ulna", 0.013, 0.010, self.fore, bn, seg=7), (-0.014, 0, 0)))
+            self.add("elbow" + s, ellipsoid("elbow", (0.026, 0.030, 0.026), bn, seg=10, rings=6))
+            self.add("hand" + s, put(ellipsoid("palm", (0.024, 0.034, 0.036), bn, seg=10, rings=7), (0, 0, 0.03)))
+            for i in range(4):
+                y = (i - 1.5) * 0.017
+                self.add("hand" + s, tube("finger", [(0.0, y, 0.05), (0.020, y * 1.1, 0.080), (0.038, y, 0.070)], 0.0075, bn, seg=5))
+
+        # Pelvis and spine
+        for s in (-1, 1):
+            self.add("pelvis", put(ellipsoid("ilium", (0.052, 0.075, 0.075), bn, seg=14, rings=8), (-0.015, s * 0.072, 0.035), (0, 20, s * 28)))
+        self.add("pelvis", put(ellipsoid("sacrum", (0.045, 0.055, 0.075), bn, seg=12, rings=8), (-0.055, 0, 0.03)),
+                 tube("pubis", [(0.03, -0.07, -0.02), (0.065, 0, -0.045), (0.03, 0.07, -0.02)], 0.016, bn))
+        for i in range(5):
+            self.add("pelvis", put(ellipsoid("lumbar", (0.030, 0.036, 0.019), bn, seg=10, rings=6), (-0.050 + i * 0.004, 0, 0.09 + i * 0.044)))
+        for i in range(7):
+            self.add("chest", put(ellipsoid("thoracic", (0.028, 0.032, 0.018), bn, seg=10, rings=6), (-0.075 - 0.010 * math.sin(i / 6 * math.pi), 0, -0.05 + i * 0.042)))
+        for i in range(3):
+            self.add("chest", put(ellipsoid("cervical", (0.024, 0.026, 0.016), bn, seg=10, rings=6), (-0.050 + i * 0.022, 0, 0.225 + i * 0.030)))
+        for i in range(8):
+            t = i / 7
+            z = 0.185 - i * 0.038
+            rx = 0.080 + 0.050 * math.sin(min(1, t * 1.25) * math.pi * 0.62)
+            ry = 0.078 + 0.066 * math.sin(min(1, 0.15 + t * 0.95) * math.pi * 0.68)
+            for s in (-1, 1):
+                pts = []
+                end = 1.0 if i < 6 else 0.72
+                for k in range(11):
+                    a = math.pi - (k / 10) * end * (math.pi - 0.28)
+                    pts.append((-0.010 + math.cos(a) * rx, s * math.sin(a) * ry, z - 0.055 * (k / 10) - 0.012 * math.sin(k / 10 * math.pi)))
+                self.add("chest", tube("rib", pts, 0.0125, bn, seg=6, r_end=0.0095))
+        self.add("chest", put(box("sternum", (0.018, 0.036, 0.20), bn, bevel=0.008, smooth=True), (0.100, 0, 0.03), (0, -14, 0)))
+        for s in (-1, 1):
+            self.add("chest", tube("clavicle", [(0.065, s * 0.015, 0.165), (0.050, s * 0.10, 0.185), (0.0, s * 0.185, 0.165)], 0.0125, bn),
+                     put(ellipsoid("scapula", (0.016, 0.050, 0.070), bn, seg=12, rings=8), (-0.095, s * 0.105, 0.09), (0, 8, s * 12)))
+
+        # Skull (slightly oversized so that it reads from above)
+        self.add("head",
+                 put(ellipsoid("cranium", (0.108, 0.088, 0.096), bn, seg=22, rings=14), (-0.008, 0, 0.165)),
+                 put(ellipsoid("face", (0.060, 0.062, 0.062), bn, seg=16, rings=10), (0.055, 0, 0.115)),
+                 put(ellipsoid("jaw", (0.050, 0.050, 0.028), bn, seg=14, rings=8), (0.062, 0, 0.050), (0, 10, 0)),
+                 put(box("teeth", (0.020, 0.052, 0.020), material("teeth", (0.50, 0.44, 0.33), rough=0.6), bevel=0.004), (0.100, 0, 0.076)),
+                 put(ellipsoid("nose", (0.014, 0.012, 0.017), blk, seg=8, rings=6), (0.110, 0, 0.112)))
+        for s in (-1, 1):
+            self.add("head", put(ellipsoid("socket", (0.024, 0.024, 0.022), blk, seg=12, rings=8), (0.088, s * 0.034, 0.148)),
+                     put(ellipsoid("cheek", (0.022, 0.015, 0.014), bn, seg=10, rings=6), (0.070, s * 0.060, 0.112)))
+
+        # What is left of his harness
+        skirt(self, "rags", rag, waist=(0.095, 0.125), hem=(0.135, 0.165), top=0.075, length=0.36, folds=7, fold=0.020, tatter=0.55)
+        self.add("pelvis", lathe("belt", [(0.100, 0.045), (0.108, 0.060), (0.102, 0.085)], leather("old_leather", (0.055, 0.034, 0.022)),
+                                 sx=0.96, sy=1.24, cap=False))
+        self.add("upperL", put(ellipsoid("spaulder", (0.082, 0.086, 0.066), rust, zmin=-0.2), (0.012, 0, 0.0), (180, 0, 0)))
+        self.add("chest", lathe("mail_scrap", [(0.185, 0.115), (0.160, 0.165), (0.105, 0.215)], ml, sx=0.75, sy=1.14, cap=False,
+                                arc=(20, 215), solidify=0.007))
+        rig_sword = material("rust_blade", (0.20, 0.155, 0.125), (0.060, 0.038, 0.028), rough=0.6, rough2=0.42, metal=0.9, scale=13, bump=0.2, ao=0.6, contrast=0.55)
+        sword(self, "weapon", rig_sword, leather("old_leather"), rust, length=0.72, width=0.036, guard=0.17)
+
+    def collapse(self, t, seed=3):
+        """Fall apart: every bone drops to the floor and rolls to rest."""
+        import random
+        self.pose(**{**self.base, "drop": 0.05 + 0.2 * t, "chest_pitch": 10 + 25 * t, "head_pitch": 10 * t})
+        r = random.Random(seed)
+        for b in sorted(self.bones):
+            if b == "root":
+                continue
+            m = self.M[b]
+            p = m.translation
+            a, d = r.uniform(0, math.tau), r.uniform(0.05, 0.42)
+            delay = max(0.0, min(0.35, 0.40 - p.z * 0.25))
+            k = max(0.0, min(1.0, (t - delay) / (1 - delay)))
+            fall = k * k
+            rest = Vector((p.x * 0.5 + math.cos(a) * d, p.y * 0.8 + math.sin(a) * d * 0.9, 0.045 + r.uniform(0, 0.06)))
+            q0 = m.to_quaternion()
+            lying = (Matrix.Rotation(r.uniform(0, math.tau), 3, "Z") @ Matrix.Rotation(math.radians(r.uniform(75, 105)), 3, "Y")
+                     @ Matrix.Rotation(r.uniform(-0.8, 0.8), 3, "Z")).to_quaternion()
+            if b == "head":
+                rest = Vector((0.30, 0.16, 0.0))
+                lying = (Matrix.Rotation(0.7, 3, "Z") @ Matrix.Rotation(math.radians(38), 3, "Y") @ Matrix.Rotation(0.5, 3, "X")).to_quaternion()
+            pos = p.lerp(rest, k ** 0.8)
+            pos.z = p.z + (rest.z - p.z) * fall
+            out = q0.slerp(lying, k).to_matrix().to_4x4()
+            out.translation = pos
+            self.set(b, out)
+        return self
+
+
+# --------------------------------------------------------------------------
+# Bandit: hood, gambeson and leather, a bearded axe and a long knife
+# --------------------------------------------------------------------------
+class Bandit(Rig):
+    shoulder = (0.0, 0.195, 0.16)
+
+    def __init__(self):
+        super().__init__("bandit")
+        hood = cloth("hood", (0.098, 0.094, 0.062), scale=5)
+        gamb = cloth("gambeson", (0.165, 0.134, 0.090), scale=9)
+        trou = cloth("trousers", (0.075, 0.068, 0.060))
+        wrap = cloth("wrap", (0.190, 0.160, 0.120))
+        lt, dl = leather("jerkin", (0.135, 0.070, 0.037)), leather("boot", (0.062, 0.040, 0.028))
+        skin = material("skin", (0.33, 0.19, 0.125), (0.20, 0.105, 0.07), rough=0.6, bump=0.05, ao=0.6)
+        iron = steel("iron", 0.27, 0.45, 0.5)
+        blk = flat("void", (0.004, 0.003, 0.003))
+
+        for s in "LR":
+            self.add("thigh" + s, capsule("thigh", 0.086, 0.064, self.thigh, trou))
+            self.add("knee" + s, ellipsoid("knee", (0.066, 0.064, 0.062), trou))
+            self.add("shin" + s, capsule("boot", 0.062, 0.048, self.shin, dl, bulge=0.010),
+                     lathe("boot_top", [(0.066, 0.10), (0.074, 0.075), (0.070, 0.055)], dl, solidify=0.008, cap=False))
+            self.add("foot" + s, put(ellipsoid("boot", (0.130, 0.050, 0.050), dl), (0.05, 0, -0.03)))
+            self.add("upper" + s, capsule("sleeve", 0.066, 0.056, self.upper, gamb),
+                     put(ellipsoid("shoulder", (0.080, 0.080, 0.076), gamb), (0, 0, 0.0)))
+            self.add("elbow" + s, ellipsoid("elbow", (0.056,) * 3, gamb))
+            self.add("fore" + s, capsule("bracer", 0.052, 0.041, self.fore, lt),
+                     lathe("strap", [(0.052, 0.07), (0.053, 0.09)], dl, solidify=0.008, cap=False),
+                     lathe("strap", [(0.047, 0.16), (0.048, 0.18)], dl, solidify=0.008, cap=False))
+            self.add("hand" + s, put(ellipsoid("glove", (0.042, 0.042, 0.052), dl), (0, 0, 0.03)))
+
+        skirt(self, "gambeson_skirt", gamb, waist=(0.130, 0.155), hem=(0.170, 0.205), top=0.10, length=0.34, folds=8, fold=0.010)
+        self.add("chest",
+                 lathe("jerkin", [(0.138, -0.22), (0.142, -0.12), (0.166, 0.03), (0.172, 0.11), (0.150, 0.18), (0.08, 0.215)],
+                       lt, sx=0.82, sy=1.08, seg=26),
+                 lathe("belt", [(0.146, -0.215), (0.156, -0.200), (0.156, -0.165), (0.148, -0.150)], dl, sx=0.88, sy=1.08, cap=False),
+                 put(box("pouch", (0.055, 0.085, 0.085), dl, bevel=0.018), (0.085, 0.135, -0.215), (0, 0, 40)),
+                 put(box("buckle", (0.014, 0.045, 0.040), iron, bevel=0.006), (0.140, 0, -0.183)))
+        self.add("chest", tube("baldric", [(0.02 + 0.142 * math.cos(a) * 0.98, 0.182 * math.sin(a) * 0.98, 0.02 + 0.15 * math.sin(a + 0.2))
+                                           for a in [i / 24 * math.tau for i in range(24)]], 0.017, dl, seg=6, closed=True))
+
+        # Hood pulled low over the brow, face wrapped to the eyes
+        prof = [(0.218, -0.060), (0.176, 0.000), (0.136, 0.050), (0.134, 0.100), (0.137, 0.145), (0.131, 0.190), (0.108, 0.238),
+                (0.064, 0.272), (0.0006, 0.288)]
+        nu, nv = 48, 32
+
+        def hood_fn(u, v):
+            a = (u - 0.5) * math.tau
+            f = v * (len(prof) - 1)
+            i = min(int(f), len(prof) - 2)
+            k = f - i
+            r = prof[i][0] + (prof[i + 1][0] - prof[i][0]) * k
+            z = prof[i][1] + (prof[i + 1][1] - prof[i][1]) * k
+            back = max(0.0, (z - 0.12) / 0.16)
+            front = max(0.0, math.cos(a)) ** 3
+            wr = 1 + 0.030 * math.sin(a * 6 + v * 5) * (1 - v)
+            brow = 0.042 * front * math.exp(-((z - 0.185) / 0.040) ** 2)
+            return V(math.cos(a) * r * 1.06 * wr - 0.050 * back ** 2 + brow + 0.010, math.sin(a) * r * 0.98 * wr, z)
+
+        pts = [hood_fn(i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)]
+        faces = []
+        for j in range(nv):
+            for i in range(nu):
+                q = [j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i]
+                c = sum((pts[k] for k in q), Vector()) / 4
+                ang = abs((i + 0.5) / nu - 0.5) * 360
+                if ang < 50 - 16 * abs(c.z - 0.10) / 0.07 and 0.035 < c.z < 0.172:
+                    continue
+                faces.append(tuple(q))
+        self.add("head", obj("hood", pts, faces, hood, solidify=0.014),
+                 put(ellipsoid("face", (0.090, 0.082, 0.105), skin), (0.020, 0, 0.115)),
+                 lathe("wrap", [(0.092, 0.005), (0.105, 0.050), (0.102, 0.090), (0.092, 0.108)], wrap, sx=1.10, sy=0.92,
+                       arc=(-95, 95), solidify=0.010),
+                 put(ellipsoid("shade", (0.022, 0.066, 0.016), blk), (0.096, 0, 0.128)))
+        cloak(self, "cape", hood, width=0.24, length=0.66, top=(-0.135, 0, 0.20), tatter=0.22, flare=0.12)
+
+        # Bearded axe
+        wd = wood("haft", (0.120, 0.070, 0.038))
+        self.add("weapon", put(capsule("haft", 0.0175, 0.0165, 0.66, wd, seg=9), (0, 0, -0.14)))
+        prof = [(0.018, 0.375), (0.060, 0.400), (0.150, 0.445), (0.172, 0.365), (0.165, 0.275), (0.120, 0.300), (0.075, 0.325), (0.018, 0.325)]
+        v = [(x, 0.016 if x < 0.03 else (0.002 if x > 0.14 else 0.010), z) for x, z in prof]
+        n = len(prof)
+        v += [(x, -y, z) for x, y, z in v]
+        faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+        self.add("weapon", obj("axe", v, faces, steel("axe_steel", 0.40, 0.34, 0.4), smooth=False),
+                 put(box("socket", (0.050, 0.044, 0.070), iron, bevel=0.010), (-0.002, 0, 0.350)))
+        # Long knife in the off hand
+        along = Matrix.Rotation(math.radians(84), 4, "Y") @ Matrix.Rotation(math.radians(55), 4, "Z")
+        for part in (blade("knife", 0.055, 0.40, 0.027, 0.021, 0.008, steel("knife", 0.42, 0.3, 0.3)),
+                     box("knife_guard", (0.075, 0.022, 0.018), iron, bevel=0.005, center=(0, 0, 0.050)),
+                     put(capsule("knife_grip", 0.015, 0.014, 0.10, dl, seg=8), (0, 0, -0.055))):
+            part.matrix_basis = along @ part.matrix_basis
+            self.add("off", part)
+
+
+# --------------------------------------------------------------------------
+# Armoured knight: blackened harness, great helm, two-handed sword
+# --------------------------------------------------------------------------
+class ArmoredKnight(Rig):
+    shoulder = (0.0, 0.235, 0.17)
+    hip_w = 0.115
+
+    def __init__(self):
+        super().__init__("armored")
+        bk = steel("black_steel", 0.062, 0.36, 0.32, tint=(0.98, 1.0, 1.07))
+        ed = steel("edge_steel", 0.20, 0.38, 0.5)
+        ml = mail("mail_black", (0.075, 0.075, 0.085))
+        cl = cloth("black_cloth", (0.034, 0.030, 0.031))
+        rd = cloth("dried_blood", (0.095, 0.012, 0.012))
+        lt = leather("dark_leather", (0.040, 0.026, 0.019))
+        blk = flat("void", (0.002, 0.002, 0.002))
+
+        plate_leg(self, bk, ml, 1.12)
+        plate_arm(self, bk, ml, 1.12, dome=(0.120, 0.122, 0.100), lames=3)
+        for s, sg in (("L", 1), ("R", -1)):
+            self.add("chest", put(lathe("haute", [(0.115, 0.0), (0.122, 0.055), (0.118, 0.090)], bk, arc=(-62, 62), solidify=0.009),
+                                  (-0.005, sg * 0.105, 0.185), (0, 0, sg * 70)))
+            self.add("upper" + s, lathe("rim", [(0.126, 0.040), (0.131, 0.050)], ed, arc=(-125, 125), solidify=0.008))
+        # Breastplate with a medial ridge, fauld and tassets
+        ridge = lambda p: p + V(0.020 * max(0, 1 - abs(p.y) / 0.07) * (p.x > 0), 0, 0)
+        self.add("chest",
+                 lathe("cuirass", [(0.140, -0.20), (0.152, -0.13), (0.196, 0.01), (0.202, 0.09), (0.172, 0.175), (0.10, 0.225)],
+                       bk, sx=0.86, sy=1.12, seg=36, bend=ridge),
+                 lathe("neck_rim", [(0.140, 0.205), (0.148, 0.225), (0.132, 0.240)], ed, sx=0.9, sy=1.1, cap=False),
+                 lathe("gorget", [(0.150, 0.195), (0.120, 0.245), (0.108, 0.300)], bk, sx=0.95, sy=1.02, cap=False),
+                 lathe("belt", [(0.150, -0.215), (0.162, -0.200), (0.162, -0.165), (0.152, -0.150)], lt, sx=0.9, sy=1.10, cap=False))
+        for i in range(4):
+            z = 0.080 - i * 0.048
+            r = 0.150 + i * 0.013
+            self.add("pelvis", lathe("fauld", [(r, z), (r + 0.016, z - 0.050)], bk, sx=0.94, sy=1.12, solidify=0.009, cap=False, seg=28))
+        for s, sg in (("L", 1), ("R", -1)):
+            self.add("thigh" + s, put(lathe("tasset", [(0.118, 0.02), (0.128, 0.12), (0.116, 0.225), (0.060, 0.262)], bk, arc=(-62, 62),
+                                            solidify=0.010), (0, 0, 0), (0, 0, sg * 18)))
+        self.add("pelvis", lathe("hips", [(0.10, -0.12), (0.150, -0.05), (0.150, 0.09)], ml, sx=0.9, sy=1.1))
+
+        # A strip of a dead lord's tabard
+        def strip(side):
+            def fn(u, v):
+                y = (u - 0.5) * (0.22 - 0.03 * v)
+                x = side * (0.170 + 0.060 * v) - 0.02 * abs(u - 0.5)
+                return V(x, y, 0.07 - v * (0.58 + 0.05 * math.sin(u * 17)))
+            return fn
+        for side in (1,):
+            o = sheet("tabard", 10, 14, strip(side), rd, solidify=0.008)
+            self.add("pelvis", o)
+
+            def move(rig, q, o=o, side=side, fn=strip(side)):
+                inv = rig.M["pelvis"].inverted()
+                k = [inv @ rig.M["shin" + s].translation for s in "LR"]
+                f = [inv @ rig.M["foot" + s].translation for s in "LR"]
+                kx = max(p.x for p in k) if side > 0 else min(p.x for p in k)
+                fx = max(p.x for p in f) if side > 0 else min(p.x for p in f)
+                pts = []
+                for j in range(15):
+                    v = j / 14
+                    for i in range(11):
+                        p = fn(i / 10, v)
+                        lim = kx * min(1, v * 1.35) + (fx - kx) * max(0, v - 0.75) + side * 0.125
+                        p.x = max(p.x, lim) if side > 0 else min(p.x, lim)
+                        pts.append(p)
+                set_verts(o, pts)
+            self.dynamic.append(move)
+
+        # Great helm
+        self.add("head",
+                 lathe("helm", [(0.128, -0.005), (0.137, 0.06), (0.139, 0.13), (0.134, 0.185), (0.112, 0.232), (0.060, 0.252), (0.0005, 0.256)],
+                       bk, sx=1.10, sy=0.96, seg=32),
+                 lathe("sight", [(0.1395, 0.128), (0.1395, 0.147)], blk, sx=1.13, sy=0.985, arc=(-62, 62), seg=24),
+                 put(box("bar_v", (0.014, 0.022, 0.215), ed, bevel=0.004), (0.152, 0, 0.108), (0, -2, 0)),
+                 lathe("bar_h", [(0.1405, 0.106), (0.1425, 0.112), (0.1405, 0.122)], ed, sx=1.12, sy=0.985, arc=(-70, 70), seg=24, solidify=0.005),
+                 lathe("bar_t", [(0.1405, 0.152), (0.1425, 0.160), (0.1395, 0.170)], ed, sx=1.12, sy=0.985, arc=(-70, 70), seg=24, solidify=0.005),
+                 lathe("crown_rim", [(0.1365, 0.182), (0.1380, 0.190), (0.1300, 0.200)], ed, sx=1.10, sy=0.965, cap=False, seg=32))
+        for s in (-1, 1):
+            for i in range(4):
+                for j in range(3):
+                    a = math.radians(s * (14 + i * 11))
+                    self.add("head", put(ellipsoid("breath", (0.0070,) * 3, blk, seg=8, rings=5),
+                                         (math.cos(a) * 0.1385 * 1.10, math.sin(a) * 0.1385 * 0.96, 0.035 + j * 0.024)))
+        cloak(self, "cloak", cl, width=0.29, length=1.12, top=(-0.175, 0, 0.215), tatter=0.16, flare=0.15)
+        sword(self, "weapon", steel("great_blade", 0.44, 0.30, 0.5), lt, ed, length=1.14, width=0.040, guard=0.33, z0=0.10)
+        self.add("weapon", put(capsule("long_grip", 0.0175, 0.0165, 0.30, lt, seg=10), (0, 0, -0.23)),
+                 put(ellipsoid("big_pommel", (0.036, 0.022, 0.036), ed, seg=14, rings=8), (0, 0, -0.255)))
+
+
+CAST = {"knight": Knight, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight}

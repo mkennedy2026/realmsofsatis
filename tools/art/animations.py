@@ -1,0 +1,215 @@
+"""
+Poses and clips.  A clip is a list of poses; the client picks frames by phase
+(attacks) or by distance walked (walk cycles), so nothing here is tied to time.
+"""
+import math
+
+from kit import lerp_pose, track
+
+
+def stride(phase, reach, lift, base_y, wide=0.0):
+    """Foot path for one leg: planted while it travels back, lifted while it swings."""
+    p = phase % 1.0
+    if p < 0.5:
+        k = p / 0.5
+        x = reach * (1 - 2 * k)
+        return (x, base_y, 0.0), (-10 * (1 - k * 3) if k < 0.33 else (38 * (k - 0.62) / 0.38 if k > 0.62 else 0))
+    k = (p - 0.5) / 0.5
+    e = k * k * (3 - 2 * k)
+    x = -reach + 2 * reach * e
+    return (x, base_y + math.copysign(wide, base_y) * math.sin(k * math.pi), lift * math.sin(k * math.pi)), 38 * (1 - k) ** 1.5 - 10 * k
+
+
+def walk(base, n=8, reach=0.33, lift=0.12, bob=0.022, twist=7, lean=9, sway=0.018, arm=0.05, drop=0.05, wind=0.0, half=0.12):
+    out = []
+    for i in range(n):
+        ph = i / n
+        fl, tl = stride(ph, reach, lift, half)
+        fr, tr = stride(ph + 0.5, reach, lift, -half)
+        s = math.cos(math.tau * ph)
+        p = dict(base)
+        hr, hl = base["handR"], base["handL"]
+        p.update(
+            footL=fl, footR=fr, toeL=tl, toeR=tr,
+            drop=drop + bob * math.cos(math.tau * 2 * ph + 0.5), sway=sway * math.sin(math.tau * ph),
+            pelvis_yaw=-twist * s, pelvis_roll=2.2 * math.sin(math.tau * ph),
+            chest_yaw=base.get("chest_yaw", 0) + twist * 1.7 * s, chest_pitch=base.get("chest_pitch", 6) + lean,
+            head_yaw=-twist * 0.7 * s, head_pitch=base.get("head_pitch", -9) - lean * 0.7,
+            handR=(hr[0] + arm * s, hr[1], hr[2] + 0.02 * math.cos(math.tau * 2 * ph)),
+            handL=(hl[0] - arm * s, hl[1], hl[2] + 0.02 * math.cos(math.tau * 2 * ph + 1)),
+            wind=wind, flap=ph)
+        out.append(p)
+    return out
+
+
+def idle(base, n=4, amount=1.0):
+    out = []
+    for i in range(n):
+        s = math.sin(math.tau * i / n)
+        c = math.cos(math.tau * i / n)
+        p = dict(base)
+        hr, hl = base["handR"], base["handL"]
+        p.update(drop=base.get("drop", 0.03) + 0.007 * amount * s, chest_pitch=base.get("chest_pitch", 6) + 1.2 * amount * s,
+                 handR=(hr[0], hr[1], hr[2] + 0.010 * amount * c), handL=(hl[0], hl[1], hl[2] + 0.010 * amount * c),
+                 weapon_pitch=base.get("weapon_pitch", 20) + 1.6 * amount * c, flap=i / n * 0.5, wind=base.get("wind", 0.0))
+        out.append(p)
+    return out
+
+
+def sample(keys, times):
+    return [track(keys, t) for t in times]
+
+
+def P(base, **kw):
+    p = dict(base)
+    p.update(kw)
+    return p
+
+
+def topple(base, n=7, back=True, spread=0.25):
+    """Knees go, then the whole weight of the harness."""
+    s = -1 if back else 1
+    keys = [
+        (0.0, P(base, root=(0, 0, 0), chest_pitch=s * 12, head_pitch=s * 14, handR=(0.30, -0.42, 0.02), handL=(0.30, 0.42, 0.04), drop=0.06)),
+        (0.35, P(base, root=(-s * 0.06, 0, 0), root_pitch=s * 16, chest_pitch=s * 6, drop=0.22, footL=(0.16, 0.14, 0), footR=(0.10, -0.15, 0),
+                 handR=(0.22, -0.50, 0.08), handL=(0.22, 0.50, 0.08), weapon_pitch=-10, weapon_yaw=-70, head_pitch=s * 10)),
+        (0.72, P(base, root=(-s * 0.38, 0, 0.09), root_pitch=s * 66, chest_pitch=s * 4, drop=0.14, footL=(0.12, 0.17, 0.02), footR=(0.02, -0.17, 0.02),
+                 handR=(0.05, -0.56, 0.12), handL=(0.05, 0.56, 0.12), weapon_pitch=-6, weapon_yaw=-95, head_pitch=s * 4)),
+        (1.0, P(base, root=(-s * 0.62, 0, 0.14), root_pitch=s * 88, chest_pitch=0, chest_roll=3, drop=0.05, footL=(0.05, 0.20, 0.02),
+                footR=(-0.10, -0.17, 0.02), handR=(-0.06, -0.52, 0.02), handL=(-0.04, 0.54, 0.10), weapon_pitch=0, weapon_yaw=-112,
+                head_pitch=0, head_yaw=24, off_pitch=s * 88, wind=-0.1)),
+    ]
+    return [track(keys, (i / (n - 1)) ** 1.15) for i in range(n)]
+
+
+# --------------------------------------------------------------------------
+def knight():
+    ready = dict(drop=0.045, chest_pitch=5, chest_yaw=-8, handR=(0.25, -0.31, -0.13), weapon_yaw=-14, weapon_pitch=24,
+                 handL=(0.27, 0.23, 0.0), off_yaw=34, off_pitch=4, footL=(0.13, 0.13, 0), footR=(-0.12, -0.14, 0))
+    guard = dict(drop=0.085, chest_pitch=9, chest_yaw=-20, handR=(0.02, -0.40, 0.02), weapon_yaw=22, weapon_pitch=38,
+                 handL=(0.40, 0.16, 0.10), off_yaw=2, off_pitch=5, footL=(0.19, 0.12, 0), footR=(-0.17, -0.15, 0), head_pitch=2)
+    lunge = dict(footL=(0.05, 0.14, 0), footR=(-0.10, -0.15, 0))
+    a = [
+        (0.00, P(ready)),
+        (0.22, P(ready, chest_yaw=-42, pelvis_yaw=-14, chest_pitch=0, handR=(-0.02, -0.42, 0.20), weapon_yaw=-128, weapon_pitch=48,
+                 handL=(0.33, 0.20, 0.02), off_yaw=26, footL=(0.20, 0.13, 0), footR=(-0.20, -0.15, 0), drop=0.06, head_yaw=30)),
+        (0.36, P(ready, chest_yaw=-20, pelvis_yaw=-6, chest_pitch=8, handR=(0.24, -0.46, 0.10), weapon_yaw=-72, weapon_pitch=16,
+                 handL=(0.22, 0.34, 0.0), off_yaw=52, footL=(0.28, 0.13, 0), footR=(-0.24, -0.15, 0), drop=0.09, shift=0.05, head_yaw=16)),
+        (0.48, P(ready, chest_yaw=12, pelvis_yaw=4, chest_pitch=13, handR=(0.50, -0.14, 0.02), weapon_yaw=2, weapon_pitch=-4,
+                 handL=(0.10, 0.40, -0.02), off_yaw=72, footL=(0.30, 0.13, 0), footR=(-0.26, -0.15, 0), drop=0.10, shift=0.08, head_yaw=-6)),
+        (0.62, P(ready, chest_yaw=40, pelvis_yaw=14, chest_pitch=12, handR=(0.36, 0.22, -0.04), weapon_yaw=82, weapon_pitch=-8,
+                 handL=(0.02, 0.42, -0.04), off_yaw=88, footL=(0.30, 0.13, 0), footR=(-0.26, -0.15, 0), drop=0.09, shift=0.07, head_yaw=-26)),
+        (0.80, P(ready, chest_yaw=26, pelvis_yaw=8, handR=(0.32, 0.12, -0.10), weapon_yaw=64, weapon_pitch=8, handL=(0.10, 0.36, -0.02),
+                 off_yaw=66, footL=(0.22, 0.13, 0), footR=(-0.18, -0.14, 0), drop=0.06, shift=0.03, head_yaw=-14)),
+        (1.00, P(ready)),
+    ]
+    b = [
+        (0.00, P(ready, chest_yaw=14, handR=(0.32, 0.10, -0.08), weapon_yaw=60, weapon_pitch=10)),
+        (0.22, P(ready, chest_yaw=44, pelvis_yaw=12, chest_pitch=2, handR=(0.20, 0.26, 0.16), weapon_yaw=138, weapon_pitch=34,
+                 handL=(0.04, 0.42, -0.04), off_yaw=84, footL=(0.06, 0.14, 0), footR=(0.02, -0.15, 0), drop=0.06, head_yaw=-30)),
+        (0.36, P(ready, chest_yaw=22, pelvis_yaw=6, chest_pitch=10, handR=(0.40, 0.18, 0.08), weapon_yaw=78, weapon_pitch=10,
+                 handL=(0.02, 0.42, -0.04), off_yaw=86, footL=(-0.14, 0.14, 0), footR=(0.20, -0.15, 0), drop=0.09, shift=0.05, head_yaw=-16)),
+        (0.48, P(ready, chest_yaw=-12, pelvis_yaw=-4, chest_pitch=13, handR=(0.52, -0.14, 0.02), weapon_yaw=0, weapon_pitch=-4,
+                 handL=(0.10, 0.38, -0.02), off_yaw=70, footL=(-0.22, 0.14, 0), footR=(0.28, -0.15, 0), drop=0.10, shift=0.08, head_yaw=6)),
+        (0.62, P(ready, chest_yaw=-42, pelvis_yaw=-14, chest_pitch=10, handR=(0.26, -0.50, -0.02), weapon_yaw=-88, weapon_pitch=-6,
+                 handL=(0.26, 0.26, 0.0), off_yaw=40, footL=(-0.22, 0.14, 0), footR=(0.28, -0.15, 0), drop=0.09, shift=0.07, head_yaw=30)),
+        (0.80, P(ready, chest_yaw=-28, pelvis_yaw=-8, handR=(0.24, -0.42, -0.08), weapon_yaw=-58, weapon_pitch=8, handL=(0.27, 0.23, 0.0),
+                 off_yaw=36, footL=(-0.06, 0.14, 0), footR=(0.12, -0.14, 0), drop=0.06, shift=0.03, head_yaw=16)),
+        (1.00, P(ready)),
+    ]
+    cut = [0.13, 0.24, 0.37, 0.48, 0.61, 0.76, 0.90]
+    hurt = P(ready, chest_pitch=-14, chest_yaw=16, head_pitch=-20, handR=(0.18, -0.46, -0.02), handL=(0.30, 0.30, 0.06), shift=-0.05,
+             footL=(0.10, 0.15, 0), footR=(-0.26, -0.15, 0), drop=0.07, weapon_pitch=40)
+    return dict(
+        idle=idle(ready), walk=walk(ready, reach=0.37, lift=0.13, lean=8, drop=0.06),
+        attack1=sample(a, cut), attack2=sample(b, cut),
+        block=idle(guard, 2, 0.5), blockwalk=walk(guard, reach=0.20, lift=0.06, lean=3, drop=0.09, twist=4, arm=0.015),
+        hurt=[hurt], death=topple(ready),
+    )
+
+
+def skeleton():
+    ready = dict(drop=0.05, chest_pitch=13, head_pitch=-14, handR=(0.22, -0.30, -0.14), weapon_yaw=-24, weapon_pitch=8,
+                 handL=(0.20, 0.28, -0.12), footL=(0.08, 0.12, 0), footR=(-0.08, -0.12, 0), head_roll=6)
+    a = [
+        (0.00, P(ready)),
+        (0.25, P(ready, chest_yaw=-22, chest_pitch=-2, handR=(-0.02, -0.30, 0.36), weapon_yaw=-10, weapon_pitch=138, handL=(0.34, 0.24, 0.02),
+                 footL=(0.18, 0.12, 0), footR=(-0.16, -0.13, 0), head_pitch=-8)),
+        (0.42, P(ready, chest_yaw=-6, chest_pitch=12, handR=(0.30, -0.24, 0.26), weapon_yaw=-8, weapon_pitch=72, handL=(0.24, 0.32, -0.02),
+                 footL=(0.28, 0.12, 0), footR=(-0.20, -0.13, 0), drop=0.08, shift=0.05)),
+        (0.54, P(ready, chest_yaw=12, chest_pitch=24, handR=(0.48, -0.10, 0.02), weapon_yaw=4, weapon_pitch=4, handL=(0.08, 0.38, -0.06),
+                 footL=(0.32, 0.12, 0), footR=(-0.22, -0.13, 0), drop=0.12, shift=0.09, head_pitch=-24)),
+        (0.66, P(ready, chest_yaw=24, chest_pitch=30, handR=(0.40, 0.04, -0.18), weapon_yaw=22, weapon_pitch=-30, handL=(0.00, 0.40, -0.06),
+                 footL=(0.32, 0.12, 0), footR=(-0.22, -0.13, 0), drop=0.13, shift=0.09, head_pitch=-28)),
+        (0.84, P(ready, chest_yaw=12, chest_pitch=22, handR=(0.32, -0.08, -0.18), weapon_yaw=8, weapon_pitch=-16, footL=(0.20, 0.12, 0),
+                 footR=(-0.14, -0.12, 0), drop=0.09, shift=0.04)),
+        (1.00, P(ready)),
+    ]
+    hurt = P(ready, chest_pitch=-16, chest_yaw=20, head_pitch=-26, head_roll=16, handR=(0.10, -0.42, 0.04), handL=(0.20, 0.42, 0.06),
+             shift=-0.05, footR=(-0.26, -0.13, 0), weapon_pitch=40)
+    return dict(
+        idle=idle(ready, 4, 1.4), walk=walk(ready, reach=0.27, lift=0.07, lean=6, drop=0.06, twist=10, bob=0.028, arm=0.07),
+        attack1=sample(a, [0.12, 0.25, 0.42, 0.53, 0.66, 0.80, 0.92]), hurt=[hurt],
+        death=[("collapse", t) for t in (0.18, 0.34, 0.50, 0.66, 0.82, 1.0)],
+    )
+
+
+def bandit():
+    ready = dict(drop=0.075, chest_pitch=13, chest_yaw=-12, handR=(0.24, -0.27, 0.0), weapon_yaw=-14, weapon_pitch=52,
+                 handL=(0.36, 0.18, -0.02), off_yaw=-6, off_pitch=-4, footL=(0.16, 0.14, 0), footR=(-0.15, -0.15, 0), head_pitch=-12)
+    a = [
+        (0.00, P(ready)),
+        (0.25, P(ready, chest_yaw=-40, pelvis_yaw=-10, chest_pitch=4, handR=(-0.02, -0.38, 0.30), weapon_yaw=-60, weapon_pitch=104,
+                 handL=(0.40, 0.16, 0.02), footL=(0.12, 0.14, 0), footR=(-0.22, -0.15, 0), drop=0.10, head_yaw=26)),
+        (0.42, P(ready, chest_yaw=-10, chest_pitch=16, handR=(0.32, -0.30, 0.22), weapon_yaw=-26, weapon_pitch=52, handL=(0.26, 0.30, 0.0),
+                 footL=(0.34, 0.13, 0), footR=(-0.24, -0.15, 0), drop=0.11, shift=0.09, head_yaw=8, wind=0.25)),
+        (0.54, P(ready, chest_yaw=20, pelvis_yaw=8, chest_pitch=22, handR=(0.50, -0.04, 0.0), weapon_yaw=22, weapon_pitch=-2,
+                 handL=(0.10, 0.36, 0.0), footL=(0.38, 0.13, 0), footR=(-0.26, -0.15, 0), drop=0.14, shift=0.13, head_yaw=-14, wind=0.35)),
+        (0.66, P(ready, chest_yaw=42, pelvis_yaw=12, chest_pitch=22, handR=(0.34, 0.20, -0.14), weapon_yaw=76, weapon_pitch=-24,
+                 handL=(0.02, 0.38, 0.0), footL=(0.38, 0.13, 0), footR=(-0.26, -0.15, 0), drop=0.14, shift=0.12, head_yaw=-30, wind=0.2)),
+        (0.84, P(ready, chest_yaw=18, handR=(0.28, 0.0, -0.08), weapon_yaw=30, weapon_pitch=16, footL=(0.26, 0.13, 0), footR=(-0.18, -0.15, 0),
+                 drop=0.10, shift=0.06)),
+        (1.00, P(ready)),
+    ]
+    hurt = P(ready, chest_pitch=-12, chest_yaw=18, head_pitch=-22, handR=(0.16, -0.44, 0.02), handL=(0.28, 0.36, 0.06), shift=-0.06,
+             footR=(-0.28, -0.15, 0), weapon_pitch=80)
+    return dict(
+        idle=idle(ready), walk=walk(ready, reach=0.37, lift=0.14, lean=11, drop=0.09, twist=9, arm=0.06, wind=0.22),
+        attack1=sample(a, [0.12, 0.25, 0.42, 0.53, 0.66, 0.80, 0.92]), hurt=[hurt],
+        death=topple(P(ready), back=False),
+    )
+
+
+def armored():
+    ready = dict(drop=0.04, chest_pitch=5, chest_yaw=-16, handR=(0.27, -0.17, -0.13), handL=(0.20, 0.08, -0.20), weapon_yaw=30, weapon_pitch=48, two_handed=1.0,
+                 grip2=0.21, footL=(0.14, 0.15, 0), footR=(-0.13, -0.17, 0), elbowL=(-0.2, 0.8, -0.6))
+    a = [
+        (0.00, P(ready)),
+        (0.16, P(ready, chest_yaw=-36, pelvis_yaw=-12, handR=(0.18, -0.30, -0.02), weapon_yaw=-30, weapon_pitch=70, head_yaw=26,
+                 footR=(-0.22, -0.17, 0), drop=0.06)),
+        (0.34, P(ready, chest_yaw=-62, pelvis_yaw=-20, chest_pitch=2, handR=(0.10, -0.34, 0.06), weapon_yaw=-142, weapon_pitch=26, head_yaw=48,
+                 footL=(0.18, 0.15, 0), footR=(-0.28, -0.18, 0), drop=0.10)),
+        (0.46, P(ready, chest_yaw=-34, pelvis_yaw=-10, chest_pitch=9, handR=(0.36, -0.26, 0.02), weapon_yaw=-74, weapon_pitch=6, head_yaw=26,
+                 footL=(0.34, 0.15, 0), footR=(-0.28, -0.18, 0), drop=0.12, shift=0.07, wind=0.15)),
+        (0.55, P(ready, chest_yaw=6, pelvis_yaw=4, chest_pitch=14, handR=(0.48, -0.04, -0.02), weapon_yaw=6, weapon_pitch=-5, head_yaw=-2,
+                 footL=(0.40, 0.15, 0), footR=(-0.28, -0.18, 0), drop=0.14, shift=0.12, wind=0.3)),
+        (0.66, P(ready, chest_yaw=48, pelvis_yaw=16, chest_pitch=13, handR=(0.40, 0.14, -0.06), weapon_yaw=92, weapon_pitch=-8, head_yaw=-36,
+                 footL=(0.40, 0.15, 0), footR=(-0.28, -0.18, 0), drop=0.13, shift=0.11, wind=0.25)),
+        (0.80, P(ready, chest_yaw=42, pelvis_yaw=12, chest_pitch=16, handR=(0.36, 0.10, -0.16), weapon_yaw=84, weapon_pitch=-20, head_yaw=-26,
+                 footL=(0.36, 0.15, 0), footR=(-0.24, -0.18, 0), drop=0.12, shift=0.08)),
+        (1.00, P(ready)),
+    ]
+    hurt = P(ready, chest_pitch=-6, chest_yaw=0, head_pitch=-14, shift=-0.03, footR=(-0.22, -0.17, 0))
+    return dict(
+        idle=idle(ready), walk=walk(ready, reach=0.27, lift=0.08, lean=4, drop=0.05, twist=5, bob=0.018, arm=0.02, wind=0.10, half=0.15),
+        attack1=sample(a, [0.08, 0.20, 0.34, 0.45, 0.55, 0.66, 0.78, 0.88, 0.95]), hurt=[hurt], death=topple(ready),
+    )
+
+
+CLIPS = {"knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored}
+# How many frames of each attack belong to wind-up / strike / recovery.
+ATTACK_PHASES = {"knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3)}
+# Metres covered by one full walk cycle (4 x reach); the client advances the cycle by distance, so feet never slide.
+REACH = {"knight": (0.37, 0.20), "skeleton": (0.27, 0), "bandit": (0.37, 0), "armored": (0.27, 0)}
+# Size in the world relative to a 1.8 m man.
+SCALE = {"knight": 1.0, "skeleton": 0.98, "bandit": 0.98, "armored": 1.12}

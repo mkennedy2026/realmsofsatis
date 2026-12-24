@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>Realmfall</title>
+    <meta name="claude:search" content="Realmfall: a playable top-down medieval dungeon crawler prototype, knight versus skeletons, bandits and armored knights" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #050405;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+      }
+      #game canvas {
+        display: block;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #a89d87;
+        font: 600 18px Georgia, serif;
+        letter-spacing: 0.3em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="loading">REALMFALL</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

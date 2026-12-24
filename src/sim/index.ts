@@ -1,0 +1,9 @@
+/** The public face of the simulation. A server would import from here and nowhere else. */
+export { Simulation, TICK, TICK_RATE } from './world';
+export { attackOf, attackPhase, attackDuration } from './combat';
+export { CLASSES } from './data/classes';
+export { ENEMIES } from './data/enemies';
+export { buildKeep } from './dungeon/keep';
+export * from './dungeon/types';
+export * from './types';
+export * from './math';

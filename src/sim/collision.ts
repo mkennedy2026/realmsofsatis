@@ -1,0 +1,149 @@
+/** Circles against the tile grid and against the solid parts of props. */
+import { clamp } from './math';
+import { type Dungeon, isFloor } from './dungeon/types';
+
+export interface Circle {
+  x: number;
+  y: number;
+  r: number;
+}
+
+export class CollisionMap {
+  /** Prop circles, bucketed by every tile they touch. */
+  private readonly buckets = new Map<number, Circle[]>();
+
+  constructor(readonly dungeon: Dungeon) {
+    for (const prop of dungeon.props) {
+      for (const s of prop.solids) {
+        const c = { x: prop.x + s.dx, y: prop.y + s.dy, r: s.r };
+        for (let ty = Math.floor(c.y - c.r); ty <= Math.floor(c.y + c.r); ty++) {
+          for (let tx = Math.floor(c.x - c.r); tx <= Math.floor(c.x + c.r); tx++) {
+            const key = ty * dungeon.width + tx;
+            const list = this.buckets.get(key);
+            if (list) list.push(c);
+            else this.buckets.set(key, [c]);
+          }
+        }
+      }
+    }
+  }
+
+  propsAt(tx: number, ty: number): Circle[] | undefined {
+    return this.buckets.get(ty * this.dungeon.width + tx);
+  }
+
+  /** True if a body of this radius can stand here. */
+  isFree(x: number, y: number, radius: number): boolean {
+    const probe = { x, y, radius };
+    this.pushOut(probe);
+    return Math.abs(probe.x - x) < 1e-6 && Math.abs(probe.y - y) < 1e-6;
+  }
+
+  /** Moves a body, sliding along whatever it meets. Never tunnels through walls. */
+  move(body: { x: number; y: number; radius: number }, dx: number, dy: number): void {
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (body.radius * 0.5)));
+    for (let i = 0; i < steps; i++) {
+      body.x += dx / steps;
+      body.y += dy / steps;
+      this.pushOut(body);
+    }
+  }
+
+  pushOut(body: { x: number; y: number; radius: number }): void {
+    this.separateFrom(body, true);
+    // A body wedged between furniture and a wall gives way on the furniture, never the wall.
+    this.separateFrom(body, false);
+  }
+
+  private separateFrom(body: { x: number; y: number; radius: number }, furniture: boolean): void {
+    const r = body.radius;
+    // Deepest overlap first, so a body sliding along a wall does not snag on tile seams.
+    for (let pass = 0; pass < 4; pass++) {
+      let depth = 1e-7;
+      let nx = 0;
+      let ny = 0;
+      const x0 = Math.floor(body.x - r);
+      const x1 = Math.floor(body.x + r);
+      const y0 = Math.floor(body.y - r);
+      const y1 = Math.floor(body.y + r);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!isFloor(this.dungeon, tx, ty)) {
+            const cx = clamp(body.x, tx, tx + 1);
+            const cy = clamp(body.y, ty, ty + 1);
+            const dx = body.x - cx;
+            const dy = body.y - cy;
+            const d = Math.hypot(dx, dy);
+            if (d > 1e-9) {
+              if (r - d > depth) {
+                depth = r - d;
+                nx = dx / d;
+                ny = dy / d;
+              }
+            } else {
+              // Centre is inside the tile: leave through the nearest side that opens onto floor.
+              const exits = [
+                { d: body.x - tx, x: -1, y: 0, ok: isFloor(this.dungeon, tx - 1, ty) },
+                { d: tx + 1 - body.x, x: 1, y: 0, ok: isFloor(this.dungeon, tx + 1, ty) },
+                { d: body.y - ty, x: 0, y: -1, ok: isFloor(this.dungeon, tx, ty - 1) },
+                { d: ty + 1 - body.y, x: 0, y: 1, ok: isFloor(this.dungeon, tx, ty + 1) },
+              ];
+              for (const e of exits) {
+                if (e.ok && e.d + r > depth) {
+                  depth = e.d + r;
+                  nx = e.x;
+                  ny = e.y;
+                  break;
+                }
+              }
+            }
+          }
+          const props = furniture ? this.propsAt(tx, ty) : undefined;
+          if (!props) continue;
+          for (const c of props) {
+            const dx = body.x - c.x;
+            const dy = body.y - c.y;
+            const d = Math.hypot(dx, dy);
+            const overlap = r + c.r - d;
+            if (overlap > depth) {
+              depth = overlap;
+              nx = d > 1e-9 ? dx / d : 1;
+              ny = d > 1e-9 ? dy / d : 0;
+            }
+          }
+        }
+      }
+      if (depth <= 1e-7) return;
+      body.x += nx * depth;
+      body.y += ny * depth;
+    }
+  }
+
+  /** Walls block sight (and sword blows). Props do not. */
+  lineOfSight(ax: number, ay: number, bx: number, by: number): boolean {
+    let tx = Math.floor(ax);
+    let ty = Math.floor(ay);
+    const ex = Math.floor(bx);
+    const ey = Math.floor(by);
+    const dx = bx - ax;
+    const dy = by - ay;
+    const sx = dx > 0 ? 1 : -1;
+    const sy = dy > 0 ? 1 : -1;
+    const ddx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+    const ddy = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+    let mx = dx !== 0 ? (dx > 0 ? tx + 1 - ax : ax - tx) * ddx : Infinity;
+    let my = dy !== 0 ? (dy > 0 ? ty + 1 - ay : ay - ty) * ddy : Infinity;
+    for (let guard = 0; guard < 256; guard++) {
+      if (!isFloor(this.dungeon, tx, ty)) return false;
+      if (tx === ex && ty === ey) return true;
+      if (mx < my) {
+        mx += ddx;
+        tx += sx;
+      } else {
+        my += ddy;
+        ty += sy;
+      }
+    }
+    return false;
+  }
+}
