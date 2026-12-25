@@ -1,5 +1,6 @@
 /** Things that must be true of the world after every single tick, whatever anyone does. */
 import { isFloor, type Dungeon } from '../src/sim/dungeon/types';
+import { CLASSES } from '../src/sim/data/classes';
 import { ENEMIES } from '../src/sim/data/enemies';
 import type { SimEvent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
@@ -37,6 +38,12 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
     if (![b.x, b.y, b.vx, b.vy, b.life].every(Number.isFinite)) return `${at}: bolt gone wrong ${JSON.stringify(b)}`;
     if (!isFloor(sim.dungeon, Math.floor(b.x), Math.floor(b.y))) return `${at}: bolt inside a wall at ${b.x},${b.y}`;
   }
+  for (const p of s.players) {
+    if (p.action === 'block' && CLASSES[p.classId].skill) return `${at}: a ${p.classId} is behind a shield`;
+    if (p.action === 'skill' && !CLASSES[p.classId].skill) return `${at}: a ${p.classId} has no skill to use`;
+    if (p.skillRest < 0 || p.skillRest > (CLASSES[p.classId].skill?.rest ?? 0)) return `${at}: ${p.playerId} rests for ${p.skillRest}`;
+  }
+  if (new Set(s.read).size !== s.read.length) return `${at}: a note was found twice`;
   if (s.bolts.length > 40) return `${at}: ${s.bolts.length} bolts in the air`;
   for (const e of events) {
     if (e.type === 'hit' && !(e.damage > 0)) return `${at}: hit for ${e.damage}`;

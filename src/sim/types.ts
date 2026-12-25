@@ -4,10 +4,11 @@
  */
 
 import type { BoonId } from './data/boons';
+import type { NoteId } from './data/notes';
 import type { DifficultyId } from './data/difficulty';
 
 export type PlayerId = string;
-export type ClassId = 'knight';
+export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer';
 export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'mimic' | 'sailor' | 'dutchman';
 
 /** What one player wants to do during one tick. This is all a client ever sends. */
@@ -19,13 +20,13 @@ export interface PlayerInput {
   aim: number;
   /** Tap to strike, hold to charge a heavy blow and let go to land it. */
   attack: boolean;
-  /** Held. */
+  /** Held, to stand behind a shield. For a class without one, a press uses its skill. */
   block: boolean;
   /** Pressed. Rolls the way you are moving, or straight ahead. */
   dodge: boolean;
   /** Pressed. Drinks a healing flask. */
   drink: boolean;
-  /** Pressed. Opens the chest or door in front of you. */
+  /** Pressed. Opens the chest or door in front of you, or picks up a note. */
   use: boolean;
   /** Which of the offered boons to take: 0, 1 or 2, or -1 for none yet. */
   choose: number;
@@ -41,6 +42,8 @@ export type Action =
   | 'block'
   | 'roll'
   | 'drink'
+  /** What a class without a shield does instead of raising one. */
+  | 'skill'
   | 'roar'
   | 'stagger'
   | 'dead'
@@ -102,6 +105,8 @@ export interface PlayerState extends Actor {
   parryEase: number;
   /** Seconds before raising the shield can parry again, so mashing does not work. */
   parryRest: number;
+  /** Seconds before the skill can be used again. */
+  skillRest: number;
   /** Seconds left of the parrying motion, for show. */
   parried: number;
   flasks: number;
@@ -149,13 +154,20 @@ export interface EnemyState extends Actor {
   might: number;
   /** Seconds until the ghost ship fires again. */
   guns: number;
+  /** Seconds of slowness left, from a mage's ward. */
+  chill: number;
   /** A boss below half health. */
   enraged: boolean;
 }
 
-/** A crossbow bolt in the air. */
+/** A crossbow bolt in the air, or what an archer or a mage has let fly. */
 export interface Bolt {
   id: number;
+  kind: 'bolt' | 'arrow' | 'ember';
+  /** The charged kind. */
+  heavy: boolean;
+  /** Whom it has already gone through. */
+  struck: number[];
   /** Who it belongs to now: a parry makes it the player's. */
   ownerId: number;
   fromPlayer: boolean;
@@ -222,21 +234,26 @@ export interface WorldState {
   traps: TrapState[];
   /** Pieces of the key found so far. */
   fragments: number;
+  /** Everything the party has read, in the order they found it. */
+  read: NoteId[];
   exitOpen: boolean;
   rooms: RoomState[];
 }
 
 /** Things that happened during a tick, for sound, blood and screen shake. */
 export type SimEvent =
-  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' }
+  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' | 'mace' | 'bow' | 'staff' | 'kick' | 'ward' }
   | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean }
   | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean }
   | { type: 'roll'; actorId: number; x: number; y: number }
-  | { type: 'shot'; actorId: number; x: number; y: number; dir: number }
+  | { type: 'shot'; actorId: number; kind: Bolt['kind']; heavy: boolean; x: number; y: number; dir: number }
+  /** A ball of fire going off, a ring of cold, a circle of prayer. */
+  | { type: 'blast' | 'ward' | 'prayer'; actorId: number; x: number; y: number; r: number }
+  | { type: 'raised'; actorId: number; x: number; y: number }
   | { type: 'slam'; actorId: number; x: number; y: number }
   | { type: 'crash'; actorId: number; x: number; y: number }
   | { type: 'enraged'; actorId: number; x: number; y: number }
-  | { type: 'boltStopped'; x: number; y: number; dir: number }
+  | { type: 'boltStopped'; kind: Bolt['kind']; x: number; y: number; dir: number }
   | { type: 'charged'; actorId: number }
   | { type: 'drink'; actorId: number }
   | { type: 'heal'; actorId: number; amount: number }
@@ -256,6 +273,7 @@ export type SimEvent =
   | { type: 'mimic'; actorId: number; x: number; y: number }
   | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' }
   | { type: 'barrierOpened'; id: number; kind: 'gate' | 'cracked'; x: number; y: number }
+  | { type: 'note'; actorId: number; id: NoteId; fresh: boolean }
   | { type: 'wallHit'; x: number; y: number }
   | { type: 'trap'; id: number; kind: 'spikes' | 'blade'; x: number; y: number }
   | { type: 'exitOpened'; x: number; y: number }

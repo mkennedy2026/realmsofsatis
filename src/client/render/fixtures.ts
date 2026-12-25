@@ -1,7 +1,8 @@
 /** The parts of the level that move or change: chests, gates, the hatch, traps, cannonballs and the anchor. */
 import Phaser from 'phaser';
 import { anchorAt, attackOf } from '../../sim/combat';
-import { type Dungeon, Tile } from '../../sim/dungeon/types';
+import { NOTES, type NoteId } from '../../sim/data/notes';
+import { type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
 import { TAU } from '../../sim/math';
 import { bladeAt, spikesAt } from '../../sim/traps';
 import type { Chest, Entity, WorldState } from '../../sim/types';
@@ -34,6 +35,7 @@ export class Fixtures {
   private readonly cracks: Phaser.GameObjects.Graphics;
   private readonly hatch: Phaser.GameObjects.Image | null = null;
   private readonly hatchGlow: Phaser.GameObjects.Image | null = null;
+  private readonly notes: { id: NoteId; image: Phaser.GameObjects.Image; glint: Phaser.GameObjects.Image; secret: boolean }[] = [];
   private readonly plates: { trap: number; image: Phaser.GameObjects.Image; x: number; y: number }[] = [];
   private readonly blades = new Map<number, Standing>();
   private readonly balls: Phaser.GameObjects.Graphics;
@@ -62,6 +64,13 @@ export class Fixtures {
         .setDepth(DEPTH.overlay - 5)
         .setScale(0.8, 0.5)
         .setVisible(false);
+    }
+
+    for (const n of d.notes) {
+      const [x, y] = [n.x * TILE, n.y * TILE];
+      const image = scene.add.image(x, y, 'writings', `${NOTES[n.id].look}0`).setOrigin(0.5, FEET).setScale(SPRITE_SCALE * 1.15).setDepth(DEPTH.flat + 1);
+      const glint = scene.add.image(x, y - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe6b0).setScale(0.7, 0.5).setDepth(DEPTH.overlay - 6);
+      this.notes.push({ id: n.id, image, glint, secret: inSecret(d, n.x, n.y) });
     }
 
     for (const t of d.traps) {
@@ -140,6 +149,15 @@ export class Fixtures {
     }
     this.cracks.setVisible(!this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id)));
     for (const c of state.chests) this.chestView(c);
+    for (const n of this.notes) this.showNote(n, state, 0);
+  }
+
+  /** What has not been read yet catches the light. */
+  private showNote(n: (typeof this.notes)[number], state: WorldState, seconds: number): void {
+    const there = !n.secret || this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id));
+    const unread = !state.read.includes(n.id);
+    n.image.setVisible(there).setTint(unread ? 0xffffff : 0x9a9184);
+    n.glint.setVisible(there && unread).setAlpha(0.3 + 0.16 * Math.sin(seconds * 2 + n.image.x));
   }
 
   /** A gate sinks into the floor. A cracked wall is simply gone: the ground is redrawn without it. */
@@ -193,6 +211,8 @@ export class Fixtures {
         this.chests.delete(id);
       }
     }
+
+    for (const n of this.notes) this.showNote(n, state, seconds);
 
     const now = state.tick / 60;
     for (const t of this.d.traps) {

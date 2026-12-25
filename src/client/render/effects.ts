@@ -1,5 +1,7 @@
 /** Blood, sparks, bone chips and the marks a fight leaves on the floor. */
 import Phaser from 'phaser';
+import { attackOf } from '../../sim/combat';
+import { CLASSES } from '../../sim/data/classes';
 import type { Entity, SimEvent, WorldState } from '../../sim/types';
 import { DEPTH, TILE } from '../config';
 
@@ -16,6 +18,9 @@ export class Effects {
   private readonly motes: Emitter;
   private readonly water: Emitter;
   private readonly fog: Emitter;
+  private readonly fire: Emitter;
+  private readonly frost: Emitter;
+  private readonly lamps: { x: number; y: number; size: number; left: number; total: number }[] = [];
   private heading = 0;
 
   constructor(private readonly scene: Phaser.Scene) {
@@ -64,6 +69,16 @@ export class Effects {
       angle: around, speed: { min: 12, max: 60 }, lifespan: { min: 500, max: 1300 }, x: { min: -22, max: 22 }, y: { min: -60, max: 6 },
       scale: { start: 0.25, end: 0.75 }, alpha: { start: 0.5, end: 0 }, tint: [0x8fb8b8, 0xb9cccc], emitting: false,
     });
+    this.fire = scene.add.particles(0, 0, 'dot', {
+      angle: around, speed: { min: 20, max: 190 }, gravityY: -90, lifespan: { min: 180, max: 620 },
+      scale: { start: 2.6, end: 0.2 }, alpha: { start: 0.85, end: 0 }, tint: [0xffc070, 0xd9601c, 0x8a2c10, 0x3a1a10], emitting: false,
+    });
+    this.frost = scene.add.particles(0, 0, 'chip', {
+      angle: around, speed: { min: 150, max: 330 }, lifespan: { min: 200, max: 420 }, rotate: around,
+      scale: { start: 0.9, end: 0.1 }, alpha: { start: 0.75, end: 0 }, tint: [0xc7d6df, 0x8fa6b6, 0xe6eef0], emitting: false,
+    });
+    this.fire.setDepth(DEPTH.overlay);
+    this.frost.setDepth(DEPTH.light - 9);
     this.water.setDepth(DEPTH.light - 10);
     this.fog.setDepth(DEPTH.light - 9);
     this.motes.setDepth(DEPTH.overlay);
@@ -82,6 +97,21 @@ export class Effects {
       .setDepth(DEPTH.decal);
     this.splats.push(s);
     if (this.splats.length > MAX_SPLATS) this.splats.shift()!.destroy();
+  }
+
+  /** Players whose hammer-blow has landed and not yet been taken back. */
+  private readonly smitten = new Set<number>();
+
+  /** A paladin's heavy blow shakes the floor whether or not anyone is under it. Called once a frame for each actor. */
+  watch(e: Entity): void {
+    if (e.kind !== 'player') return;
+    const def = attackOf(e);
+    if (e.action !== 'attack' || def.shape !== 'slam' || e.actionTime < def.windup) return void this.smitten.delete(e.id);
+    if (this.smitten.has(e.id)) return;
+    this.smitten.add(e.id);
+    const [x, y] = [(e.x + Math.cos(e.facing) * def.ahead!) * TILE, (e.y + Math.sin(e.facing) * def.ahead!) * TILE];
+    this.dust.explode(16, x, y);
+    this.wave(x, y, def.reach, 0xcdb88a, 0.55);
   }
 
   handle(ev: SimEvent, state: WorldState): void {
@@ -105,6 +135,34 @@ export class Effects {
       if (!target || !source) return;
       const a = Math.atan2(source.y - target.y, source.x - target.x);
       this.sparks.explode(ev.broken ? 26 : 14, target.x * TILE + Math.cos(a) * 22, target.y * TILE + Math.sin(a) * 22 - 34);
+    } else if (ev.type === 'roll' && this.steps(find(ev.actorId))) {
+      this.fog.explode(9, ev.x * TILE, ev.y * TILE);
+    } else if (ev.type === 'blast') {
+      const [x, y] = [ev.x * TILE, ev.y * TILE];
+      this.fire.explode(46, x, y - 26);
+      this.sparks.explode(22, x, y - 26);
+      this.dust.explode(20, x, y);
+      this.wave(x, y, ev.r, 0xe08a48, 0.75);
+      this.scorch(x, y, ev.r);
+      this.lamps.push({ x, y, size: 2, left: 0.45, total: 0.45 });
+    } else if (ev.type === 'ward') {
+      this.frost.explode(54, ev.x * TILE, ev.y * TILE - 16);
+      this.fog.explode(8, ev.x * TILE, ev.y * TILE);
+      this.wave(ev.x * TILE, ev.y * TILE, ev.r, 0xb9ccd6, 0.7);
+    } else if (ev.type === 'prayer') {
+      const [x, y] = [ev.x * TILE, ev.y * TILE];
+      this.motes.explode(44, x, y - 20);
+      this.wave(x, y, ev.r, 0xd8bd7a, 0.45, 900);
+      this.lamps.push({ x, y, size: 1.7, left: 1.1, total: 1.1 });
+    } else if (ev.type === 'raised') {
+      this.motes.explode(40, ev.x * TILE, ev.y * TILE - 20);
+      this.ring(ev.x * TILE, ev.y * TILE - 30, 70);
+    } else if (ev.type === 'shot' && ev.kind === 'ember') {
+      const [x, y] = [ev.x * TILE + Math.cos(ev.dir) * 44, ev.y * TILE + Math.sin(ev.dir) * 34 - 52];
+      this.fire.explode(ev.heavy ? 14 : 5, x, y);
+    } else if (ev.type === 'swing' && ev.weapon === 'kick') {
+      const who = find(ev.actorId);
+      if (who) this.dust.explode(4, who.x * TILE, who.y * TILE);
     } else if (ev.type === 'roll') {
       this.dust.explode(6, ev.x * TILE, ev.y * TILE - 4);
     } else if (ev.type === 'slam') {
@@ -148,6 +206,8 @@ export class Effects {
     } else if (ev.type === 'exitOpened') {
       this.fog.explode(24, ev.x * TILE, ev.y * TILE);
       this.ring(ev.x * TILE, ev.y * TILE, 120);
+    } else if (ev.type === 'boltStopped' && ev.kind === 'ember') {
+      this.fire.explode(9, ev.x * TILE, ev.y * TILE - 38);
     } else if (ev.type === 'boltStopped') {
       this.chips.explode(4, ev.x * TILE, ev.y * TILE - 34);
       this.sparks.explode(4, ev.x * TILE, ev.y * TILE - 34);
@@ -182,6 +242,31 @@ export class Effects {
         this.splat(x + Math.cos(ev.dir) * 34, y + Math.sin(ev.dir) * 30, ev.dir + 0.7, 0.6, 0.85);
       }
     }
+  }
+
+  private steps(e?: Entity): boolean {
+    return e?.kind === 'player' && CLASSES[e.classId].roll.step === true;
+  }
+
+  /** A ring along the floor that shows how far something reached. */
+  private wave(x: number, y: number, r: number, color: number, alpha: number, duration = 340): void {
+    const wave = this.scene.add.circle(x, y, r * TILE).setStrokeStyle(5, color, alpha).setFillStyle(color, alpha * 0.16).setScale(0.2).setDepth(DEPTH.decal + 6);
+    this.scene.tweens.add({ targets: wave, scale: 1, duration: duration * 0.55, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: wave, alpha: 0, delay: duration * 0.3, duration: duration * 0.7, onComplete: () => wave.destroy() });
+  }
+
+  /** What fire leaves on the stones. */
+  private scorch(x: number, y: number, r: number): void {
+    const mark = this.scene.add.image(x, y, 'shadow').setDisplaySize(r * TILE * 1.7, r * TILE * 1.5).setAlpha(0.6).setDepth(DEPTH.decal);
+    this.splats.push(mark);
+    if (this.splats.length > MAX_SPLATS) this.splats.shift()!.destroy();
+  }
+
+  /** Bursts of light, fading. Called once a frame. */
+  flashes(dt: number): { x: number; y: number; size: number }[] {
+    for (const l of this.lamps) l.left -= dt;
+    while (this.lamps.length && this.lamps[0].left <= 0) this.lamps.shift();
+    return this.lamps.filter((l) => l.left > 0).map((l) => ({ x: l.x, y: l.y, size: l.size * Math.sqrt(l.left / l.total) }));
   }
 
   /** A pale ring that snaps outward: the look of a parry. */

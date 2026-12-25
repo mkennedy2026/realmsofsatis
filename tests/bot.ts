@@ -23,15 +23,18 @@ export interface Skill {
 }
 
 export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
-  const { late = 0, block = true, roll = true, parry = false, drink = true, heavy = true } = skill;
+  const { late = 0, roll = true, drink = true, heavy = true } = skill;
   const nav = new Nav(sim.map);
-  const { roll: rolling, chargeTime, parryWindow, parryWindowHeavy } = CLASSES.knight;
   /** When each foe's current attack was first seen, for slow reactions. */
   const noticed = new Map<number, number>();
 
   return (): PlayerInput => {
     const me = sim.state.players.find((p) => p.playerId === playerId)!;
     const input: PlayerInput = { ...NO_INPUT, aim: me.facing };
+    const cls = CLASSES[me.classId];
+    const { roll: rolling, chargeTime, parryWindow, parryWindowHeavy } = cls;
+    const block = skill.block !== false && cls.shieldArc > 0;
+    const parry = skill.parry === true && cls.shieldArc > 0;
     const { state } = sim;
     const { traps, barriers, exit } = sim.dungeon;
     const foes = state.enemies.filter((e) => e.action !== 'dead' && !hidden(e));
@@ -154,7 +157,12 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       for (const t of traps) {
         if (t.kind === 'spikes') {
           const now = spikesAt(t, state.tick / 60);
-          if (!inside(t, me.x, me.y) && inside(t, ax, ay) && (now.state !== 'down' || now.progress > 0.4)) return;
+          if (!inside(t, me.x, me.y) && inside(t, ax, ay) && (now.state !== 'down' || now.progress > 0.4)) {
+            // Two sets side by side keep different time: wait before the middle of one, not between them.
+            const off = (t.x0 + t.x1 + 1) / 2 - me.x;
+            if (Math.abs(Math.sin(heading)) > 0.7 && Math.abs(off) > 0.2) input.moveX = Math.sign(off);
+            return;
+          }
         } else if (Math.abs(me.y - t.y0) < 1.1 && Math.abs(me.y - t.y0) > 0.3 && me.x > t.x0 - 1 && me.x < t.x1 + 1 && Math.sign(to.y - me.y) === Math.sign(t.y0 - me.y)) {
           input.dodge = canRoll;
         }
@@ -201,6 +209,28 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const clear = nav.clearPath(me.x, me.y, goal.x, goal.y, me.radius);
     if (d > 1.12 || !clear) {
       travel(goal.x, goal.y);
+    }
+
+    // With a bow or a staff: hold off, keep shooting, and throw back whoever gets too close.
+    if (cls.attack.ranged) {
+      const crowd = foes.filter((e) => gapTo(e) - e.radius < cls.skill!.reach * 0.85 && e.action !== 'stagger');
+      if (crowd.length && me.skillRest <= 0 && me.stamina > cls.skill!.stamina && me.action !== 'attack') {
+        const first = crowd[0];
+        input.aim = Math.atan2(first.y - me.y, first.x - me.x);
+        input.block = !me.blockHeld;
+        return input;
+      }
+      const clearShot = sim.map.clearShot(me.x, me.y, goal.x, goal.y);
+      if (clearShot && d < cls.attack.reach - 1.5) {
+        [input.moveX, input.moveY] = [0, 0];
+        const back = input.aim + Math.PI;
+        if (d < 4) go(open([back, back + 0.7, back - 0.7, back + 1.4, back - 1.4]));
+        const time = heavy && d > 3.5 && me.stamina > cls.heavyStamina + cls.attackStamina;
+        if (me.action === 'charge') input.attack = me.actionTime < chargeTime + 0.05;
+        else if (me.action === 'attack') input.attack = me.mayCharge && time;
+        else if (me.stamina > cls.attackStamina) input.attack = !me.attackHeld || time;
+      } else travel(goal.x, goal.y);
+      return input;
     }
 
     // Tap to cut. Hold for the heavy blow when there is armour to get through and time to do it.

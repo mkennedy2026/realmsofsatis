@@ -1,13 +1,14 @@
 /** One actor on screen: its animated figure and the shadow at its feet. */
 import Phaser from 'phaser';
 import { FADE_TIME, RISE_TIME } from '../../sim/ai';
+import { CLASSES } from '../../sim/data/classes';
 import { dist } from '../../sim/math';
 import type { Entity } from '../../sim/types';
 import { RISE, SPRITE_SCALE, TILE } from '../config';
 import { frameName, sheetOf } from './frames';
 
 /** Rough height of each figure in metres, for placing health bars. */
-export const HEIGHT: Record<string, number> = { knight: 1.9, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6, mimic: 1.35, sailor: 1.75, dutchman: 2.5 };
+export const HEIGHT: Record<string, number> = { knight: 1.9, paladin: 1.9, mage: 1.85, archer: 1.8, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6, mimic: 1.35, sailor: 1.75, dutchman: 2.5 };
 
 export function headHeight(e: Entity): number {
   return HEIGHT[sheetOf(e)] * RISE * TILE + 16;
@@ -55,7 +56,8 @@ export class ActorView {
     }
     const dead = e.action === 'dead';
     // Bodies lie flat: the living walk over them.
-    this.solid = e.action === 'vanish' ? Math.max(0, 1 - e.actionTime / FADE_TIME) : Math.min(1, this.solid + dt * 5);
+    const stepping = e.kind === 'player' && e.action === 'roll' && CLASSES[e.classId].roll.step === true;
+    this.solid = stepping ? 0.12 : e.action === 'vanish' ? Math.max(0, 1 - e.actionTime / FADE_TIME) : Math.min(1, this.solid + dt * (e.kind === 'player' ? 9 : 5));
     const under = e.action === 'sunk' ? 1 : e.action === 'rise' ? 1 - Math.min(1, e.actionTime / RISE_TIME) ** 0.7 : 0;
     // Water hides the feet: draw the figure lower, and cut off what is below the surface.
     const sink = Math.round(under * HEIGHT[sheetOf(e)] * RISE * TILE + (inWater && !dead && e.action !== 'roll' ? WADE : 0));
@@ -78,7 +80,8 @@ export class ActorView {
     if (this.flash > 0) this.sprite.setTint(0x541c12).setTintMode(Phaser.TintModes.ADD);
     else {
       const worn = dead ? Math.max(130, 255 - Math.max(0, e.actionTime - 2) * 60) : 255;
-      this.sprite.setTint(Phaser.Display.Color.GetColor(worn, worn, worn)).setTintMode(Phaser.TintModes.MULTIPLY);
+      const cold = e.kind === 'enemy' && e.chill > 0 && !dead;
+      this.sprite.setTint(cold ? 0x8fa9c4 : Phaser.Display.Color.GetColor(worn, worn, worn)).setTintMode(Phaser.TintModes.MULTIPLY);
     }
   }
 

@@ -36,6 +36,10 @@ def cell_for(name, clip):
         m = {"attack1": 5.0, "death": 4.4}.get(clip, 4.0)
     if name == "warlord":
         m = {"attack1": 6.0, "attack2": 6.0, "attack3": 5.2, "death": 5.4}.get(clip, 4.9)
+    if name == "mage":
+        m = max(m, 4.2)      # the staff stands taller than its owner
+    if name == "archer":
+        m = max(m, 3.7)
     return int(math.ceil(m * PX_PER_M / 4) * 4)
 
 

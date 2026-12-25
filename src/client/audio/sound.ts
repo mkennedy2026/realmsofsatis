@@ -1,5 +1,6 @@
 /** Plays the synthesised sounds: placed left or right of you, quieter with distance, echoing indoors. */
 import { attackOf } from '../../sim/combat';
+import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import { Tile, tileAt, type Dungeon } from '../../sim/dungeon/types';
 import { dist } from '../../sim/math';
@@ -26,6 +27,7 @@ interface Ambience {
   pan: StereoPannerNode;
 }
 
+const prays = (e?: Entity): boolean => e?.kind === 'player' && CLASSES[e.classId].flask.prayer !== undefined;
 const isBoss = (e?: Entity): boolean => e?.kind === 'enemy' && ENEMIES[e.type].boss === true;
 
 /** What is going on, as far as the music cares. none: the title screen. */
@@ -219,6 +221,9 @@ export class Sound {
         const shape = from?.kind === 'enemy' && from.type === 'dutchman' ? attackOf(from).shape : undefined;
         if (shape) this.play(shape === 'whirl' ? 'anchorSwing' : 'anchorThrow', from);
         else if (ev.weapon === 'jaws') this.play('bite', from);
+        else if (ev.weapon === 'bow') this.play('aim', from, 0.7);
+        else if (ev.weapon === 'staff' || ev.weapon === 'ward') break; // heard when it goes off
+        else if (ev.weapon === 'kick' || ev.weapon === 'mace') this.play(ev.weapon, from, 0.9);
         else this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'cutlass' || ev.weapon === 'hook' || ev.weapon === 'axe' ? 'swingAxe' : 'swing', from, 0.8);
         break;
       }
@@ -231,8 +236,18 @@ export class Sound {
       case 'block':
         this.play(ev.broken ? 'guardBreak' : 'block', ev);
         break;
-      case 'roll':
-        this.play('roll', ev);
+      case 'roll': {
+        const who = find(ev.actorId);
+        this.play(who?.kind === 'player' && CLASSES[who.classId].roll.step ? 'step' : 'roll', ev);
+        break;
+      }
+      case 'blast':
+      case 'ward':
+      case 'prayer':
+        this.play(ev.type, ev);
+        break;
+      case 'raised':
+        this.play('boon', ev);
         break;
       case 'slam':
       case 'crash':
@@ -242,17 +257,20 @@ export class Sound {
         this.play('roar', ev);
         break;
       case 'shot':
+        this.play(ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
+        break;
       case 'boltStopped':
-        this.play(ev.type, ev);
+        if (ev.kind !== 'ember') this.play('boltStopped', ev);
         break;
       case 'charged':
         this.play('charged', find(ev.actorId));
         break;
       case 'drink':
-        this.play('drink', find(ev.actorId));
+        // A prayer is heard when it is answered.
+        if (!prays(find(ev.actorId))) this.play('drink', find(ev.actorId));
         break;
       case 'heal':
-        this.play('heal', find(ev.actorId));
+        if (!prays(find(ev.actorId))) this.play('heal', find(ev.actorId));
         break;
       case 'parry':
         this.play('parry', ev, 1, ev.heavy ? 0.84 : 1);
@@ -288,6 +306,9 @@ export class Sound {
       case 'boon':
       case 'denied':
         this.play(ev.type);
+        break;
+      case 'note':
+        this.play('paper');
         break;
       case 'mimic':
         this.play('mimicWake', ev);

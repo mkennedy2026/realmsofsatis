@@ -4,7 +4,7 @@ import { LocalSession } from '../../net/session';
 import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
-import type { EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
+import type { Bolt, ClassId, EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
 import { Sound, type Mood } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
 import { saveSettings, settings } from '../settings';
@@ -39,8 +39,22 @@ export class DungeonScene extends Phaser.Scene {
     super('dungeon');
   }
 
+  /** Gets a class's pictures if they are not here yet. False if they would not come. */
+  async fetchClass(id: ClassId, tries = 4): Promise<boolean> {
+    for (let i = 0; i < tries && !this.textures.exists(id); i++) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** i));
+      await new Promise<void>((resolve) => {
+        this.cache.json.remove(id); // left behind if only its picture was lost
+        this.load.setPath('assets/').multiatlas(id, `${id}.json`);
+        this.load.once(Phaser.Loader.Events.COMPLETE, () => resolve());
+        this.load.start();
+      });
+    }
+    return this.textures.exists(id);
+  }
+
   create(): void {
-    this.session = new LocalSession();
+    this.session = new LocalSession(1, settings.classId);
     const dungeon = this.session.dungeon;
     this.ground = bakeGround(this, dungeon);
     makeSpot(this, 'shadow', 64, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0)');
@@ -103,13 +117,19 @@ export class DungeonScene extends Phaser.Scene {
   restart(): void {
     this.started = true;
     this.audio.unlock();
-    this.session.restart(settings.difficulty);
+    this.session.restart(settings.difficulty, settings.classId);
     this.effects.clear();
     this.resetViews();
     this.centreOnPlayer();
     this.paused = false;
     this.controls.swallow();
     this.events.emit('sim', { type: 'roomEntered', roomId: 0 } satisfies SimEvent);
+  }
+
+  /** How far away a foe can be and still be aimed at without a mouse. */
+  private reach(me: PlayerState): number {
+    const { attack } = CLASSES[me.classId];
+    return attack.ranged ? Math.min(8, attack.reach) : 0;
   }
 
   me(): PlayerState {
@@ -170,7 +190,7 @@ export class DungeonScene extends Phaser.Scene {
 
     if (this.started && !this.paused) {
       const at = this.session.positionOf(me);
-      const input = this.controls.read(at.x * TILE, at.y * TILE, TILE, this.session.state.enemies);
+      const input = this.controls.read(at.x * TILE, at.y * TILE, TILE, this.session.state.enemies, this.reach(me), (e) => this.session.map.clearShot(me.x, me.y, e.x, e.y));
       const { events, consumed } = this.session.update(dt, input);
       if (consumed) this.controls.consumed();
       for (const ev of events) this.react(ev);
@@ -189,6 +209,7 @@ export class DungeonScene extends Phaser.Scene {
       this.viewOf(e).update(e, pos, this.seconds, this.paused ? 0 : dt, this.fixtures.inWater(pos));
       if (e.action === 'dead' || hidden(e)) continue;
       this.drawSwing(e, pos.x * TILE, pos.y * TILE);
+      this.effects.watch(e);
       if (e.kind === 'enemy' && !ENEMIES[e.type].boss && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
     }
 
@@ -197,13 +218,19 @@ export class DungeonScene extends Phaser.Scene {
 
     for (const b of this.session.state.bolts) {
       const pos = this.session.positionOfBolt(b);
+      if (b.kind === 'ember') {
+        this.drawEmber(b, pos.x * TILE, pos.y * TILE);
+        continue;
+      }
       const speed = Math.hypot(b.vx, b.vy);
       const [ux, uy] = [b.vx / speed, b.vy / speed];
       const [x, y] = [pos.x * TILE, pos.y * TILE];
       this.telegraphs.lineStyle(3, 0x000000, 0.35).lineBetween(x - ux * 13, y - uy * 13, x + ux * 9, y + uy * 9);
       const g = this.trails;
       const h = 34; // flies at chest height, above its shadow
-      g.lineStyle(2, b.fromPlayer ? 0xffd9a0 : 0xd8cbb0, 0.16).lineBetween(x - ux * 46, y - uy * 46 - h, x, y - h);
+      const tail = b.heavy ? 90 : 46;
+      // A blur behind it that thins out, not a beam.
+      for (const part of [1, 0.6, 0.35]) g.lineStyle(2, 0xd8cbb0, b.heavy ? 0.1 : 0.06).lineBetween(x - ux * tail * part, y - uy * tail * part - h, x, y - h);
       g.lineStyle(3, 0x8a6a42, 1).lineBetween(x - ux * 14, y - uy * 14 - h, x + ux * 8, y + uy * 8 - h);
       g.lineStyle(4, 0xe6e0d2, 1).lineBetween(x + ux * 7, y + uy * 7 - h, x + ux * 12, y + uy * 12 - h);
     }
@@ -212,13 +239,27 @@ export class DungeonScene extends Phaser.Scene {
     this.follow(at.x * TILE, at.y * TILE, dt);
     this.audio.update(dt, at, [...players, ...enemies], !this.started || this.paused, this.mood());
     this.scenery.update(this.seconds, { x: at.x * TILE, y: at.y * TILE });
-    this.lighting.update(
-      this.seconds,
-      players.map((p) => {
-        const q = this.session.positionOf(p);
-        return { x: q.x * TILE, y: q.y * TILE };
-      }),
-    );
+    const lit = players.map((p) => {
+      const q = this.session.positionOf(p);
+      return { x: q.x * TILE, y: q.y * TILE };
+    });
+    const embers = this.session.state.bolts.filter((b) => b.kind === 'ember').map((b) => ({ x: b.x * TILE, y: b.y * TILE, size: b.heavy ? 1.1 : 0.7 }));
+    this.lighting.update(this.seconds, lit, [...embers, ...this.effects.flashes(dt)]);
+  }
+
+  /** A coal with a ragged tail, and the light it throws on the floor. */
+  private drawEmber(b: Bolt, x: number, y: number): void {
+    const speed = Math.hypot(b.vx, b.vy);
+    const [ux, uy] = [b.vx / speed, b.vy / speed];
+    const r = b.heavy ? 9 : 5;
+    const h = 40;
+    this.telegraphs.fillStyle(0xff8a3c, 0.09).fillEllipse(x, y, r * 13, r * 9).fillStyle(0xff8a3c, 0.1).fillEllipse(x, y, r * 7, r * 5);
+    const g = this.trails;
+    for (let i = 7; i > 0; i--) {
+      const wobble = Math.sin(this.seconds * 40 + i * 1.9 + b.id) * r * 0.32;
+      g.fillStyle(i > 4 ? 0x5a2412 : 0xb4481a, 0.62 - i * 0.07).fillCircle(x - ux * i * r * 0.85 - uy * wobble, y - uy * i * r * 0.85 + ux * wobble - h, r * (1.05 - i * 0.1));
+    }
+    g.fillStyle(0xd9641f, 0.95).fillCircle(x, y - h, r).fillStyle(0xffd48a, 0.95).fillCircle(x + ux * r * 0.2, y + uy * r * 0.2 - h, r * 0.55);
   }
 
   private follow(x: number, y: number, dt: number): void {
@@ -254,7 +295,7 @@ export class DungeonScene extends Phaser.Scene {
 
     if (def.ranged) {
       // The line he is aiming along. It thickens until the string goes.
-      if (phase !== 'windup') return;
+      if (phase !== 'windup' || e.kind === 'player') return;
       const map = this.session.map;
       let far = def.reach;
       while (far > 0.6 && !map.clearShot(e.x, e.y, e.x + Math.cos(e.facing) * far, e.y + Math.sin(e.facing) * far)) far -= 0.25;
@@ -314,7 +355,7 @@ export class DungeonScene extends Phaser.Scene {
       // The rim turns pale for the moment in which raising the shield will parry.
       const cls = CLASSES[this.me().classId];
       const window = (def.heavy ? cls.parryWindowHeavy : cls.parryWindow) * this.me().parryEase;
-      const now = phase === 'active' || def.windup - e.actionTime <= window;
+      const now = cls.shieldArc > 0 && (phase === 'active' || def.windup - e.actionTime <= window);
       if (now) g.lineStyle(3, 0xf3dfb0, 0.85);
       else g.lineStyle(1.5, 0xc02a18, 0.15 + 0.45 * strength);
       g.beginPath();
@@ -389,11 +430,15 @@ export class DungeonScene extends Phaser.Scene {
     if (ev.type === 'hit') {
       this.views.get(ev.targetId)?.hit();
       if (ev.targetId === me.id) cam.shake(140, 0.004 + Math.min(0.006, ev.damage * 0.0002));
-      else if (ev.sourceId === me.id) cam.shake(me.heavy ? 130 : 60, me.heavy ? 0.006 : 0.0016);
+      else if (ev.sourceId === me.id) cam.shake(me.heavy && !CLASSES[me.classId].attack.ranged ? 130 : 60, me.heavy && !CLASSES[me.classId].attack.ranged ? 0.006 : 0.0016);
     } else if (ev.type === 'block' && ev.targetId === me.id) {
       cam.shake(ev.broken ? 220 : 90, ev.broken ? 0.008 : 0.003);
     } else if (ev.type === 'slam' || ev.type === 'crash' || ev.type === 'enraged') {
       cam.shake(ev.type === 'enraged' ? 600 : 260, ev.type === 'enraged' ? 0.004 : 0.009);
+    } else if (ev.type === 'blast') {
+      cam.shake(220, 0.006);
+    } else if (ev.type === 'ward' && ev.actorId === me.id) {
+      cam.shake(120, 0.003);
     } else if (ev.type === 'parry' && ev.targetId === me.id) {
       this.views.get(ev.sourceId)?.hit();
       cam.shake(110, 0.005);

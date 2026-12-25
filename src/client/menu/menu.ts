@@ -1,15 +1,19 @@
-/** The game's menus: title, pause, the choice a chest offers, the two endings, and the controls page. Ordinary HTML laid over the game. */
+/** The game's menus: title, pause, the choice a chest offers, what is written on a scroll, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
 import { BOONS, type BoonId } from '../../sim/data/boons';
+import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
+import { NOTES, type NoteId } from '../../sim/data/notes';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { saveSettings, settings } from '../settings';
 
-export type MenuScreen = 'title' | 'pause' | 'boon' | 'victory' | 'defeat';
+export type MenuScreen = 'title' | 'pause' | 'boon' | 'note' | 'victory' | 'defeat';
 
 export interface MenuActions {
   play(): void;
+  /** Another class has been picked, and saved in the settings. */
+  picked(): void;
   resume(): void;
   again(): void;
   leave(): void;
@@ -25,6 +29,7 @@ export interface MenuActions {
 export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
 
 type Child = Node | string;
+type Page = 'main' | 'controls' | 'writings' | 'letter';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | (() => void)> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -41,14 +46,21 @@ export class Menu {
   layout?: ReadonlyMap<string, string>;
   /** What the chest holds, for the boon screen. */
   offer: BoonId[] = [];
+  /** The scroll or note in hand. */
+  note: NoteId = 'carter';
+  /** Everything read in this run, and how much there is to find. */
+  read: readonly NoteId[] = [];
+  writings = 0;
   /** The level being played. */
   level = LEVELS[0];
   private readonly root = el('div', { id: 'menu', role: 'dialog', 'aria-modal': 'true', hidden: '' });
   private screen: MenuScreen | null = null;
-  private page: 'main' | 'controls' = 'main';
+  private page: Page = 'main';
   private left = 0;
   private waiting: { action: ActionId; slot: 0 | 1 } | null = null;
   private said = '';
+  /** Shown in place of the button that starts the game, while something is on its way. */
+  private waitingFor = '';
   private timer = 0;
 
   constructor(private readonly on: MenuActions) {
@@ -77,7 +89,7 @@ export class Menu {
     this.root.className = screen;
     this.draw();
     clearTimeout(this.timer);
-    if (screen === 'victory' || screen === 'defeat' || screen === 'boon') {
+    if (screen === 'victory' || screen === 'defeat' || screen === 'boon' || screen === 'note') {
       // You may still be hammering the buttons when it appears.
       this.root.classList.add('late');
       this.timer = window.setTimeout(
@@ -85,12 +97,25 @@ export class Menu {
           this.root.classList.remove('late');
           if (screen !== 'boon') this.focusFirst(); // a stray Space must not choose for you
         },
-        screen === 'boon' ? 350 : 800,
+        screen === 'boon' || screen === 'note' ? 350 : 800,
       );
     } else this.focusFirst();
   }
 
+  /** Something is being fetched: says what, and holds the main button until it is here. */
+  wait(what: string): void {
+    this.waitingFor = what;
+    if (this.screen) this.draw();
+  }
+
+  /** A line of news on whatever page is up. */
+  say(what: string): void {
+    this.said = what;
+    if (this.screen) this.draw();
+  }
+
   hide(): void {
+    this.said = '';
     clearTimeout(this.timer);
     this.screen = null;
     this.waiting = null;
@@ -100,16 +125,18 @@ export class Menu {
   }
 
   private focusFirst(): void {
-    this.root.querySelector<HTMLElement>('.main, button')?.focus({ preventScroll: true });
+    (this.root.querySelector<HTMLElement>('.main') ?? this.root.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   }
 
   private draw(): void {
     const keep = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    this.root.replaceChildren(this.page === 'controls' ? this.controlsPage() : this.mainPage());
+    this.root.replaceChildren(
+      this.page === 'controls' ? this.controlsPage() : this.page === 'writings' ? this.writingsPage() : this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage(),
+    );
     if (keep) this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`)?.focus({ preventScroll: true });
   }
 
-  private go(page: 'main' | 'controls'): void {
+  private go(page: Page): void {
     this.page = page;
     this.waiting = null;
     this.said = '';
@@ -123,16 +150,26 @@ export class Menu {
     const list = el('div', { class: 'list' });
     const item = (text: string, act: () => void, main = false) => list.append(el('button', { type: 'button', click: act, 'data-key': text, ...(main ? { class: 'main' } : {}) }, text));
     const touch = isTouchDevice();
+    const start = (text: string, act: () => void) => {
+      item(this.waitingFor || text, () => !this.waitingFor && act(), true);
+      if (this.said) page.append(el('p', { class: 'said', role: 'status' }, this.said));
+    };
     const controls = () => !touch && item('Controls', () => this.go('controls'));
 
     if (this.screen === 'title') {
       page.append(el('h1', {}, 'Realms of Satis'), el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`));
-      item('Enter the dungeon', this.on.play, true);
+      page.className = 'title';
+      page.append(this.classes());
+      start('Enter the dungeon', this.on.play);
       controls();
-      page.append(list, this.levels(), this.sound(), touch ? el('p', {}, 'Left thumb moves, buttons on the right fight. It plays best on a computer.') : this.keys());
+      page.append(
+        list,
+        el('div', { class: 'pair' }, el('div', {}, this.levels(), this.sound()), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
+      );
     } else if (this.screen === 'pause') {
-      page.append(el('h1', {}, 'Paused'), el('p', {}, `Difficulty: ${DIFFICULTIES[settings.difficulty].name}`));
+      page.append(el('h1', {}, 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
+      if (this.read.length) item(`Writings (${this.read.length} of ${this.writings})`, () => this.go('writings'));
       controls();
       item('Start again', this.on.again);
       item('Leave to the title', this.on.leave);
@@ -151,8 +188,9 @@ export class Menu {
       const won = this.screen === 'victory';
       page.append(
         el('h1', {}, won ? `Level ${this.level.number} cleared` : 'You have fallen'),
-        el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
+        el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. ${CLASSES[settings.classId].name}, difficulty ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
       );
+      if (this.writings) page.append(el('p', {}, `Writings found: ${this.read.length} of ${this.writings}.`));
       const next = LEVELS[this.level.number];
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       item(won ? 'Play again' : 'Try again', this.on.again, true);
@@ -160,6 +198,46 @@ export class Menu {
       page.append(list);
     }
     return page;
+  }
+
+  /** Four to choose between, each with their picture. */
+  private classes(): HTMLElement {
+    const group = el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' });
+    CLASS_IDS.forEach((id, i) => {
+      const choose = () => {
+        if (settings.classId === id) return;
+        settings.classId = id;
+        saveSettings();
+        this.draw();
+        this.on.picked();
+      };
+      const face = el('span', { class: 'face', 'aria-hidden': 'true', style: `background-position-x: ${(i / (CLASS_IDS.length - 1)) * 100}%` });
+      group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': id === 'knight' ? 'class-knight' : id, click: choose }, face, CLASSES[id].name));
+    });
+    return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[settings.classId].note));
+  }
+
+  /** One scroll or note, as its writer left it. */
+  private letterPage(): HTMLElement {
+    const { title, text, hint: useful } = NOTES[this.note];
+    const done = this.screen === 'note' ? this.on.resume : () => this.go('writings');
+    const list = el('div', { class: 'list' });
+    list.append(el('button', { type: 'button', class: 'main', 'data-key': 'close', click: done }, this.screen === 'note' ? 'Put it away' : 'Back'));
+    return el('section', {}, el('article', { class: 'letter' }, el('h2', {}, title), ...text.map((t) => el('p', {}, t)), el('p', { class: 'useful' }, useful)), list);
+  }
+
+  /** Everything read so far, to look at again. */
+  private writingsPage(): HTMLElement {
+    const list = el('div', { class: 'list' });
+    for (const id of this.read) {
+      const open = () => {
+        this.note = id;
+        this.go('letter');
+      };
+      list.append(el('button', { type: 'button', 'data-key': id, click: open }, NOTES[id].title));
+    }
+    list.append(el('button', { type: 'button', class: 'main', 'data-key': 'back', click: () => this.go('main') }, 'Back'));
+    return el('section', {}, el('h2', {}, 'Writings'), el('p', {}, `You have found ${this.read.length} of ${this.writings}.`), list);
   }
 
   private levels(): HTMLElement {
@@ -172,7 +250,7 @@ export class Menu {
       };
       group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.difficulty === d.id), 'data-key': d.id, click: choose }, d.name));
     }
-    return el('fieldset', {}, group, el('p', { class: 'note' }, DIFFICULTIES[settings.difficulty].note));
+    return el('fieldset', {}, el('p', { class: 'label' }, 'Difficulty'), group, el('p', { class: 'note' }, DIFFICULTIES[settings.difficulty].note));
   }
 
   private sound(): HTMLElement {
@@ -188,17 +266,23 @@ export class Menu {
     return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music));
   }
 
-  private keys(): HTMLElement {
+  /** What the buttons do for the class that is picked. */
+  private keys(touch: boolean): HTMLElement {
     const b = settings.bindings;
     const name = (a: ActionId) => hint(b, a, this.layout);
+    const { moves } = CLASSES[settings.classId];
+    if (touch) {
+      const pads = Object.values(moves).flatMap(({ pad, help }) => [el('dt', {}, pad.charAt(0) + pad.slice(1).toLowerCase()), el('dd', {}, help)]);
+      return el('dl', { class: 'keys' }, ...pads);
+    }
     const rows: [string, string][] = [
       [[name('up'), name('left'), name('down'), name('right')].join(' '), 'move'],
       ['Mouse', 'aim'],
-      [name('attack'), 'strike, or hold for a heavy blow'],
-      [name('block'), 'shield, or parry just as a blow lands'],
-      [name('dodge'), 'roll'],
-      [name('drink'), 'drink a flask'],
-      [name('use'), 'open a chest or door'],
+      [name('attack'), moves.attack.help],
+      [name('block'), moves.block.help],
+      [name('dodge'), moves.dodge.help],
+      [name('drink'), moves.drink.help],
+      [name('use'), 'open a chest or door, read a note'],
     ];
     return el('dl', { class: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   }
@@ -293,9 +377,13 @@ export class Menu {
     const slider = (e.target as HTMLElement | null)?.tagName === 'INPUT';
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;
-      if (this.page === 'controls') this.go('main');
-      else if (this.screen === 'pause') this.on.resume();
-    } else if (e.code === 'KeyR' && this.page === 'main' && this.screen !== 'title' && this.screen !== 'boon') this.on.again();
+      if (this.page === 'letter') this.go('writings');
+      else if (this.page !== 'main') this.go('main');
+      else if (this.screen === 'pause' || this.screen === 'note') this.on.resume();
+    } else if (this.screen === 'note' && settings.bindings.use.includes(e.code)) {
+      if (e.repeat) return;
+      this.on.resume(); // the key that picked it up puts it away
+    } else if (e.code === 'KeyR' && this.page === 'main' && (this.screen === 'pause' || this.screen === 'victory' || this.screen === 'defeat')) this.on.again();
     else if (this.screen === 'boon' && /^(Digit|Numpad)[1-3]$/.test(e.code) && this.offer[Number(e.code.slice(-1)) - 1]) this.on.choose(Number(e.code.slice(-1)) - 1);
     else if (/^Arrow/.test(e.code) && !(slider && /Left|Right/.test(e.code))) {
       const all = [...this.root.querySelectorAll<HTMLElement>('button, input')];

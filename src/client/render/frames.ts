@@ -17,12 +17,17 @@ interface Sheet {
   stride: number;
   guardStride: number;
   death: number;
+  /** Only one ordinary attack, where most alternate two. */
+  single?: boolean;
   /** Frames in a walk cycle, where it is not eight. */
   steps?: number;
 }
 
 export const SHEETS: Record<SheetId, Sheet> = {
   knight: { swing: [2, 3, 2], stride: 1.48, guardStride: 0.8, death: 7 },
+  paladin: { swing: [2, 3, 2], stride: 1.48, guardStride: 0.8, death: 7 },
+  mage: { swing: [2, 2, 3], stride: 1.32, guardStride: 1, death: 7, single: true },
+  archer: { swing: [2, 2, 3], stride: 1.52, guardStride: 1, death: 7, single: true },
   skeleton: { swing: [2, 3, 2], stride: 1.08, guardStride: 1, death: 6 },
   bandit: { swing: [2, 3, 2], stride: 1.48, guardStride: 1, death: 7 },
   crossbow: { swing: [2, 2, 3], stride: 1.37, guardStride: 1, death: 7 },
@@ -57,9 +62,14 @@ export function frameName(e: Entity, seconds: number): string {
   if (e.action === 'stagger') return `hurt_${d}_0`;
 
   if (e.kind === 'player' && e.action === 'charge') return `heavy_${d}_${e.actionTime < CLASSES[e.classId].chargeTime * 0.7 ? 0 : 1}`;
-  if (e.action === 'drink') return `drink_${d}_${e.actionTime < 0.22 || e.actionTime > 0.9 ? 0 : 1 + (Math.floor(e.actionTime * 6) % 2)}`;
+  if (e.kind === 'player' && e.action === 'skill') {
+    const { phase, progress } = attackPhase(CLASSES[e.classId].skill!, e.actionTime);
+    return `skill_${d}_${phase === 'windup' ? 0 : phase === 'active' ? 1 : progress < 0.5 ? 2 : 3}`;
+  }
+  if (e.kind === 'player' && e.action === 'drink') return `drink_${d}_${e.actionTime < 0.22 || e.actionTime > CLASSES[e.classId].flask.duration - 0.15 ? 0 : 1 + (Math.floor(e.actionTime * 6) % 2)}`;
 
   if (e.kind === 'player' && e.action === 'roll') {
+    if (CLASSES[e.classId].roll.step) return `walk_${d}_1`; // there is not much of them to see
     const n = 7;
     return `roll_${d}_${Math.min(n - 1, Math.floor((e.actionTime / CLASSES[e.classId].roll.duration) * n))}`;
   }
@@ -85,7 +95,7 @@ export function frameName(e: Entity, seconds: number): string {
     const pick = (n: number) => Math.min(n - 1, Math.floor(progress * n));
     const i = phase === 'windup' ? pick(windup) : phase === 'active' ? windup + pick(blow) : windup + blow + pick(recover);
     // The knight alternates a forehand and a backhand cut.
-    const clip = e.kind === 'player' && e.heavy ? 'heavy' : e.kind === 'enemy' && e.move > 0 ? 'attack2' : e.kind === 'player' && e.combo % 2 === 0 ? 'attack2' : 'attack1';
+    const clip = e.kind === 'player' && e.heavy ? 'heavy' : e.kind === 'enemy' && e.move > 0 ? 'attack2' : e.kind === 'player' && !sheet.single && e.combo % 2 === 0 ? 'attack2' : 'attack1';
     return `${clip}_${d}_${i}`;
   }
 

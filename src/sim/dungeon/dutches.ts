@@ -48,6 +48,8 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('bones', 34.6, 51.2);
   b.prop('rubble', 28.6, 49.8);
 
+  b.note('carter', 27.4, 53.2);
+
   // --------------------------------------------------------- flooded gatehouse
   const gatehouse = b.room('The Flooded Gatehouse', 23, 35, 38, 45);
   for (const tx of [25, 28, 33, 36]) b.torch(tx, 34);
@@ -63,6 +65,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('barrel', 36.8, 45.2, 1);
   b.prop('ropecoil', 28.6, 44.4);
   b.prop('bones', 24.8, 36.4, 1);
+  b.note('gatekeeper', 34.2, 44.6);
   b.chest(37.2, 36.2, gatehouse);
   b.enemy('skeleton', 28.5, 38, gatehouse);
   b.enemy('skeleton', 33.5, 37.6, gatehouse);
@@ -84,6 +87,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('barrel', 6.4, 35.5, 1);
   b.prop('ropecoil', 17.4, 38.2);
   b.prop('crate', 17.6, 44.5);
+  b.note('cook', 11.8, 38.2);
   b.chest(17.2, 36.2, quarters);
   b.enemy('bandit', 8, 37.6, quarters, EAST);
   b.enemy('bandit', 11.8, 40.2, quarters, EAST);
@@ -104,6 +108,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('bones', 44, 44.4);
   b.prop('bones', 55.2, 35.2, 1);
   b.prop('rubble', 43.8, 34.8);
+  b.note('priest', 44.2, 40.2);
   b.chest(49.4, 35.2, locker);
   b.enemy('skeleton', 48, 36.6, locker, WEST);
   b.enemy('skeleton', 51, 39.4, locker, WEST);
@@ -125,6 +130,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('crate', 36.6, 28.4);
   b.prop('wreckage', 33.4, 29.2);
   b.prop('rubble', 36.4, 21.8);
+  b.note('armourer', 35.6, 23.6);
   b.chest(25, 22.2, bilge);
   b.enemy('armored', 33, 23, bilge);
   b.enemy('sailor', 26.4, 26.8, bilge, NORTH);
@@ -148,6 +154,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('table', 16.4, 27.8);
   b.prop('anchor', 8.2, 27.2);
   b.prop('wreckage', 17.6, 23);
+  b.note('wrecker', 14.8, 27.4);
   b.chest(11.4, 20, camp);
   b.enemy('bandit', 11, 22.4, camp, EAST);
   b.enemy('bandit', 14.6, 23, camp, SOUTH);
@@ -171,6 +178,7 @@ export function buildDutchesDungeon(): Dungeon {
   b.prop('bones', 43, 28.4);
   b.prop('pillar', 43.5, 20.5);
   b.prop('pillar', 54.4, 20.5);
+  b.note('chaplain', 50.4, 20.4);
   b.chest(54.2, 25.2, chapel);
   b.enemy('armored', 49.6, 24.4, chapel, SOUTH);
   b.enemy('skeleton', 50, 22.4, chapel, WEST);
@@ -180,6 +188,7 @@ export function buildDutchesDungeon(): Dungeon {
   const hall = b.room("The Captain's Hall", 21, 4, 40, 16);
   b.carve(29, 17, 32, 20);
   b.barrier('gate', 29, 18, 32, 18);
+  b.note('log', 32.3, 20.3);
   for (const tx of [23, 27, 34, 38]) b.torch(tx, 3);
   b.water(21, 11, 24, 15);
   b.water(37, 11, 40, 15);
@@ -214,6 +223,7 @@ export function buildDutchesDungeon(): Dungeon {
     b.prop('crate', 46.8, 12.4, 1);
     b.prop('ropecoil', 53.2, 12.6);
     b.prop('bones', 48.2, 12.4);
+    b.note('smuggler', 52.4, 10.2);
     b.chest(49.6, 9.4, hoard, 'secret');
   });
 

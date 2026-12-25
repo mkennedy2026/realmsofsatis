@@ -1,8 +1,8 @@
-/** Chests, boons, the key and the things it opens. */
+/** Chests, boons, notes, the key and the things it opens. */
 import type { CollisionMap } from './collision';
 import { CLASSES } from './data/classes';
 import { BOON_IDS, type BoonId } from './data/boons';
-import type { Barrier, ChestSpot, Dungeon } from './dungeon/types';
+import type { Barrier, ChestSpot, Dungeon, NoteSpot } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
 import type { Chest, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
@@ -64,8 +64,8 @@ function distanceTo(b: Barrier, x: number, y: number): number {
   return dist(x, y, clamp(x, b.x0, b.x1 + 1), clamp(y, b.y0, b.y1 + 1));
 }
 
-/** What a player standing here would open. */
-export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { chest: Chest } | { gate: Barrier } | null {
+/** What a player standing here would open or read. A note under your feet still gives way to an unopened chest. */
+export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { chest: Chest } | { gate: Barrier } | { note: NoteSpot } | null {
   let chest: Chest | null = null;
   let best = REACH + CHEST_RADIUS;
   for (const c of state.chests) {
@@ -74,7 +74,9 @@ export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { 
   }
   if (chest) return { chest };
   const gate = d.barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id) && distanceTo(b, x, y) < REACH + 0.2);
-  return gate ? { gate } : null;
+  if (gate) return { gate };
+  const note = d.notes.find((n) => dist(x, y, n.x, n.y) < REACH);
+  return note ? { note } : null;
 }
 
 export function guarded(state: WorldState, chest: Chest): boolean {
@@ -119,6 +121,13 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
 
   const found = inReach(state, map.dungeon, p.x, p.y);
   if (!found) return;
+  if ('note' in found) {
+    const { id } = found.note;
+    const fresh = !state.read.includes(id);
+    if (fresh) state.read.push(id);
+    events.push({ type: 'note', actorId: p.id, id, fresh });
+    return;
+  }
   if ('gate' in found) {
     if (state.fragments < FRAGMENTS) events.push({ type: 'denied', actorId: p.id, why: 'fragments' });
     else openBarrier(found.gate, ctx);
@@ -138,7 +147,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
     events.push({ type: 'fragment', count: state.fragments });
     return;
   }
-  p.offer = shuffled(BOON_IDS.filter((id) => !p.boons.includes(id)), state).slice(0, 3);
+  p.offer = shuffled(BOON_IDS.filter((id) => !p.boons.includes(id) && (id !== 'timing' || CLASSES[p.classId].shieldArc > 0)), state).slice(0, 3);
   if (p.offer.length) events.push({ type: 'offer', actorId: p.id, options: p.offer });
   else p.offer = null;
 }
@@ -157,6 +166,18 @@ export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: Lo
     if (p.heavy) openBarrier(b, ctx);
     else ctx.events.push({ type: 'wallHit', x, y });
   }
+}
+
+/** The same for things that fly: whatever is within `r` of where one came down. True if it met a chest that was not one. */
+export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx: LootContext): boolean {
+  const mimic = ctx.state.chests.find((c) => c.kind === 'mimic' && dist(x, y, c.x, c.y) <= r + CHEST_RADIUS);
+  if (mimic) wakeMimic(mimic, ctx);
+  for (const b of ctx.map.dungeon.barriers) {
+    if (b.kind !== 'cracked' || ctx.state.opened.includes(b.id) || distanceTo(b, x, y) > r + 0.5) continue;
+    if (heavy) openBarrier(b, ctx);
+    else ctx.events.push({ type: 'wallHit', x, y });
+  }
+  return mimic !== undefined;
 }
 
 export const rollCost = (p: PlayerState): number => CLASSES[p.classId].roll.stamina * (p.boons.includes('boots') ? 0.6 : 1);

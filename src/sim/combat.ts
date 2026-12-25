@@ -1,6 +1,6 @@
 /** Swing timing, hit detection, shields, armour and death. */
 import { knock, setAction, stagger } from './actor';
-import { CLASSES, type AttackDef } from './data/classes';
+import { CLASSES, type AttackDef, type SkillDef } from './data/classes';
 import { ENEMIES } from './data/enemies';
 import { angleDiff, dist } from './math';
 import type { Actor, EnemyState, Entity, PlayerState, SimEvent } from './types';
@@ -109,7 +109,13 @@ function parry(attacker: EnemyState, target: PlayerState, dir: number, heavy: bo
   events.push({ type: 'parry', targetId: target.id, sourceId: attacker.id, x: target.x, y: target.y, heavy });
 }
 
-/** Applies one landed blow. A bolt brings its own numbers and heading, and parrying it does not stagger the archer. */
+/** The skill someone is in the middle of, at the one tick when it goes out. */
+export function skillNow(p: PlayerState): SkillDef | null {
+  const { skill } = CLASSES[p.classId];
+  return skill && p.action === 'skill' && p.actionTime >= skill.windup && !p.struck.includes(-1) ? skill : null;
+}
+
+/** Applies one landed blow. A bolt, a blast or a skill brings its own numbers and heading, and parrying it does not stagger the archer. */
 export function strike(attacker: Entity, target: Entity, events: SimEvent[], bolt?: { def: AttackDef; dir: number }): 'landed' | 'blocked' | 'parried' {
   const def = bolt?.def ?? attackOf(attacker);
   const dir = bolt?.dir ?? Math.atan2(target.y - attacker.y, target.x - attacker.x);
@@ -156,7 +162,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     target.targetId = attacker.id;
     target.unseen = 0;
   }
-  let damage = def.damage * (armored ? 1 - enemy.frontArmor : 1);
+  let damage = def.damage * (armored ? 1 - enemy.frontArmor * (1 - (def.crush ?? 0)) : 1);
   if (attacker.kind === 'player') {
     if (attacker.boons.includes('edge')) damage *= 1.2;
     if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.5;

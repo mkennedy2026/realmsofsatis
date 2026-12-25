@@ -2,6 +2,7 @@
  * The static map. The game only ever reads this structure, so a random dungeon
  * generator just has to produce one of these.
  */
+import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 
 /** One metre square each. */
@@ -118,6 +119,13 @@ export interface Trap {
   phase: number;
 }
 
+/** Something written, lying where its writer left it. */
+export interface NoteSpot {
+  id: NoteId;
+  x: number;
+  y: number;
+}
+
 export interface Dungeon {
   width: number;
   height: number;
@@ -131,6 +139,7 @@ export interface Dungeon {
   barriers: Barrier[];
   chestSpots: ChestSpot[];
   traps: Trap[];
+  notes: NoteSpot[];
   /** The way down, which opens when the boss falls. Without one, clearing the map wins. */
   exit: { x: number; y: number } | null;
   /** The tiles as they look before any secret has been found, or null if there is none. */

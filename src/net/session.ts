@@ -9,7 +9,7 @@ import type { DifficultyId } from '../sim/data/difficulty';
 import { LEVELS } from '../sim/dungeon/levels';
 import type { Dungeon } from '../sim/dungeon/types';
 import type { Vec } from '../sim/math';
-import { NO_INPUT, type Actor, type Bolt, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
+import { NO_INPUT, type Actor, type Bolt, type ClassId, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
 import { Simulation, TICK } from '../sim/world';
 
 export interface Frame {
@@ -27,7 +27,7 @@ export interface Session {
   /** Where to draw an actor right now, smoothed between ticks. */
   positionOf(actor: Actor): Vec;
   positionOfBolt(bolt: Bolt): Vec;
-  restart(difficulty: DifficultyId): void;
+  restart(difficulty: DifficultyId, classId: ClassId): void;
 }
 
 export class LocalSession implements Session {
@@ -37,11 +37,14 @@ export class LocalSession implements Session {
   private behind = 0;
   private readonly previous = new Map<number, Vec>();
 
-  constructor(readonly level = 1) {
+  constructor(
+    readonly level = 1,
+    classId: ClassId = 'knight',
+  ) {
     const { build, name } = LEVELS[level - 1];
     if (!build) throw new Error(`${name} has not been built yet`);
     this.dungeon = build();
-    this.restart('knight');
+    this.restart('knight', classId);
   }
 
   /** The map as the rules see it, for drawing lines of fire. */
@@ -53,9 +56,9 @@ export class LocalSession implements Session {
     return this.sim.state;
   }
 
-  restart(difficulty: DifficultyId): void {
+  restart(difficulty: DifficultyId, classId: ClassId): void {
     this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0, difficulty, this.level);
-    this.sim.addPlayer(this.localId, 'knight');
+    this.sim.addPlayer(this.localId, classId);
     this.previous.clear();
     this.behind = 0;
   }

@@ -556,3 +556,45 @@ def deadtree():
         a = math.tau * k / 5
         out.append(tube("root", [(0, 0, 0.3), (math.cos(a) * 0.22, math.sin(a) * 0.22, 0.08), (math.cos(a) * 0.5, math.sin(a) * 0.45, -0.02)], 0.09, b, r_end=0.02))
     return out
+
+
+def parchment():
+    return kit.material("parchment", (0.52, 0.42, 0.26), (0.30, 0.215, 0.115), rough=0.9, scale=7, bump=0.12, ao=0.6)
+
+
+def written(name, w, h, bend, at, yaw):
+    """A sheet lying on the floor with lines of writing on it. bend(u, v) lifts it."""
+    ink = kit.flat("ink", (0.050, 0.030, 0.018))
+
+    def lines(u, v):
+        row = v * 13
+        return int(0.12 < u < 0.60 + 0.27 * abs(math.sin(int(row) * 2.3)) and 1 < row < 12 and row % 1 > 0.55)
+    o = kit.sheet(name, 40, 52, lambda u, v: Vector(((u - 0.5) * w, (0.5 - v) * h, 0.012 + bend(u, v))), [parchment(), ink], lines, solidify=0.004)
+    return kit.put(o, at, (0, 0, yaw))
+
+
+def scroll():
+    """Half unrolled, one end still wound up, with a broken seal."""
+    out = [written("scroll", 0.36, 0.44, lambda u, v: 0.030 * max(0, v - 0.75) ** 2 * 16, (0, 0, 0), 24)]
+    turn = math.radians(24)
+    along = Vector((math.cos(turn), math.sin(turn), 0))
+    across = Vector((-math.sin(turn), math.cos(turn), 0))
+    for side, r in ((1, 0.048), (-1, 0.030)):
+        c = across * (0.225 * side) + Vector((0, 0, r))
+        out.append(kit.tube("roll", [c - along * 0.185, c + along * 0.185], r, parchment(), seg=14))
+        out.append(kit.tube("rod", [c - along * 0.225, c + along * 0.225], 0.013, wood(), seg=8))
+    wax = kit.material("wax", (0.30, 0.022, 0.016), (0.14, 0.012, 0.010), rough=0.45, ao=0.5)
+    out.append(kit.put(kit.ellipsoid("wax", (0.036, 0.034, 0.012), wax, seg=14, rings=7), (0.10, -0.145, 0.022)))
+    return out
+
+
+def note():
+    """A loose page held down by a knife."""
+    out = [written("page", 0.32, 0.40, lambda u, v: 0.10 * max(0, u + v - 1.45) ** 2 * 3 + 0.05 * max(0, 0.25 - u) * v, (0, 0, 0), -16)]
+    blade = kit.material("knife", (0.45, 0.45, 0.46), (0.18, 0.18, 0.19), rough=0.35, metal=1.0, ao=0.5)
+    tilt = Vector((0.16, 0.05, 1)).normalized()
+    foot = Vector((-0.02, 0.09, 0.0))
+    out.append(kit.tube("blade", [foot, foot + tilt * 0.17], 0.017, blade, seg=4))
+    out.append(kit.tube("guard", [foot + tilt * 0.17 + Vector((-0.050, 0, 0.008)), foot + tilt * 0.17 + Vector((0.050, 0, -0.008))], 0.012, iron(), seg=8))
+    out.append(kit.tube("grip", [foot + tilt * 0.18, foot + tilt * 0.29], 0.019, wood(), seg=10))
+    return out

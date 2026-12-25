@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (2026-12-25)
+
+- Three new classes, chosen on the title screen: the paladin (mace, shield, and a
+  prayer that heals everyone near and raises the fallen), the mage (embers, a ball of
+  fire, a ring of cold, and a step in place of a roll) and the archer (a longbow, a full
+  draw that goes through armour and through whoever stands behind it, and a kick).
+- Nine scrolls and notes around Dutches Dungeon, with its story and some advice. What
+  you have read can be read again from the pause menu.
+- Each class has its own controls help and touch buttons, sounds and art.
+
 ## 1.2.0 (2026-12-25)
 
 - The first of five levels: Dutches Dungeon, a keep the sea has got into.

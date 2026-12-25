@@ -4,6 +4,7 @@
  * player's bindings.
  */
 import Phaser from 'phaser';
+import { hidden } from '../../sim/combat';
 import { dist } from '../../sim/math';
 import type { EnemyState, PlayerInput } from '../../sim/types';
 import { settings } from '../settings';
@@ -144,8 +145,8 @@ export class Controls {
     return settings.bindings[action].some((code) => code !== null && this.down.has(code));
   }
 
-  /** x, y: the player's feet in world pixels. tile: pixels per metre. */
-  read(x: number, y: number, tile: number, enemies: EnemyState[]): PlayerInput {
+  /** x, y: the player's feet in world pixels. tile: pixels per metre. reach: how far this class shoots, in metres, or 0. */
+  read(x: number, y: number, tile: number, enemies: EnemyState[], reach = 0, sees: (e: EnemyState) => boolean = () => true): PlayerInput {
     let moveX = Number(this.held('right')) - Number(this.held('left'));
     let moveY = Number(this.held('down')) - Number(this.held('up'));
 
@@ -169,10 +170,10 @@ export class Controls {
     } else {
       // No mouse: turn to the nearest foe in reach, else face the way you walk.
       let best: EnemyState | null = null;
-      let bestD = this.touch ? 3.2 : 2.4;
+      let bestD = Math.max(this.touch ? 3.2 : 2.4, reach);
       for (const e of enemies) {
         const d = dist(x / tile, y / tile, e.x, e.y);
-        if (e.action !== 'dead' && d < bestD) {
+        if (e.action !== 'dead' && !hidden(e) && d < bestD && (d < 2.4 || sees(e))) {
           best = e;
           bestD = d;
         }

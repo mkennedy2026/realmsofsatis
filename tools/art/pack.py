@@ -3,6 +3,7 @@ Turn the rendered frames into what the game loads (public/assets).
 
     python3 pack.py             # everything
     python3 pack.py knight      # only these characters
+    python3 pack.py writings    # only the scrolls and notes
 
 Sprites are packed into Phaser "multiatlas" files. Every frame of a sheet shares
 one virtual canvas with the feet at the same spot, so the game sets a sprite's
@@ -98,15 +99,20 @@ def characters(only=()):
         pack(folder.name, frames)
 
 
-def scenery():
+WRITINGS = ("scroll0", "note0")
+
+
+def scenery(name="props", wanted=lambda key: key not in WRITINGS):
     index = json.loads((OUT / "env" / "props" / "index.json").read_text())
     frames = {}
     for key, (ox, oy, _, _) in index.items():
+        if not wanted(key):
+            continue
         im = Image.open(OUT / "env" / "props" / f"{key}.png").convert("RGBA")
         if key in TONE:
             im = shade(im, TONE[key])
         frames[key] = (im, ox, oy)
-    pack("props", frames)
+    pack(name, frames)
 
 
 def surfaces():
@@ -191,6 +197,9 @@ def blood(variants=6, size=128):
 
 if __name__ == "__main__":
     ASSETS.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:] == ["writings"]:
+        scenery("writings", lambda key: key in WRITINGS)
+        sys.exit()
     if sys.argv[1:]:
         characters(sys.argv[1:])
         sys.exit()
@@ -198,5 +207,6 @@ if __name__ == "__main__":
     flames()
     blood()
     scenery()
+    scenery("writings", lambda key: key in WRITINGS)
     characters()
     print("total", sum(f.stat().st_size for f in ASSETS.iterdir()) // 1024, "KB")

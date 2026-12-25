@@ -1,7 +1,7 @@
 # Realms of Satis
 
-A top-down medieval dungeon crawler, built with Phaser and TypeScript. One
-knight, one drowned keep in a black pine wood, and everything in it trying to kill you.
+A top-down medieval dungeon crawler, built with Phaser and TypeScript.
+Four classes, one drowned keep in a black pine wood, and everything in it trying to kill you.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 [ROADMAP.md](ROADMAP.md) for the way to online co-op.
@@ -16,7 +16,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 | Shield, and parry | Right click or left `Shift` |
 | Dodge roll | `Space` or `K` |
 | Drink a flask | `Q` |
-| Open a chest or door | `E` or `F` |
+| Open a chest or door, read a note | `E` or `F` |
 | Pause | `P` or `Esc` |
 | Sound on or off | `M` |
 
@@ -27,6 +27,16 @@ keyboard and mouse.
 Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
 hall, put him down and take the stair below. Clearing a room gives back some health.
 
+| Class | Strike | Hold to strike hard | In place of the shield | Heals with |
+| --- | --- | --- | --- | --- |
+| Knight | Sword | Overhead cut, through armour | Shield and parry | Flasks |
+| Paladin | Mace, half through armour | Smites the ground all round it | Shield and parry, which mends | Prayer, for everyone near |
+| Mage | Ember | Ball of fire | Ring of cold: throws back, slows | Flasks |
+| Archer | Arrow | Full draw, through everyone in line | Kick | Flasks |
+
+The mage steps out of the world where the others roll. The thin third bar shows when a
+ward or a kick is ready again.
+
 - **Parry.** Raise the shield just before a blow lands, when the rim of the warning
   arc turns pale. It costs no stamina and leaves the attacker reeling.
 - **Heavy blow.** Slow, but it goes through the front of armour.
@@ -35,6 +45,8 @@ hall, put him down and take the stair below. Clearing a room gives back some hea
 - **Chests.** They stay shut while the room is guarded. Some hold a piece of the key,
   some a choice of boons, and one is not a chest.
 - **Traps.** Spikes rattle before they rise. Blades can be rolled under. Both hurt foes.
+- **Scrolls and notes.** Nine of them, with the story of the place and some advice. The
+  pause menu keeps what you have read.
 - **Water.** It slows you, and it may not be empty.
 
 What you will meet:
@@ -74,7 +86,7 @@ src/
     collision.ts  walls and furniture
     nav.ts        path finding
     input.ts      checks every input before the rules see it
-    data/         classes, enemies, boons and difficulty levels
+    data/         classes, enemies, boons, notes and difficulty levels
     dungeon/      map format, a small map builder, and the levels
   net/        Session: the only thing the client talks to
   client/     Phaser: drawing, lighting, HUD, input; the menu; sound
@@ -103,7 +115,8 @@ network.
 
 **A new class.** Add its numbers to `sim/data/classes.ts` and its id to `ClassId`,
 model it in `tools/art/characters.py`, then add its sheet to
-`client/render/frames.ts` and `BootScene.ts`.
+`client/render/frames.ts`, its height to `actors.ts` and its picture with
+`render_portraits.py`. A class has a shield or a `skill`, and may shoot (`ranged`).
 
 **A new enemy or a boss.** Add an entry to `sim/data/enemies.ts` and place it in a
 room. A foe can have several attacks (`moves`), shaped as an arc, a slam, a charge, a whirl or a throw.
@@ -111,8 +124,8 @@ One that chooses between them wants its own `style` in `sim/ai.ts`; see the Dutc
 and the Warlord of 1.1.0, who is still there but stands in no level.
 
 **A new level.** Write a function like the one in `sim/dungeon/dutches.ts`, which makes
-the map with a handful of calls (`room`, `carve`, `prop`, `water`, `chest`, `spikes`,
-`enemy`), and name it in `sim/dungeon/levels.ts`.
+the map with a handful of calls (`room`, `carve`, `prop`, `water`, `chest`, `note`,
+`spikes`, `enemy`), and name it in `sim/dungeon/levels.ts`.
 
 **Equipment.** Attack and defence numbers are read from the class entry. Equipment
 would be modifiers applied over it.
@@ -128,6 +141,7 @@ cd tools/art
 python3 render_environment.py
 python3 render_characters.py   # every character; slow on a CPU
 python3 pack.py
+python3 render_portraits.py    # the title screen
 ```
 
 The scripts that modelled what is new in 1.2.0 (the Dutchman, his anchor, the sailor,
@@ -137,7 +151,7 @@ would overwrite `props` with a set that lacks them.
 
 ## Not in this version
 
-Levels 2 to 5, online play, saving a game in progress, other classes, equipment, and
+Levels 2 to 5, online play, saving a game in progress, equipment, and
 generated dungeons.
 
 ## Credits

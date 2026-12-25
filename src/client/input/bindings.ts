@@ -5,8 +5,8 @@ export type ActionId = (typeof ACTIONS)[number];
 
 export const ACTION_NAMES: Record<ActionId, string> = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right',
-  attack: 'Strike (hold for heavy)', block: 'Shield and parry', dodge: 'Dodge roll', drink: 'Drink a flask',
-  use: 'Open chest or door', pause: 'Pause', mute: 'Sound on or off',
+  attack: 'Strike (hold for heavy)', block: 'Shield, ward or kick', dodge: 'Dodge', drink: 'Drink or pray',
+  use: 'Open or read', pause: 'Pause', mute: 'Sound on or off',
 };
 
 /**

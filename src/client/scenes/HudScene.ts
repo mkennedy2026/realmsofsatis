@@ -2,9 +2,11 @@
 import Phaser from 'phaser';
 import { regionsOf, type Regions } from '../../sim/dungeon/regions';
 import { hidden } from '../../sim/combat';
+import { CLASSES } from '../../sim/data/classes';
 import { BOONS } from '../../sim/data/boons';
 import { ENEMIES } from '../../sim/data/enemies';
 import { LEVELS } from '../../sim/dungeon/levels';
+import { NOTES as WRITINGS } from '../../sim/data/notes';
 import { FRAGMENTS, inReach } from '../../sim/loot';
 import type { SimEvent } from '../../sim/types';
 import { hint } from '../input/bindings';
@@ -85,8 +87,9 @@ export class HudScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, () => (this.mapStamp = ''));
 
     this.menu = new Menu({
-      play: () => this.play(),
-      again: () => this.play(),
+      play: () => void this.play(),
+      again: () => void this.play(),
+      picked: () => void this.showClass(),
       resume: () => this.resume(),
       leave: () => {
         this.world.leave();
@@ -119,7 +122,22 @@ export class HudScene extends Phaser.Scene {
     this.flaskCount = 0;
   }
 
-  private play(): void {
+  /** Puts the class just picked behind the title screen, once its pictures are here. */
+  private async showClass(): Promise<void> {
+    const { classId } = settings;
+    const here = await this.world.fetchClass(classId);
+    if (here && this.screen === 'title' && settings.classId === classId) this.world.leave();
+  }
+
+  private async play(): Promise<void> {
+    const { classId } = settings;
+    if (!this.world.textures.exists(classId)) {
+      this.menu.wait(`Fetching the ${CLASSES[classId].name.toLowerCase()}`);
+      const here = await this.world.fetchClass(classId);
+      this.menu.wait('');
+      if (!here) return this.menu.say('That did not download. Check your connection and try again.');
+      if (this.screen === 'none') return; // pressed twice
+    }
     this.forget();
     this.show('none');
     this.world.restart();
@@ -154,6 +172,10 @@ export class HudScene extends Phaser.Scene {
       this.world.paused = true;
       this.menu.offer = ev.options;
       this.show('boon');
+    } else if (ev.type === 'note' && ev.actorId === this.world.me().id) {
+      this.world.paused = true;
+      this.menu.note = ev.id;
+      this.show('note');
     } else if (ev.type === 'boon' && ev.actorId === this.world.me().id) {
       this.announce('', `${BOONS[ev.id].name}. ${BOONS[ev.id].note}`);
     } else if (ev.type === 'mimic') {
@@ -186,6 +208,8 @@ export class HudScene extends Phaser.Scene {
     this.screen = screen;
     this.world.controls.release();
     this.world.controls.menuOpen = screen !== 'none';
+    this.menu.read = this.world.session.state.read;
+    this.menu.writings = this.world.session.dungeon.notes.length;
     if (screen === 'none') this.menu.hide();
     else this.menu.show(screen, this.world.session.state.enemies.filter((e) => e.action !== 'dead').length);
   }
@@ -219,7 +243,14 @@ export class HudScene extends Phaser.Scene {
       frame(y + 23 * u, 5 * u);
       this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 23 * u, barW, 5 * u);
       this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 23 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
-      for (let i = 0; i < this.flaskCount; i++) this.drawFlask(m + (8 + i * 21) * u, y + 48 * u, u, i < me.flasks);
+      // Under it, for a class with a skill in place of a shield: how soon it can be used again.
+      const { skill } = CLASSES[me.classId];
+      if (skill) {
+        const ready = 1 - me.skillRest / skill.rest;
+        this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 31 * u, barW + 6 * u, 5 * u);
+        this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(m, y + 31.5 * u, barW * ready, 3 * u);
+      }
+      for (let i = 0; i < this.flaskCount; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * 21) * u, y + 48 * u, u, i < me.flasks);
       this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + this.flaskCount * 21) * u, y + 46 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
     }
 
@@ -267,12 +298,13 @@ export class HudScene extends Phaser.Scene {
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me.x, me.y) : null;
     const { controls } = this.world;
     controls.canUse = usable !== null;
+    this.padLabels[4].setText(usable && 'note' in usable ? 'READ' : 'OPEN');
     const { width, height } = this.scale;
     this.useHint
       .setVisible(usable !== null && !controls.touch)
       .setFontSize(Math.round(17 * u))
       .setPosition(width / 2, height * 0.68)
-      .setText(usable ? `${hint(settings.bindings, 'use', this.menu.layout)}   ${'gate' in usable ? 'Unlock the door' : 'Open the chest'}` : '');
+      .setText(usable ? `${hint(settings.bindings, 'use', this.menu.layout)}   ${'gate' in usable ? 'Unlock the door' : 'note' in usable ? `Read ${WRITINGS[usable.note.id].look === 'scroll' ? 'the scroll' : 'the note'}` : 'Open the chest'}` : '');
   }
 
   private drawBoss(width: number, height: number, u: number, visible: boolean): void {
@@ -296,6 +328,13 @@ export class HudScene extends Phaser.Scene {
     g.fillStyle(boss.enraged ? 0xb52a14 : 0x8e1b12, 1).fillRect(x, y, w * hp, 10 * u);
     g.fillStyle(0x0c0908, 0.8).fillRect(x + w / 2 - u, y, 2 * u, 10 * u); // where he turns
     this.bossName.setText(ENEMIES[boss.type].name).setFontSize(Math.round(16 * u)).setPosition(width / 2, y - 6 * u);
+  }
+
+  /** One prayer left to a paladin: a small gilt cross. */
+  private drawPrayer(x: number, y: number, u: number, full: boolean): void {
+    const g = this.bars;
+    g.fillStyle(0x0c0908, 0.85).fillRect(x - 4 * u, y - 15 * u, 8 * u, 24 * u).fillRect(x - 9 * u, y - 10 * u, 18 * u, 8 * u);
+    g.fillStyle(full ? 0xc79a45 : 0x332b20, 1).fillRect(x - 2 * u, y - 13 * u, 4 * u, 20 * u).fillRect(x - 7 * u, y - 8 * u, 14 * u, 4 * u);
   }
 
   private drawFlask(x: number, y: number, u: number, full: boolean): void {
@@ -357,13 +396,16 @@ export class HudScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const buttons = touchButtons(width, height, u);
     const controls = this.world.controls;
+    const { moves, skill } = CLASSES[this.world.me().classId];
+    const tired = skill !== undefined && this.world.me().skillRest > 0;
     (['attack', 'block', 'dodge', 'drink', 'use'] as const).forEach((name, i) => {
       if (name === 'use' && !controls.canUse) return void this.padLabels[i].setVisible(false);
       const b = buttons[name];
       const on = controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);
       g.lineStyle(2 * u, 0x9a8c70, 0.8).strokeCircle(b.x, b.y, b.r);
-      this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y);
+      this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y).setAlpha(name === 'block' && tired ? 0.35 : 1);
+      if (name !== 'use') this.padLabels[i].setText(moves[name].pad);
     });
     const stick = controls.stick;
     const ox = stick?.ox ?? 82 * u;

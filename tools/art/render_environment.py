@@ -376,6 +376,8 @@ PROPS = {
     "deadtree0": (props.deadtree, 3.4, 3.8, 0.84),
     "rock0": (lambda: props.rock(0), 1.8, 1.6, 0.68),
     "rock1": (lambda: props.rock(1), 1.8, 1.6, 0.68),
+    "scroll0": (props.scroll, 1.0, 0.8, 0.55),
+    "note0": (props.note, 1.0, 0.9, 0.62),
 }
 
 

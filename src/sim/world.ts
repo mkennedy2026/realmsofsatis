@@ -3,21 +3,21 @@
  * network: give it everyone's input once per tick and it moves the world on.
  * A multiplayer server would run exactly this.
  */
-import { slideFromKnockback } from './actor';
+import { setAction, slideFromKnockback, stagger } from './actor';
 import { inRoom, updateEnemy, type AiContext } from './ai';
 import { CollisionMap } from './collision';
-import { attackOf, attackPhase, hurt, inSwing, strike, untouchable } from './combat';
-import { CLASSES } from './data/classes';
+import { attackOf, attackPhase, hurt, inSwing, skillNow, strike, untouchable } from './combat';
+import { CLASSES, type AttackDef } from './data/classes';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { cleanInput } from './input';
-import { placeChests, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { flaskHeal, placeChests, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
 import { runTraps } from './traps';
-import type { Action, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -25,6 +25,8 @@ export const TICK = 1 / TICK_RATE;
 /** Health restored to the living, and to the fallen, when a room is cleared. */
 const CLEAR_HEAL = 0.35;
 const REVIVE_HEALTH = 0.4;
+/** How near an ally must stand to share in a paladin's parry. */
+const BESIDE = 3;
 /** What a cannonball does to whoever it lands on. */
 const SHELL_DAMAGE = 26;
 
@@ -56,6 +58,7 @@ export class Simulation {
       opened: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
       fragments: 0,
+      read: [],
       exitOpen: false,
       rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false })),
     };
@@ -85,6 +88,7 @@ export class Simulation {
       chain: 0,
       might: level.might,
       guns: 0,
+      chill: 0,
       enraged: false,
     };
     if (def.lurks && this.map.inWater(spawn.x, spawn.y)) enemy.action = 'sunk';
@@ -137,6 +141,7 @@ export class Simulation {
       parryEase: level.parry,
       parryRest: 0,
       parried: 0,
+      skillRest: 0,
       rollDir: 0,
       flasks: cls.flask.count + level.flasks,
       drunk: false,
@@ -178,7 +183,13 @@ export class Simulation {
     for (const p of s.players) {
       const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
       const input = cleanInput(raw, p.facing);
-      updatePlayer(p, input, this.map, dt, events);
+      const { flask } = CLASSES[p.classId];
+      const { prayer } = flask;
+      const needed = !!prayer && s.players.some((o) => o !== p && o.hp < o.maxHp && dist(o.x, o.y, p.x, p.y) <= prayer.reach);
+      const flasks = p.flasks;
+      updatePlayer(p, input, this.map, dt, events, needed);
+      if (prayer && p.action === 'drink' && p.flasks < flasks) this.pray(p, prayer, events);
+      this.loose(p, events);
       useThings(p, input, loot);
     }
 
@@ -190,9 +201,10 @@ export class Simulation {
     for (const a of everyone) slideFromKnockback(a, this.map, dt);
     this.separate(living);
     this.resolveSwings(living, events, loot);
+    this.resolveSkills(living, events);
     runTraps(s, this.dungeon.traps, living, events);
     this.dropShells(living, dt, events);
-    this.flyBolts(living, dt, events);
+    this.flyBolts(living, dt, events, loot);
     this.updateRooms(events);
     return events;
   }
@@ -253,42 +265,134 @@ export class Simulation {
       if (attackPhase(def, a.actionTime).phase !== 'active') continue;
       if (a.kind === 'player' && !a.struck.includes(-1)) {
         a.struck.push(-1); // walls and chests feel each swing once
-        strikeThings(a, def.reach, def.arc, loot);
+        // A blow on the ground meets whatever stands before it, as a swing of the same length would.
+        strikeThings(a, def.reach + (def.shape === 'slam' ? def.ahead! * 0.5 : 0), def.arc || Math.PI * 0.6, loot);
       }
       for (const b of living) {
         if (a.action !== 'attack') break; // parried halfway through
         if (b.kind === a.kind || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
         if (!inSwing(a, b, def) || !this.map.lineOfSight(a.x, a.y, b.x, b.y)) continue;
         a.struck.push(b.id);
-        strike(a, b, events);
+        if (strike(a, b, events) === 'parried' && b.kind === 'player') this.mend(b, events);
       }
     }
   }
 
-  private flyBolts(living: Entity[], dt: number, events: SimEvent[]): void {
+  /** Sends off the arrow or the ember when the shot is let go. */
+  private loose(p: PlayerState, events: SimEvent[]): void {
+    if (p.action !== 'attack' || p.struck.includes(-1)) return;
+    const { ranged, windup, reach } = attackOf(p);
+    if (!ranged || p.actionTime < windup) return;
+    p.struck.push(-1);
+    const [cx, cy] = [Math.cos(p.facing), Math.sin(p.facing)];
+    const from = this.map.clearShot(p.x, p.y, p.x + cx * 0.4, p.y + cy * 0.4) ? 0.4 : 0;
+    const kind: Bolt['kind'] = CLASSES[p.classId].weapon === 'bow' ? 'arrow' : 'ember';
+    this.state.bolts.push({
+      id: this.state.nextId++, kind, heavy: p.heavy, struck: [], ownerId: p.id, fromPlayer: true,
+      x: p.x + cx * from, y: p.y + cy * from, vx: cx * ranged, vy: cy * ranged, life: reach / ranged,
+    });
+    events.push({ type: 'shot', actorId: p.id, kind, heavy: p.heavy, x: p.x, y: p.y, dir: p.facing });
+  }
+
+  private resolveSkills(living: Entity[], events: SimEvent[]): void {
+    for (const p of living) {
+      const skill = p.kind === 'player' ? skillNow(p) : null;
+      if (!skill) continue;
+      p.struck.push(-1);
+      if (skill.weapon === 'ward') events.push({ type: 'ward', actorId: p.id, x: p.x, y: p.y, r: skill.reach });
+      for (const e of living) {
+        if (e.kind !== 'enemy' || e.action === 'dead' || untouchable(e) || !inSwing(p, e, skill) || !this.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
+        strike(p, e, events, { def: skill, dir: Math.atan2(e.y - p.y, e.x - p.x) });
+        if (skill.chill) e.chill = skill.chill;
+      }
+    }
+  }
+
+  /** The paladin has already been healed, as by a flask. This is what it does for everyone else. */
+  private pray(p: PlayerState, prayer: { reach: number; awe: number; raise: number }, events: SimEvent[]): void {
+    events.push({ type: 'prayer', actorId: p.id, x: p.x, y: p.y, r: prayer.reach });
+    for (const o of this.state.players) {
+      if (o === p || dist(o.x, o.y, p.x, p.y) > prayer.reach) continue;
+      if (o.action === 'dead') {
+        setAction(o, 'idle');
+        o.hp = Math.round(o.maxHp * prayer.raise);
+        o.stamina = o.maxStamina;
+        events.push({ type: 'raised', actorId: o.id, x: o.x, y: o.y });
+      } else this.heal(o, Math.round(o.maxHp * flaskHeal(p)), events);
+    }
+    for (const e of this.state.enemies) {
+      if (e.action === 'dead' || untouchable(e) || ENEMIES[e.type].boss || dist(e.x, e.y, p.x, p.y) - e.radius > prayer.awe) continue;
+      if (this.map.lineOfSight(p.x, p.y, e.x, e.y)) stagger(e, 1);
+    }
+  }
+
+  /** A paladin's parry mends them, and whoever stands beside them. */
+  private mend(p: PlayerState, events: SimEvent[]): void {
+    const amount = CLASSES[p.classId].parryHeal;
+    if (!amount) return;
+    for (const o of this.state.players) if (o.action !== 'dead' && dist(o.x, o.y, p.x, p.y) <= BESIDE) this.heal(o, amount, events);
+  }
+
+  private heal(p: PlayerState, amount: number, events: SimEvent[]): void {
+    const given = Math.min(p.maxHp - p.hp, amount);
+    if (given <= 0) return;
+    p.hp += given;
+    events.push({ type: 'heal', actorId: p.id, amount: given });
+  }
+
+  /** A ball of fire goes off. The one it hit is caught in it along with everyone else. */
+  private blast(b: Bolt, owner: PlayerState, def: AttackDef, living: Entity[], events: SimEvent[], loot: LootContext): void {
+    const r = def.blast!;
+    events.push({ type: 'blast', actorId: owner.id, x: b.x, y: b.y, r });
+    strikeSpot(b.x, b.y, r * 0.5, true, loot);
+    for (const e of living) {
+      if (e.kind !== 'enemy' || e.action === 'dead' || untouchable(e) || dist(e.x, e.y, b.x, b.y) - e.radius > r) continue;
+      if (!this.map.lineOfSight(b.x, b.y, e.x, e.y)) continue;
+      strike(owner, e, events, { def, dir: Math.atan2(e.y - b.y, e.x - b.x) });
+    }
+  }
+
+  private flyBolts(living: Entity[], dt: number, events: SimEvent[], loot: LootContext): void {
     const s = this.state;
     s.bolts = s.bolts.filter((b) => {
       const [x, y] = [b.x, b.y];
       const nx = x + b.vx * dt;
       const ny = y + b.vy * dt;
       const dir = Math.atan2(b.vy, b.vx);
-      b.life -= dt;
-      if (b.life <= 0) return false;
-      if (!this.map.clearShot(x, y, nx, ny)) {
-        events.push({ type: 'boltStopped', x, y, dir });
+      const owner = this.entity(b.ownerId);
+      if (!owner) return false;
+      const shot = owner.kind === 'player' && b.kind !== 'bolt' ? CLASSES[owner.classId][b.heavy ? 'heavyAttack' : 'attack'] : null;
+      const def = shot ?? (b.fromPlayer ? RETURNED_BOLT : attackOf(owner));
+      const burst = () => {
+        if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot);
         return false;
+      };
+      b.life -= dt;
+      if (b.life <= 0) return burst();
+      if (!this.map.clearShot(x, y, nx, ny)) {
+        events.push({ type: 'boltStopped', kind: b.kind, x, y, dir });
+        if (shot && !shot.blast) strikeSpot(x, y, 0, b.heavy, loot);
+        return burst();
       }
       b.x = nx;
       b.y = ny;
-      const owner = this.entity(b.ownerId);
-      if (!owner) return false;
+      if (shot && s.chests.some((c) => c.kind === 'mimic' && dist(nx, ny, c.x, c.y) < 0.45)) {
+        if (!shot.blast) strikeSpot(nx, ny, 0.1, false, loot);
+        return burst();
+      }
       for (const t of living) {
-        if ((t.kind === 'player') === b.fromPlayer || t.action === 'dead' || untouchable(t)) continue;
+        if ((t.kind === 'player') === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
         // Nearest point of this tick's flight to the target
         const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
         if (dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
-        const def = b.fromPlayer ? RETURNED_BOLT : attackOf(owner);
-        if (strike(owner, t, events, { def, dir }) !== 'parried') return false;
+        if (shot?.blast) return burst();
+        const outcome = strike(owner, t, events, { def, dir });
+        if (shot?.through) {
+          b.struck.push(t.id);
+          continue;
+        }
+        if (outcome !== 'parried' || t.kind !== 'player') return false;
+        this.mend(t, events);
         // Struck out of the air and straight back where it came from.
         const back = Math.atan2(owner.y - b.y, owner.x - b.x);
         const speed = Math.hypot(b.vx, b.vy) * 1.25;

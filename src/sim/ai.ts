@@ -92,8 +92,16 @@ function mayEngage(e: EnemyState, targetId: number, ctx: AiContext): boolean {
   return n < (def.style === 'archer' ? Math.min(2, limit) : limit);
 }
 
-export function updateEnemy(e: EnemyState, ctx: AiContext): void {
+/** How much of his speed someone keeps when the cold is on him. */
+const CHILLED = 0.5;
+const CHILLED_BOSS = 0.8;
+
+export function updateEnemy(e: EnemyState, given: AiContext): void {
   const def = ENEMIES[e.type];
+  // Time itself goes slower for the chilled, so that steps, swings and pauses all drag alike.
+  const slow = e.chill > 0 ? (def.boss ? CHILLED_BOSS : CHILLED) : 1;
+  e.chill = Math.max(0, e.chill - given.dt);
+  const ctx = slow === 1 ? given : { ...given, dt: given.dt * slow };
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;
@@ -286,8 +294,8 @@ function shootFrom(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiCon
       const [cx, cy] = [Math.cos(e.facing), Math.sin(e.facing)];
       const from = map.clearShot(e.x, e.y, e.x + cx * 0.5, e.y + cy * 0.5) ? 0.5 : 0;
       const speed = attack.ranged!;
-      ctx.state.bolts.push({ id: ctx.state.nextId++, ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * speed, vy: cy * speed, life: 1.4 });
-      ctx.events.push({ type: 'shot', actorId: e.id, x: e.x, y: e.y, dir: e.facing });
+      ctx.state.bolts.push({ id: ctx.state.nextId++, kind: 'bolt', heavy: false, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * speed, vy: cy * speed, life: 1.4 });
+      ctx.events.push({ type: 'shot', actorId: e.id, kind: 'bolt', heavy: false, x: e.x, y: e.y, dir: e.facing });
     }
     if (e.actionTime >= attackDuration(attack)) {
       setAction(e, 'idle');

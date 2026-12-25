@@ -52,6 +52,7 @@ export class Lighting {
     });
     this.dungeon = dungeon;
     this.playerGlow('glow_player', 5.6, [196, 180, 160]);
+    this.playerGlow('glow_spark', 3.2, [235, 130, 60]);
 
     const w = Math.ceil(dungeon.width * TILE * LM);
     const h = Math.ceil(dungeon.height * TILE * LM);
@@ -196,7 +197,8 @@ export class Lighting {
     );
   }
 
-  update(seconds: number, players: { x: number; y: number }[]): void {
+  /** sparks: fire on the move, in world pixels; size 1 lights as far as a small lamp. */
+  update(seconds: number, players: { x: number; y: number }[], sparks: { x: number; y: number; size: number }[] = []): void {
     this.rt.clear();
     this.rt.fill(AMBIENT, 1);
     for (const l of this.lights) {
@@ -207,6 +209,7 @@ export class Lighting {
     for (const p of players) {
       this.rt.stamp('glow_player', undefined, p.x * LM, (p.y - TILE * 0.4) * LM, { blendMode: Phaser.BlendModes.SCREEN });
     }
+    for (const s of sparks) this.rt.stamp('glow_spark', undefined, s.x * LM, (s.y - TILE * 0.3) * LM, { scale: s.size, blendMode: Phaser.BlendModes.SCREEN });
     this.rt.render();
   }
 }

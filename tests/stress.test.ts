@@ -5,6 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CLASS_IDS } from '../src/sim/data/classes';
 import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
 import { NO_INPUT, type PlayerInput } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
@@ -26,7 +27,7 @@ describe('stress', () => {
       const bots: Record<string, () => PlayerInput> = {};
       const join = () => {
         const id = `p${joined++}`;
-        sim.addPlayer(id);
+        sim.addPlayer(id, CLASS_IDS[(seed + joined) % CLASS_IDS.length]);
         bots[id] = makeBot(sim, id);
       };
       for (let i = 0; i <= seed % 4; i++) join();

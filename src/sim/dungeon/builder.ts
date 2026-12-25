@@ -2,6 +2,7 @@
  * Carves a Dungeon out of solid rock. The hand-made levels use it, and a
  * random generator can use exactly the same calls.
  */
+import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 import { type Barrier, type ChestSpot, type Dungeon, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
 
@@ -76,6 +77,7 @@ export class DungeonBuilder {
       barriers: [],
       chestSpots: [],
       traps: [],
+      notes: [],
       exit: null,
       veiled: null,
       secretRooms: [],
@@ -121,6 +123,10 @@ export class DungeonBuilder {
 
   chest(x: number, y: number, roomId: number, use: ChestSpot['use'] = 'any'): void {
     this.d.chestSpots.push({ x, y, roomId, use });
+  }
+
+  note(id: NoteId, x: number, y: number): void {
+    this.d.notes.push({ id, x, y });
   }
 
   spikes(x0: number, y0: number, x1: number, y1: number, phase = 0, period = 3.2): void {

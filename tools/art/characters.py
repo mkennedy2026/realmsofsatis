@@ -179,16 +179,69 @@ def sword(rig, bone, st, grip_mat, metal, length=0.80, width=0.034, guard=0.21, 
             put(ellipsoid("pommel", (0.030, 0.018, 0.030), metal, seg=14, rings=8), (0, 0, -0.095)))
 
 
+def hooded_head(rig, hood, skin, blk):
+    """A deep hood pulled low over the brow, and what can be seen of the face."""
+    prof = [(0.218, -0.060), (0.176, 0.000), (0.136, 0.050), (0.134, 0.100), (0.137, 0.145), (0.131, 0.190), (0.108, 0.238),
+            (0.064, 0.272), (0.0006, 0.288)]
+    nu, nv = 48, 32
+
+    def hood_fn(u, v):
+        a = (u - 0.5) * math.tau
+        f = v * (len(prof) - 1)
+        i = min(int(f), len(prof) - 2)
+        k = f - i
+        r = prof[i][0] + (prof[i + 1][0] - prof[i][0]) * k
+        z = prof[i][1] + (prof[i + 1][1] - prof[i][1]) * k
+        back = max(0.0, (z - 0.12) / 0.16)
+        front = max(0.0, math.cos(a)) ** 3
+        wr = 1 + 0.030 * math.sin(a * 6 + v * 5) * (1 - v)
+        brow = 0.042 * front * math.exp(-((z - 0.185) / 0.040) ** 2)
+        return V(math.cos(a) * r * 1.06 * wr - 0.050 * back ** 2 + brow + 0.010, math.sin(a) * r * 0.98 * wr, z)
+
+    pts = [hood_fn(i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)]
+    faces = []
+    for j in range(nv):
+        for i in range(nu):
+            q = [j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i]
+            c = sum((pts[k] for k in q), Vector()) / 4
+            ang = abs((i + 0.5) / nu - 0.5) * 360
+            if ang < 50 - 16 * abs(c.z - 0.10) / 0.07 and 0.035 < c.z < 0.172:
+                continue
+            faces.append(tuple(q))
+    rig.add("head", obj("hood", pts, faces, hood, solidify=0.014),
+             put(ellipsoid("face", (0.090, 0.082, 0.105), skin), (0.020, 0, 0.115)),
+             put(ellipsoid("shade", (0.022, 0.066, 0.016), blk), (0.096, 0, 0.128)))
+
+
+def flask(rig, brass, hand="handR"):
+    """A flask, in hand only while they drink. In the sword hand, the sword is put up meanwhile."""
+    glass = material("flask", (0.105, 0.052, 0.030), (0.04, 0.02, 0.012), rough=0.5, scale=9, bump=0.2, ao=0.6)
+    parts = [put(ellipsoid("flask", (0.062, 0.040, 0.075), glass, seg=16, rings=10), (0.055, 0, 0.055)),
+             put(capsule("flask_neck", 0.020, 0.017, 0.07, brass, seg=10), (0.055, 0, 0.115))]
+    rig.add(hand, *parts)
+    for part in parts:
+        part.scale = (0, 0, 0)
+
+    def swap(rig, q):
+        drinking = q.get("flask", 0)
+        for part in parts:
+            part.scale = (1.25,) * 3 if drinking else (0, 0, 0)
+        if drinking and hand == "handR":
+            rig.bones["weapon"].matrix_basis = rig.M["weapon"] @ Matrix.Scale(0.0001, 4)
+    rig.dynamic.append(swap)
+
+
 # --------------------------------------------------------------------------
 # The player's knight: plate and mail under a blood-red surcoat
 # --------------------------------------------------------------------------
 class Knight(Rig):
+    surcoat = (0.150, 0.012, 0.011)
+
     def __init__(self):
         super().__init__("knight")
         st = steel("steel", 0.46, 0.36)
-        dk = steel("steel_dark", 0.22, 0.45)
         ml = mail("mail", (0.17, 0.17, 0.185), 84)
-        red = cloth("surcoat", (0.150, 0.012, 0.011))
+        red = cloth("surcoat", self.surcoat)
         grey = cloth("ash", (0.20, 0.19, 0.175))
         lt = leather()
         brass = material("brass", (0.36, 0.23, 0.09), (0.12, 0.075, 0.03), rough=0.45, metal=1.0, ao=0.8)
@@ -208,6 +261,11 @@ class Knight(Rig):
                  lathe("collar", [(0.232, 0.118), (0.205, 0.165), (0.150, 0.225), (0.112, 0.275), (0.104, 0.30)], ml,
                        sx=0.82, sy=1.06, cap=False, seg=28))
 
+        self.helm(st, ml, blk, brass, red, grey)
+        self.arm(st, wd, lt, brass)
+        flask(self, brass)
+
+    def helm(self, st, ml, blk, brass, red, grey):
         # Bascinet: tall skull, rounded visor with a single sight
         tip = lambda p: p + V(-0.030 * max(0, (p.z - 0.10) / 0.2) ** 2, 0, 0)
         self.add("head",
@@ -233,6 +291,7 @@ class Knight(Rig):
             return V(math.cos(a) * r * 1.07 - 0.006, math.sin(a) * r * 0.97, 0.212 + 0.017 * math.sin(b))
         self.add("head", sheet("torse", 66, 8, torse, [red, grey], lambda u, v: int(((u * 11 + v) % 1) < 0.36)))
 
+    def arm(self, st, wd, lt, brass):
         # Heater shield
         def shield(u, v, back=0.0):
             t = max(0.0, (v - 0.30) / 0.70)
@@ -255,22 +314,6 @@ class Knight(Rig):
         self.add("off", sheet("shield", 40, 40, shield, [paint, bone, st], face, solidify=0.010, smooth=True),
                  sheet("shield_back", 20, 20, lambda u, v: shield(0.03 + u * 0.94, 0.03 + v * 0.93, 0.014), wd))
         sword(self, "weapon", steel("blade", 0.62, 0.24, 0.3), lt, brass)
-
-        # A flask, in hand only while he drinks; the sword is put up meanwhile.
-        glass = material("flask", (0.105, 0.052, 0.030), (0.04, 0.02, 0.012), rough=0.5, scale=9, bump=0.2, ao=0.6)
-        flask = [put(ellipsoid("flask", (0.062, 0.040, 0.075), glass, seg=16, rings=10), (0.055, 0, 0.055)),
-                 put(capsule("flask_neck", 0.020, 0.017, 0.07, brass, seg=10), (0.055, 0, 0.115))]
-        self.add("handR", *flask)
-        for part in flask:
-            part.scale = (0, 0, 0)
-
-        def swap(rig, q):
-            drinking = q.get("flask", 0)
-            for part in flask:
-                part.scale = (1.25,) * 3 if drinking else (0, 0, 0)
-            if drinking:
-                rig.bones["weapon"].matrix_basis = rig.M["weapon"] @ Matrix.Scale(0.0001, 4)
-        self.dynamic.append(swap)
 
 
 # --------------------------------------------------------------------------
@@ -437,38 +480,9 @@ class Bandit(Rig):
                                            for a in [i / 24 * math.tau for i in range(24)]], 0.017, dl, seg=6, closed=True))
 
         # Hood pulled low over the brow, face wrapped to the eyes
-        prof = [(0.218, -0.060), (0.176, 0.000), (0.136, 0.050), (0.134, 0.100), (0.137, 0.145), (0.131, 0.190), (0.108, 0.238),
-                (0.064, 0.272), (0.0006, 0.288)]
-        nu, nv = 48, 32
-
-        def hood_fn(u, v):
-            a = (u - 0.5) * math.tau
-            f = v * (len(prof) - 1)
-            i = min(int(f), len(prof) - 2)
-            k = f - i
-            r = prof[i][0] + (prof[i + 1][0] - prof[i][0]) * k
-            z = prof[i][1] + (prof[i + 1][1] - prof[i][1]) * k
-            back = max(0.0, (z - 0.12) / 0.16)
-            front = max(0.0, math.cos(a)) ** 3
-            wr = 1 + 0.030 * math.sin(a * 6 + v * 5) * (1 - v)
-            brow = 0.042 * front * math.exp(-((z - 0.185) / 0.040) ** 2)
-            return V(math.cos(a) * r * 1.06 * wr - 0.050 * back ** 2 + brow + 0.010, math.sin(a) * r * 0.98 * wr, z)
-
-        pts = [hood_fn(i / nu, j / nv) for j in range(nv + 1) for i in range(nu + 1)]
-        faces = []
-        for j in range(nv):
-            for i in range(nu):
-                q = [j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i]
-                c = sum((pts[k] for k in q), Vector()) / 4
-                ang = abs((i + 0.5) / nu - 0.5) * 360
-                if ang < 50 - 16 * abs(c.z - 0.10) / 0.07 and 0.035 < c.z < 0.172:
-                    continue
-                faces.append(tuple(q))
-        self.add("head", obj("hood", pts, faces, hood, solidify=0.014),
-                 put(ellipsoid("face", (0.090, 0.082, 0.105), skin), (0.020, 0, 0.115)),
-                 lathe("wrap", [(0.092, 0.005), (0.105, 0.050), (0.102, 0.090), (0.092, 0.108)], wrap, sx=1.10, sy=0.92,
-                       arc=(-95, 95), solidify=0.010),
-                 put(ellipsoid("shade", (0.022, 0.066, 0.016), blk), (0.096, 0, 0.128)))
+        hooded_head(self, hood, skin, blk)
+        self.add("head", lathe("wrap", [(0.092, 0.005), (0.105, 0.050), (0.102, 0.090), (0.092, 0.108)], wrap, sx=1.10, sy=0.92,
+                               arc=(-95, 95), solidify=0.010))
         cloak(self, "cape", hood, width=0.24, length=0.66, top=(-0.135, 0, 0.20), tatter=0.22, flare=0.12)
 
         self.arm(iron, dl)
@@ -671,4 +685,222 @@ class Warlord(ArmoredKnight):
             self.add("weapon", put(capsule("wrap", 0.0265, 0.0265, 0.022, lt, seg=10), (0, 0, -0.10 + i * 0.030)))
 
 
-CAST = {"knight": Knight, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord}
+# --------------------------------------------------------------------------
+# The paladin: the knight's harness under undyed wool, a kite shield, a flanged mace
+# --------------------------------------------------------------------------
+class Paladin(Knight):
+    surcoat = (0.330, 0.300, 0.240)
+
+    def __init__(self):
+        super().__init__()
+        dark = cloth("cross", (0.050, 0.052, 0.062))
+        # A dark cross on the breast
+        for w, h, z in ((0.040, 0.210, 0.020), (0.135, 0.040, 0.060)):
+            self.add("chest", sheet("cross", 8, 8, lambda u, v, w=w, h=h, z=z: V(
+                0.158 * math.cos(math.asin(min(1, abs(u - 0.5) * w / 0.20))) + 0.006 - 0.10 * max(0, 0.03 - (z + (0.5 - v) * h)) * 0.9,
+                (u - 0.5) * w, z + (0.5 - v) * h), dark, solidify=0.004))
+        cloak(self, "mantle", cloth("mantle", (0.215, 0.195, 0.155)), width=0.25, length=0.92, top=(-0.150, 0, 0.215), tatter=0.10, flare=0.13)
+
+    def helm(self, st, ml, blk, brass, red, grey):
+        # An open sallet over a mail coif: he lets people see his face.
+        skin = material("skin", (0.33, 0.19, 0.125), (0.20, 0.105, 0.07), rough=0.6, bump=0.05, ao=0.6)
+        beard = cloth("beard", (0.100, 0.066, 0.040), scale=18)
+        self.add("head",
+                 lathe("coif", [(0.150, -0.050), (0.118, 0.000), (0.112, 0.060), (0.118, 0.130), (0.105, 0.200)], ml, sx=1.0, sy=0.95,
+                       arc=(48, 312), solidify=0.008, cap=False),
+                 put(ellipsoid("face", (0.098, 0.084, 0.110), skin), (0.014, 0, 0.110)),
+                 put(ellipsoid("beard", (0.052, 0.062, 0.050), beard, seg=14, rings=9), (0.066, 0, 0.045)),
+                 put(ellipsoid("nose", (0.020, 0.013, 0.022), skin, seg=8, rings=6), (0.112, 0, 0.112)),
+                 lathe("skull", [(0.146, 0.128), (0.131, 0.150), (0.128, 0.190), (0.106, 0.242), (0.060, 0.274), (0.0005, 0.284)], st,
+                       sx=1.05, sy=0.96, seg=30),
+                 lathe("band", [(0.133, 0.156), (0.138, 0.162), (0.137, 0.180), (0.131, 0.187)], brass, sx=1.05, sy=0.96, seg=30, cap=False),
+                 put(box("ridge", (0.200, 0.012, 0.018), st, bevel=0.004), (0, 0, 0.280)),
+                 put(box("nasal", (0.012, 0.022, 0.075), st, bevel=0.004), (0.139, 0, 0.122)))
+        for s in (-1, 1):
+            self.add("head", put(ellipsoid("eye", (0.012, 0.015, 0.009), blk, seg=8, rings=5), (0.096, s * 0.034, 0.126)))
+
+    def arm(self, st, wd, lt, brass):
+        def shield(u, v, back=0.0):
+            t = max(0.0, (v - 0.22) / 0.78)
+            top = math.sqrt(max(0.0, 1 - ((0.16 - v) / 0.17) ** 2)) if v < 0.16 else 1.0
+            y = (u * 2 - 1) * 0.245 * max(0.004, top * math.cos(t * math.pi / 2) ** 0.70)
+            return V(0.090 - 0.085 * (y / 0.245) ** 2 - back, y, 0.34 - v * 0.86)
+
+        def face(u, v):
+            y = abs(shield(u, v).y)
+            if u < 0.055 or u > 0.945 or v < 0.035 or v > 0.965:
+                return 2
+            return 1 if y < 0.028 or abs(v - 0.30) < 0.036 else 0
+
+        paint = material("shield_white", (0.420, 0.385, 0.310), (0.220, 0.190, 0.140), rough=0.65, scale=7, bump=0.12, ao=0.5,
+                         wear=(0.16, 0.11, 0.07), wear_amt=0.35)
+        dark = material("shield_dark", (0.052, 0.054, 0.066), (0.030, 0.030, 0.036), rough=0.6, scale=9, bump=0.12, ao=0.5)
+        self.add("off", sheet("shield", 40, 44, shield, [paint, dark, st], face, solidify=0.010, smooth=True),
+                 sheet("shield_back", 20, 22, lambda u, v: shield(0.03 + u * 0.94, 0.03 + v * 0.93, 0.014), wd),
+                 put(ellipsoid("boss", (0.030, 0.046, 0.046), st, seg=16, rings=9), (0.094, 0, 0.082)))
+        iron = steel("mace", 0.40, 0.34, 0.5)
+        self.add("weapon",
+                 put(capsule("haft", 0.0165, 0.0155, 0.62, wood("haft", (0.090, 0.054, 0.032)), seg=10), (0, 0, -0.10)),
+                 put(capsule("grip", 0.0195, 0.0185, 0.17, lt, seg=10), (0, 0, -0.10)),
+                 put(ellipsoid("butt", (0.028, 0.028, 0.026), brass, seg=12, rings=8), (0, 0, -0.115)),
+                 lathe("collar", [(0.020, 0.40), (0.030, 0.415), (0.030, 0.435), (0.020, 0.45)], brass, seg=14, cap=False),
+                 put(ellipsoid("core", (0.036, 0.036, 0.085), iron, seg=14, rings=10), (0, 0, 0.535)),
+                 put(ellipsoid("tip", (0.017, 0.017, 0.036), brass, seg=10, rings=8), (0, 0, 0.630)))
+        prof = [(0.020, 0.450), (0.066, 0.485), (0.092, 0.535), (0.066, 0.590), (0.020, 0.615)]
+        for i in range(7):
+            n = len(prof)
+            v = [(x, 0.007 if x < 0.05 else 0.003, z) for x, z in prof] + [(x, -0.007 if x < 0.05 else -0.003, z) for x, z in prof]
+            faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))] + [(k, k + n, (k + 1) % n + n, (k + 1) % n) for k in range(n)]
+            self.add("weapon", put(obj("flange", v, faces, iron, smooth=False), (0, 0, 0), (0, 0, i / 7 * 360)))
+
+
+# --------------------------------------------------------------------------
+# The mage: a scholar's long robe, a hood, a staff with a coal burning in its cage
+# --------------------------------------------------------------------------
+class Mage(Rig):
+    shoulder = (0.0, 0.185, 0.155)
+
+    def __init__(self):
+        super().__init__("mage")
+        robe = cloth("robe", (0.072, 0.076, 0.098), scale=7)
+        lining = cloth("lining", (0.150, 0.128, 0.092), scale=8)
+        hood = cloth("cowl", (0.054, 0.057, 0.075), scale=6)
+        lt = leather("belt", (0.105, 0.060, 0.034))
+        skin = material("skin", (0.33, 0.20, 0.140), (0.21, 0.115, 0.08), rough=0.6, bump=0.05, ao=0.6)
+        beard = cloth("beard", (0.300, 0.280, 0.250), scale=20)
+        iron = steel("iron", 0.24, 0.45, 0.5)
+        brass = material("brass", (0.36, 0.23, 0.09), (0.12, 0.075, 0.03), rough=0.45, metal=1.0, ao=0.8)
+        blk = flat("void", (0.004, 0.003, 0.003))
+
+        for s in "LR":
+            self.add("thigh" + s, capsule("thigh", 0.080, 0.062, self.thigh, robe))
+            self.add("shin" + s, capsule("boot", 0.056, 0.046, self.shin, lt, bulge=0.008))
+            self.add("foot" + s, put(ellipsoid("boot", (0.125, 0.048, 0.046), lt), (0.05, 0, -0.03)))
+            self.add("upper" + s, capsule("sleeve", 0.070, 0.066, self.upper, robe),
+                     put(ellipsoid("shoulder", (0.080, 0.080, 0.074), robe), (0, 0, 0)))
+            self.add("elbow" + s, ellipsoid("elbow", (0.068,) * 3, robe))
+            # Sleeves that hang open at the wrist
+            self.add("fore" + s, lathe("cuff", [(0.066, 0.0), (0.072, 0.09), (0.098, 0.215), (0.103, 0.235)], robe, solidify=0.010, cap=False,
+                                       bend=lambda p: p + V(-0.045 * max(0, p.z / 0.235) ** 2, 0, 0)),
+                     lathe("hem", [(0.104, 0.222), (0.108, 0.240)], lining, solidify=0.008, cap=False, bend=lambda p: p + V(-0.045, 0, 0)),
+                     capsule("wrist", 0.036, 0.030, self.fore, skin))
+            self.add("hand" + s, put(ellipsoid("hand", (0.036, 0.038, 0.050), skin), (0, 0, 0.03)))
+
+        skirt(self, "robe_skirt", robe, waist=(0.125, 0.150), hem=(0.235, 0.262), top=0.10, length=0.86, folds=10, fold=0.013, nv=12, tatter=0.05)
+        self.add("chest",
+                 lathe("robe", [(0.132, -0.22), (0.136, -0.12), (0.158, 0.03), (0.164, 0.11), (0.145, 0.18), (0.08, 0.215)], robe, sx=0.82,
+                       sy=1.08, seg=26),
+                 lathe("belt", [(0.138, -0.215), (0.148, -0.200), (0.148, -0.170), (0.140, -0.155)], lt, sx=0.88, sy=1.08, cap=False),
+                 lathe("mantle", [(0.262, 0.045), (0.240, 0.105), (0.180, 0.185), (0.118, 0.250)], hood, sx=0.80, sy=1.02, cap=False, seg=30,
+                       solidify=0.012),
+                 put(box("book", (0.050, 0.125, 0.155), leather("book", (0.120, 0.038, 0.028)), bevel=0.008), (0.085, 0.150, -0.255), (0, 0, 42)),
+                 put(box("pages", (0.036, 0.128, 0.140), lining, bevel=0.003), (0.088, 0.153, -0.255), (0, 0, 42)),
+                 put(capsule("vial", 0.018, 0.018, 0.075, material("vial", (0.10, 0.12, 0.11), rough=0.2), seg=10), (0.120, -0.085, -0.255)))
+        # A strip of undyed linen down the front
+        def stole(u, v):
+            y = (u - 0.5) * 0.085
+            return V(0.142 + 0.012 * math.sin(v * 3.1), y, 0.15 - v * 0.30)
+        self.add("chest", sheet("stole", 4, 10, stole, lining, solidify=0.006))
+        hooded_head(self, hood, skin, blk)
+        self.add("head", put(ellipsoid("beard", (0.040, 0.050, 0.085), beard, seg=14, rings=10), (0.088, 0, 0.022), (0, -12, 0)))
+
+        # The staff
+        wd = wood("staff", (0.120, 0.076, 0.044))
+        bend = [(0.000, 0.0, -0.98), (0.010, 0.006, -0.55), (-0.006, -0.004, -0.10), (0.008, 0.004, 0.32), (0.0, 0.0, 0.66)]
+        coal = material("coal", (0.50, 0.16, 0.04), (0.10, 0.03, 0.015), rough=0.8, emission=(1.0, 0.34, 0.08), emission_strength=5.0)
+        self.add("weapon", tube("staff", bend, 0.0205, wd, seg=9, r_end=0.0175),
+                 lathe("shoe", [(0.022, -1.00), (0.026, -0.98), (0.024, -0.90)], iron, seg=12),
+                 lathe("socket", [(0.021, 0.60), (0.030, 0.62), (0.036, 0.67), (0.024, 0.69)], iron, seg=14),
+                 put(ellipsoid("coal", (0.042, 0.042, 0.050), coal, seg=14, rings=10), (0, 0, 0.760)))
+        for i in range(5):
+            a = i / 5 * math.tau
+            c, s_ = math.cos(a), math.sin(a)
+            self.add("weapon", tube("cage", [(c * 0.030, s_ * 0.030, 0.665), (c * 0.072, s_ * 0.072, 0.725), (c * 0.070, s_ * 0.070, 0.800),
+                                             (c * 0.030, s_ * 0.030, 0.865), (0, 0, 0.900)], 0.0085, iron, seg=6))
+        flask(self, brass, "handL")
+
+
+# --------------------------------------------------------------------------
+# The archer: a forester in green wool and leather, with a yew longbow
+# --------------------------------------------------------------------------
+class Archer(Rig):
+    shoulder = (0.0, 0.190, 0.16)
+
+    def __init__(self):
+        super().__init__("archer")
+        green = cloth("green", (0.064, 0.076, 0.046), scale=6)
+        linen = cloth("linen", (0.300, 0.265, 0.200), scale=9)
+        trou = cloth("hose", (0.080, 0.070, 0.056))
+        lt, dl = leather("jerkin", (0.150, 0.086, 0.046)), leather("boot", (0.070, 0.044, 0.028))
+        skin = material("skin", (0.33, 0.19, 0.125), (0.20, 0.105, 0.07), rough=0.6, bump=0.05, ao=0.6)
+        brass = material("brass", (0.36, 0.23, 0.09), (0.12, 0.075, 0.03), rough=0.45, metal=1.0, ao=0.8)
+        blk = flat("void", (0.004, 0.003, 0.003))
+
+        for s in "LR":
+            self.add("thigh" + s, capsule("thigh", 0.082, 0.062, self.thigh, trou))
+            self.add("knee" + s, ellipsoid("knee", (0.064, 0.062, 0.060), trou))
+            self.add("shin" + s, capsule("boot", 0.060, 0.047, self.shin, dl, bulge=0.010),
+                     lathe("boot_top", [(0.066, 0.05), (0.076, 0.025), (0.070, 0.000)], lt, solidify=0.008, cap=False))
+            self.add("foot" + s, put(ellipsoid("boot", (0.130, 0.049, 0.048), dl), (0.05, 0, -0.03)))
+            self.add("upper" + s, capsule("sleeve", 0.062, 0.052, self.upper, linen),
+                     put(ellipsoid("shoulder", (0.076, 0.076, 0.072), linen), (0, 0, 0)))
+            self.add("elbow" + s, ellipsoid("elbow", (0.053,) * 3, linen))
+            self.add("fore" + s, capsule("bracer", 0.050, 0.039, self.fore, lt if s == "L" else linen))
+            self.add("hand" + s, put(ellipsoid("glove", (0.040, 0.040, 0.050), dl), (0, 0, 0.03)))
+
+        skirt(self, "tunic", green, waist=(0.128, 0.152), hem=(0.172, 0.205), top=0.10, length=0.36, folds=8, fold=0.012, split=1)
+        self.add("chest",
+                 lathe("jerkin", [(0.136, -0.22), (0.140, -0.12), (0.162, 0.03), (0.168, 0.11), (0.148, 0.18), (0.08, 0.215)], lt, sx=0.82,
+                       sy=1.08, seg=26),
+                 lathe("belt", [(0.144, -0.215), (0.154, -0.200), (0.154, -0.168), (0.146, -0.153)], dl, sx=0.88, sy=1.08, cap=False),
+                 put(box("buckle", (0.014, 0.045, 0.040), brass, bevel=0.006), (0.138, 0, -0.183)),
+                 tube("baldric", [(0.02 + 0.142 * math.cos(a) * 0.98, 0.182 * math.sin(a) * 0.98, 0.02 - 0.15 * math.sin(a + 0.2))
+                                  for a in [i / 24 * math.tau for i in range(24)]], 0.015, dl, seg=6, closed=True))
+        hooded_head(self, green, skin, blk)
+        cloak(self, "cape", green, width=0.22, length=0.52, top=(-0.130, 0, 0.20), tatter=0.12, flare=0.10)
+        # Quiver across the back, over the right shoulder
+        fl = cloth("fletching", (0.440, 0.400, 0.320))
+        tilt = Matrix.Translation((-0.215, -0.035, -0.10)) @ Matrix.Rotation(math.radians(24), 4, "X")
+        parts = [capsule("quiver", 0.050, 0.060, 0.36, dl, seg=12), lathe("lip", [(0.062, 0.350), (0.070, 0.360), (0.066, 0.380)], lt, cap=False)]
+        for i in range(6):
+            a = i * 1.05
+            parts.append(put(box("fletch", (0.010, 0.026, 0.085), fl, bevel=0.002), (0.028 * math.cos(a), 0.028 * math.sin(a), 0.475), (0, 0, i * 50)))
+        for part in parts:
+            part.matrix_basis = tilt @ part.matrix_basis
+            self.add("chest", part)
+
+        self.bow(dl)
+        flask(self, brass)
+
+    def bow(self, dl):
+        """Held in the left hand. The string follows the right hand while pose key `draw` is up; `nock` shows the arrow."""
+        yew = wood("yew", (0.215, 0.120, 0.055))
+        cord = flat("cord", (0.46, 0.41, 0.31))
+        half = [(0.030, 0.0, 0.0), (0.022, 0.0, 0.22), (-0.022, 0.0, 0.45), (-0.095, 0.0, 0.64), (-0.110, 0.0, 0.70)]
+        self.add("off", tube("limb", half, 0.0170, yew, seg=8, r_end=0.0085),
+                 tube("limb", [(x, y, -z) for x, y, z in half], 0.0170, yew, seg=8, r_end=0.0085),
+                 put(capsule("grip", 0.0215, 0.0215, 0.11, dl, seg=10), (0.028, 0, -0.055)))
+        strings = [capsule("string", 0.0050, 0.0050, 1.0, cord, seg=5) for _ in range(2)]
+        arrow = [put(capsule("shaft", 0.0075, 0.0075, 0.74, wood("shaft", (0.30, 0.22, 0.13)), seg=6), (0, 0, 0)),
+                 put(ellipsoid("head", (0.016, 0.007, 0.036), steel("arrowhead", 0.42, 0.3, 0.3), seg=8, rings=6), (0, 0, 0.765))]
+        for i in range(3):
+            arrow.append(put(box("vane", (0.030, 0.003, 0.085), cloth("fletching", (0.44, 0.40, 0.32)), bevel=0), (0, 0, 0.075), (0, 0, i * 120)))
+        rest = [part.matrix_basis.copy() for part in arrow]
+        self.add("off", *strings, *arrow)
+
+        def pull(rig, q):
+            inv = rig.M["off"].inverted()
+            home = Vector((-0.110, 0, 0))
+            hand = inv @ (rig.M["handR"] @ Vector((0, 0, 0.05)))
+            nock = home.lerp(hand, q.get("draw", 0.0))
+            for part, z in zip(strings, (0.70, -0.70)):
+                tip = Vector((-0.110, 0, z))
+                part.matrix_basis = kit.basis(nock, tip - nock, Vector((0, 1, 0))) @ Matrix.Diagonal((1, 1, (tip - nock).length, 1))
+            shown = q.get("nock", 0) > 0.5
+            along = kit.basis(nock, Vector((0.02, 0.022, 0)) - nock, Vector((0, 0, 1)))
+            for part, m in zip(arrow, rest):
+                part.matrix_basis = along @ m if shown else Matrix.Scale(0, 4)
+        self.dynamic.append(pull)
+
+
+CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord}

@@ -5,11 +5,12 @@ import { CollisionMap } from '../src/sim/collision';
 import { anchorAt, strike, untouchable } from '../src/sim/combat';
 import { BOON_IDS, type BoonId } from '../src/sim/data/boons';
 import { CUT, ENEMIES, THROW, WHIRL } from '../src/sim/data/enemies';
+import { NOTES } from '../src/sim/data/notes';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
 import { LEVELS } from '../src/sim/dungeon/levels';
 import { Tile, inSecret, tileAt } from '../src/sim/dungeon/types';
-import { FRAGMENTS, flaskHeal, rollCost, updateOpenings } from '../src/sim/loot';
+import { FRAGMENTS, flaskHeal, inReach, rollCost, updateOpenings } from '../src/sim/loot';
 import { Nav } from '../src/sim/nav';
 import { bladeAt, spikesAt } from '../src/sim/traps';
 import { NO_INPUT, type Chest, type EnemyState, type PlayerInput, type PlayerState, type SimEvent } from '../src/sim/types';
@@ -394,5 +395,40 @@ describe('the Dutchman', () => {
     expect(sim.state.phase).toBe('playing');
     Object.assign(p, { x, y });
     expect(kinds(run(sim, 0.1))).toContain('victory');
+  });
+});
+
+describe('scrolls and notes', () => {
+  it('lie one to a room and one by the locked door, within reach, on dry floor, each in one place only', () => {
+    const map = new CollisionMap(d);
+    expect(new Set(d.notes.map((n) => n.id)).size).toBe(Object.keys(NOTES).length);
+    for (const n of d.notes) {
+      expect(map.isFree(n.x, n.y, 0.34), `${n.id} can be stood on`).toBe(true);
+      expect(map.inWater(n.x, n.y), `${n.id} is dry`).toBe(false);
+      for (const c of d.chestSpots) expect(Math.hypot(c.x - n.x, c.y - n.y), `${n.id} is clear of the chests`).toBeGreaterThan(2);
+      for (const t of d.traps) expect(n.x > t.x0 - 0.5 && n.x < t.x1 + 1.5 && n.y > t.y0 - 0.5 && n.y < t.y1 + 1.5, `${n.id} is clear of the traps`).toBe(false);
+    }
+    const holding = d.rooms.filter((r) => d.notes.some((n) => n.x >= r.x0 && n.x <= r.x1 + 1 && n.y >= r.y0 && n.y <= r.y1 + 1));
+    expect(d.rooms.filter((r) => !holding.includes(r)).map((r) => r.name)).toEqual(["The Captain's Hall"]);
+  });
+
+  it('can be read again and again but are found once, even with foes about', () => {
+    const sim = new Simulation(d, 1);
+    const p = sim.addPlayer('p1');
+    p.hp = p.maxHp = 1e6;
+    const at = d.notes.find((n) => n.id === 'cook')!;
+    Object.assign(p, { x: at.x, y: at.y + 0.5 });
+    expect(press(sim, { use: true }).find((e) => e.type === 'note')).toMatchObject({ id: 'cook', fresh: true });
+    Object.assign(p, { x: at.x, y: at.y + 0.5 });
+    expect(press(sim, { use: true }).find((e) => e.type === 'note')).toMatchObject({ id: 'cook', fresh: false });
+    expect(sim.state.read).toEqual(['cook']);
+  });
+
+  it('do not stop a chest or the door from being opened', () => {
+    const { sim, p } = empty();
+    for (const spot of sim.state.chests) expect(inReach(sim.state, d, spot.x, spot.y + 0.9)).toHaveProperty('chest');
+    const gate = d.barriers.find((b) => b.kind === 'gate')!;
+    for (let x = gate.x0 + 0.4; x < gate.x1 + 1; x += 0.4) expect(inReach(sim.state, d, x, gate.y1 + 1.5)).toHaveProperty('gate');
+    expect(p.offer).toBeNull();
   });
 });
