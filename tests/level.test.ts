@@ -150,6 +150,23 @@ describe('boons', () => {
     expect([p.boons, p.offer]).toEqual([[wanted], null]);
   });
 
+  it('are only in the first couple of plain chests opened; the rest are coin', () => {
+    const { sim, p } = empty(2);
+    const chests = sim.state.chests.filter((c) => c.kind === 'loot');
+    expect(chests.length).toBeGreaterThan(2);
+    const offered = chests.slice(0, 3).map((c) => {
+      const before = p.coins;
+      beside(p, c);
+      press(sim, { use: false });
+      press(sim, { use: true });
+      const got = { offer: !!p.offer, paid: p.coins - before };
+      if (p.offer) press(sim, { choose: 0 });
+      return got;
+    });
+    expect(offered.map((o) => o.offer)).toEqual([true, true, false]);
+    expect(offered[2].paid).toBeGreaterThan(offered[0].paid);
+  });
+
   it('are never offered twice, and choosing nonsense does nothing', () => {
     const { sim, p } = empty(2);
     p.boons = GIFT_IDS.slice(0, 8);
@@ -162,12 +179,12 @@ describe('boons', () => {
 
   it('do what they say', () => {
     const plain = empty().p;
-    expect(taken('heart').p.maxHp).toBe(plain.maxHp + 30);
-    expect(taken('lungs').p.maxStamina).toBe(plain.maxStamina + 30);
-    expect(taken('flask').p.flasks).toBe(plain.flasks + 2);
+    expect(taken('heart').p.maxHp).toBe(plain.maxHp + 20);
+    expect(taken('lungs').p.maxStamina).toBe(plain.maxStamina + 20);
+    expect(taken('flask').p.flasks).toBe(plain.flasks + 1);
     expect(taken('timing').p.parryEase).toBeGreaterThan(plain.parryEase);
     expect(rollCost(taken('boots').p)).toBeLessThan(rollCost(plain));
-    expect(flaskHeal(taken('brew').p)).toBeCloseTo(flaskHeal(plain) * 1.5);
+    expect(flaskHeal(taken('brew').p)).toBeCloseTo(flaskHeal(plain) * 1.25);
 
     const fight = (id: BoonId | null, stagger = false) => {
       const b = new DungeonBuilder(20, 20);
@@ -189,10 +206,10 @@ describe('boons', () => {
       strike(foe, p, []);
       return { dealt, healed, took: 50 + healed - p.hp };
     };
-    expect(fight('edge').dealt).toBe(Math.round(24 * 1.2));
-    expect([fight('riposte').dealt, fight('riposte', true).dealt]).toEqual([24, 36]);
-    expect([fight(null).healed, fight('leech').healed]).toEqual([0, 6]);
-    expect(fight('plate').took).toBe(Math.round(fight(null).took * 0.85));
+    expect(fight('edge').dealt).toBe(Math.round(24 * 1.1));
+    expect([fight('riposte').dealt, fight('riposte', true).dealt]).toEqual([24, 30]);
+    expect([fight(null).healed, fight('leech').healed]).toEqual([0, 3]);
+    expect(fight('plate').took).toBe(Math.round(fight(null).took * 0.92));
   });
 });
 

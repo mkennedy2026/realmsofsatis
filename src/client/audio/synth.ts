@@ -170,13 +170,50 @@ function level(a: Samples, peak: number): Samples {
   return a.map((v) => (v * peak) / top);
 }
 
-const metalFeet = (seconds: number, seed: number) => rattle(seconds, 3, seed, 2300, 4300, 0.05, 1);
+/** Loose grains of noise: grit under a sole, or the rings of a mail shirt shifting. */
+function grains(seconds: number, count: number, seed: number, low: number, high: number, length: number): Samples {
+  const r = rng(seed);
+  const out = blank(seconds);
+  for (let k = 0; k < count; k++) {
+    const start = Math.floor(r() * (seconds - length) * RATE);
+    const grain = burst(length, seed * 31 + k, 'band', low + (high - low) * r(), length * 0.7, 2.2);
+    const g = 0.3 + 0.7 * r();
+    for (let i = 0; i < grain.length && start + i < out.length; i++) out[start + i] += grain[i] * g;
+  }
+  return out;
+}
+
+/** A booted step: the heel lands with the weight behind it, and the sole follows. */
+function boot(seconds: number, seed: number, heel: number, toe: number, weight: number): Samples {
+  return mix(
+    seconds,
+    [thump(0.09, 130, 68, 0.05), weight],
+    [burst(0.07, seed, 'low', heel, 0.04), 0.9],
+    [burst(0.08, seed + 17, 'low', toe, 0.05), 0.55, 0.05 + (seed % 3) * 0.008],
+  );
+}
+
+/** A blade through the air, with the faintest ring of the steel itself. */
+const sing = (seconds: number, low: number, high: number, seed: number, ring: number) =>
+  mix(seconds, [swoosh(seconds, low, high, seed), 1], [shape(steel(seconds, ring, seconds, 0.3), swell(seconds * 0.45, seconds)), 0.012]);
 
 /** One-shot sounds. Several variants where a sound is heard over and over. */
 export const SOUNDS = {
-  swing: [1, 2, 3].map((s) => () => finish(swoosh(0.24, 420, 1500 + s * 130, s), 0.4)),
-  swingAxe: [4, 5].map((s) => () => finish(swoosh(0.26, 320, 1100, s), 0.42)),
-  swingHeavy: [6, 7].map((s) => () => finish(swoosh(0.42, 170, 760, s), 0.62)),
+  swing: [
+    () => finish(swoosh(0.24, 420, 1630, 1), 0.4),
+    () => finish(swoosh(0.19, 620, 2150, 2), 0.36),
+    () => finish(swoosh(0.29, 330, 1350, 3), 0.42),
+    () => finish(sing(0.25, 500, 1850, 120, 1900), 0.4),
+    () => finish(sing(0.21, 700, 2400, 121, 2350), 0.35),
+  ],
+  /** The cut back the other way. */
+  swingBack: [
+    () => finish(swoosh(0.2, 760, 1900, 122), 0.36),
+    () => finish(sing(0.23, 620, 2250, 123, 2100), 0.37),
+    () => finish(mix(0.27, [swoosh(0.15, 500, 1500, 124), 0.7], [swoosh(0.19, 800, 2300, 125), 1, 0.07]), 0.38),
+  ],
+  swingAxe: [() => finish(swoosh(0.26, 320, 1100, 4), 0.42), () => finish(swoosh(0.31, 250, 900, 5), 0.45), () => finish(swoosh(0.22, 400, 1320, 126), 0.4)],
+  swingHeavy: [() => finish(swoosh(0.42, 170, 760, 6), 0.62), () => finish(swoosh(0.48, 140, 620, 7), 0.66), () => finish(swoosh(0.36, 220, 900, 127), 0.56)],
   hitFlesh: [1, 2, 3].map((s) => () => finish(mix(0.24, [thump(0.24, 190, 62, 0.16), 1], [burst(0.16, s, 'low', 1100, 0.09), 0.9], [burst(0.1, s + 9, 'band', 2100, 0.05, 1.2), 0.35]), 0.72)),
   hitBone: [1, 2, 3].map((s) => () => finish(mix(0.26, [rattle(0.2, 7, s, 900, 2300, 0.035, 2.2), 1], [thump(0.14, 420, 210, 0.07), 0.7], [burst(0.05, s, 'high', 1800, 0.03), 0.3]), 0.62)),
   hitArmour: [1, 2, 3].map((s) => () => finish(mix(0.5, [steel(0.5, 330 + s * 22, 0.32, 0.62), 0.7], [burst(0.06, s, 'high', 1600, 0.03), 0.6], [thump(0.2, 200, 90, 0.12), 0.7]), 0.6)),
@@ -187,10 +224,15 @@ export const SOUNDS = {
   dieMan: [0, 1].map((s) => () => finish(mix(0.95, [shape(voice(0.6, (t) => 150 - s * 22 - t * 95, [590, 960, 2300], 0.7, 0.8, 21 + s), swell(0.02, 0.6, 1.1)), 0.8], [thump(0.35, 130, 52, 0.25), 1, 0.5], [burst(0.2, 23, 'low', 700, 0.14), 0.7, 0.5]), 0.6)),
   dieBones: [() => finish(mix(1.1, [rattle(1.05, 26, 31, 600, 2300, 0.045, 1.5), 1], [thump(0.2, 210, 90, 0.12), 0.6, 0.12]), 0.62)],
   dieArmour: [() => finish(mix(1.5, [shape(voice(0.5, (t) => 104 - t * 60, [420, 860, 2100], 0.6, 0.9, 41), swell(0.03, 0.5)), 0.5], [thump(0.5, 120, 44, 0.4), 1.1, 0.48], [steel(0.9, 240, 0.4, 0.66), 0.6, 0.48], [rattle(0.8, 11, 42, 700, 2600, 0.09, 1.3), 0.55, 0.52]), 0.78)],
-  stepStone: [1, 2, 3, 4].map((s) => () => finish(mix(0.14, [burst(0.09, s, 'low', 1500 + s * 90, 0.045), 1], [thump(0.09, 150, 82, 0.05), 0.8], [metalFeet(0.12, s), 0.1]), 0.24)),
-  stepWood: [1, 2, 3].map((s) => () => finish(mix(0.18, [modes(0.16, [[172 + s * 9, 1, 0.1], [318, 0.5, 0.07], [540, 0.25, 0.04]]), 1], [burst(0.06, s + 4, 'low', 1200, 0.03), 0.7], [metalFeet(0.12, s + 4), 0.08]), 0.27)),
-  stepEarth: [1, 2, 3].map((s) => () => finish(mix(0.17, [burst(0.15, s + 8, 'low', 560, 0.1), 1], [burst(0.1, s + 12, 'band', 2400, 0.06, 1), 0.16], [metalFeet(0.1, s + 8), 0.05]), 0.24)),
+  stepStone: [1, 2, 3, 4, 5].map((s) => () => finish(mix(0.17, [boot(0.16, s, 1300 + s * 110, 1900, 0.8), 1], [grains(0.1, 3, s + 130, 2200, 3600, 0.012), 0.12, 0.05]), 0.25)),
+  stepWood: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [modes(0.17, [[118 + s * 11, 1, 0.11], [236 + s * 7, 0.45, 0.07], [410, 0.16, 0.04]]), 1], [boot(0.16, s + 4, 900, 1400, 0.3), 0.7]), 0.27)),
+  stepEarth: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [boot(0.18, s + 8, 480, 650, 0.6), 1], [grains(0.14, 14, s + 140, 900, 2600, 0.01), 0.2, 0.02]), 0.24)),
   stepBone: [1, 2, 3].map((s) => () => finish(rattle(0.13, 3, s + 50, 900, 1900, 0.03, 1), 0.13)),
+  /** Over the boots: what each of the four wears, heard as they walk. */
+  gearKnight: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [grains(0.14, 16, s + 150, 3000, 6200, 0.012), 1], [burst(0.05, s + 154, 'band', 1100, 0.03, 1.5), 0.25]), 0.14)),
+  gearPaladin: [1, 2, 3, 4].map((s) => () => finish(mix(0.26, [shape(filter(steel(0.2, 420 + s * 37, 0.06, 0.45), 'low', 1800), (t) => Math.min(1, t / 0.004)), 0.5], [burst(0.08, s + 160, 'band', 900, 0.05, 2), 0.9], [grains(0.18, 9, s + 164, 2400, 4800, 0.014), 0.7, 0.03]), 0.17)),
+  gearMage: [1, 2, 3, 4].map((s) => () => finish(shape(filter(noise(0.22, s + 170), 'band', (t) => 650 + s * 60 + t * 1800, 0.9), swell(0.07, 0.22)), 0.12)),
+  gearArcher: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [shape(filter(noise(0.14, s + 180), 'band', 480 + s * 45, 4), (t) => swell(0.03, 0.14)(t) * (0.55 + 0.45 * Math.sin(t * 310))), 1], [rattle(0.09, 2, s + 184, 520, 820, 0.025, 1), 0.3, 0.07]), 0.11)),
   stepHeavy: [1, 2, 3].map((s) => () => finish(mix(0.32, [thump(0.26, 118, 50, 0.18), 1], [burst(0.12, s + 60, 'low', 900, 0.07), 0.6], [rattle(0.28, 4, s + 60, 1100, 2900, 0.07, 1), 0.2]), 0.42)),
   roll: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(filter(noise(0.42, s + 65), 'low', 1300), 'band', 520, 1), swell(0.09, 0.42, 1.3)), 1], [thump(0.2, 140, 62, 0.14), 0.45, 0.16], [rattle(0.42, 7, s + 66, 1500, 3400, 0.05, 1), 0.16]), 0.42)),
   drink: [() => finish(mix(1, [thump(0.07, 900, 420, 0.05), 0.35], ...[0.24, 0.44, 0.63].map((at, i): [Samples, number, number] => [shape(filter(thump(0.13, 250 - i * 14, 470, 0.12), 'low', 900), (t) => Math.min(1, t / 0.02)), 0.9, at]), [burst(0.6, 88, 'band', 700, 0.5, 1), 0.12, 0.2]), 0.42)],

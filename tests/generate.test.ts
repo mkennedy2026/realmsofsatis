@@ -36,7 +36,7 @@ describe('a new dungeon', () => {
     each((d) => {
       expect(floorOf(d)).toBeGreaterThanOrEqual(floorOf(old) * 2.95);
       expect(d.enemySpawns.length).toBeGreaterThan(old.enemySpawns.length * 2.6);
-      expect(d.rooms.length).toBe(22);
+      expect(d.rooms.length).toBe(23);
     });
   });
 
@@ -145,16 +145,16 @@ describe('a new dungeon', () => {
     });
   });
 
-  it('has three things to work out, one trader, two vaults and one shrine, each with a single way in', () => {
+  it('has four things to work out, one trader, two vaults and one shrine, each with a single way in', () => {
     const shrines = new Set<string>();
     const kinds = new Set<string>();
     each((d) => {
       const of = (role: string) => d.rooms.filter((r) => r.role === role);
-      expect(['puzzle', 'merchant', 'vault', 'shrine'].map((r) => of(r).length)).toEqual([3, 1, 2, 1]);
+      expect(['puzzle', 'merchant', 'vault', 'shrine'].map((r) => of(r).length)).toEqual([4, 1, 2, 1]);
       expect(d.forks).toEqual([of('vault').map((r) => r.id)]);
       shrines.add(of('shrine')[0].name);
       expect(d.puzzles.map((p) => p.roomId).sort()).toEqual(of('puzzle').map((r) => r.id).sort());
-      expect(new Set(d.puzzles.map((p) => p.kind)).size).toBe(3);
+      expect(new Set(d.puzzles.map((p) => p.kind)).size).toBe(4);
       for (const p of d.puzzles) kinds.add(p.kind);
       expect(d.things.filter((t) => t.kind === 'ware').map((t) => t.mark)).toEqual([0, 1, 2, 3]);
       const { of: region } = regionsOf(d);
@@ -165,12 +165,12 @@ describe('a new dungeon', () => {
         expect(ways.size, r.name).toBe(1);
       }
     });
-    expect([shrines.size, kinds.size]).toEqual([3, 4]);
+    expect([shrines.size, kinds.size]).toEqual([3, 16]);
   });
 
   it('puts every thing where it can be reached and nothing is in the way of it', () => {
-    each((d) => {
-      const { state, map } = new Simulation(d, 1);
+    each((plan) => {
+      const { state, map, dungeon: d } = new Simulation(plan, 1);
       const steps = new Nav(map).steps(d.playerSpawns[0].x, d.playerSpawns[0].y);
       for (const t of state.things) {
         const g = GIRTH[t.kind] ?? 0;
@@ -180,13 +180,13 @@ describe('a new dungeon', () => {
         if (t.kind === 'ware' || t.kind === 'tablet') expect(map.isFree(t.x, t.y + g + 0.5, 0.33), `room before the ${t.kind}`).toBe(true);
       }
       for (const p of d.puzzles) {
-        expect(map.isFree(p.x, p.y, 0.33), `the end of the ${p.kind}`).toBe(true);
-        expect(steps(p.x, p.y)).toBeGreaterThanOrEqual(0);
+        // Something may stand in the very middle, but there is floor to be had beside it.
+        expect([[0, 0], [0, 1.2], [0, -1.2], [1.2, 0]].some(([dx, dy]) => steps(p.x + dx, p.y + dy) >= 0), `the middle of the ${p.kind}`).toBe(true);
         if (p.kind === 'bells') {
           const tablet = d.things.find((t) => t.kind === 'tablet')!;
           expect(d.puzzles[tablet.mark]).toBe(p);
           expect(tablet.roomId).not.toBe(p.roomId);
-          expect([...p.order].sort()).toEqual([0, 1, 2, 3]);
+          expect([...p.order].sort()).toEqual([0, 1, 2, 3]); // a Knight's four
         }
         if (p.kind === 'floor') {
           const { x0, x1, y0, y1, path } = p.grid!;

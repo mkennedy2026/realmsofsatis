@@ -1,3 +1,4 @@
+import { DIFFICULTIES } from '../src/sim/data/difficulty';
 /** Choices, bargains and dangers: relics, wares, altars, curses, forks, elites, rooms with something about them, and the lesser bosses. */
 import { describe, expect, it } from 'vitest';
 import { BOONS, BOON_IDS, GIFT_IDS, POWER_IDS } from '../src/sim/data/boons';
@@ -302,24 +303,24 @@ describe('the way in', () => {
     const at = (depth: number, type: 'bandit' | 'warlord', elite?: EliteId) => arena({ depth, foes: [[type, 20, 13, elite ? { elite } : {}]] }).foes[0];
     const [half, further, far] = [0.5, 0.75, 1].map((d) => at(d, 'bandit'));
     // The first half is all alike.
-    expect([half.maxHp, half.might]).toEqual([72, 1]);
+    expect([half.maxHp, half.might]).toEqual([72, DIFFICULTIES.knight.might]);
     expect(further.maxHp).toBe(Math.round(72 * (1 + DEEPER.health / 2)));
     expect(far.maxHp).toBe(Math.round(72 * (1 + DEEPER.health)));
-    expect(far.might).toBeCloseTo(1 + DEEPER.might);
-    expect([at(1, 'warlord').maxHp, at(1, 'warlord').might]).toEqual([at(0, 'warlord').maxHp, 1]);
+    expect(far.might).toBeCloseTo(DIFFICULTIES.knight.might * (1 + DEEPER.might));
+    expect([at(1, 'warlord').maxHp, at(1, 'warlord').might]).toEqual([at(0, 'warlord').maxHp, DIFFICULTIES.knight.might]);
     // An elite is tough enough to begin with.
     expect(at(1, 'bandit', 'stout').maxHp).toBe(Math.round(72 * ELITES.stout.health * (1 + DEEPER.health / 2)));
   });
 });
 
 describe('an elite', () => {
-  it.each(ELITE_IDS)('that is %s takes more killing, and leaves a power', (elite: EliteId) => {
+  it.each(ELITE_IDS)('that is %s takes more killing, and leaves no power behind', (elite: EliteId) => {
     const s = arena({ foes: [['bandit', 20, 13, { elite }], ['bandit', 27, 7]], still: true });
     const [e, plain] = s.foes;
     expect(e.maxHp).toBe(Math.round(72 * ELITES[elite].health));
     expect(e.radius).toBeGreaterThan(plain.radius);
     const events = kill(s, e);
-    expect(count(events, 'relic')).toBe(1);
+    expect(count(events, 'relic')).toBe(0);
     expect(count(events, 'spoils')).toBe(1);
   });
 
@@ -484,16 +485,16 @@ describe('the lesser bosses', () => {
   });
 });
 
-describe('a room that locks', () => {
-  it('leaves a power behind once it is cleared, and an open room does not', () => {
-    const cleared = (locks: boolean) => {
-      const s = arena({ foes: [['bandit', 20, 13]], still: true, locks });
+describe('a den', () => {
+  it('leaves a power behind once it is cleared, and no other room does, locked or not', () => {
+    const cleared = (locks: boolean, role?: 'lair') => {
+      const s = arena({ foes: [['bandit', 20, 13]], still: true, locks, role });
       s.step(0.1);
       kill(s, s.foes[0]);
       s.step(0.1);
       return s.sim.state.things.length;
     };
-    expect([cleared(true), cleared(false)]).toEqual([1, 0]);
+    expect([cleared(true, 'lair'), cleared(true), cleared(false)]).toEqual([1, 0, 0]);
   });
 });
 

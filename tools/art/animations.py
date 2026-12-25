@@ -60,8 +60,10 @@ def sample(keys, times):
     return [track(keys, t) for t in times]
 
 
-def P(base, **kw):
-    p = dict(base)
+def P(*base, **kw):
+    p = {}
+    for b in base:
+        p.update(b)
     p.update(kw)
     return p
 

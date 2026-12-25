@@ -16,21 +16,21 @@ import type { EnemyState, Patch, PlayerState, SimEvent, WorldState } from './typ
 
 /** Burning, bleeding and bad ground all bite twice a second. */
 const BEAT = 0.5;
-const BURN = { damage: 3, seconds: 2.6 };
-const BLEED = { damage: 1.2, seconds: 4.2, most: 5 };
-const GROUND: Record<Patch['kind'], { damage: number; seconds: number }> = { fire: { damage: 4, seconds: 3 }, ice: { damage: 0, seconds: 4 }, holy: { damage: 5, seconds: 4.5 } };
+const BURN = { damage: 2, seconds: 2.6 };
+const BLEED = { damage: 1, seconds: 4.2, most: 3 };
+const GROUND: Record<Patch['kind'], { damage: number; seconds: number }> = { fire: { damage: 3, seconds: 2.5 }, ice: { damage: 0, seconds: 3.5 }, holy: { damage: 3, seconds: 4 } };
 /** Health a beat on holy ground gives back. */
-const MENDS = 2;
+const MENDS = 1;
 const PATCHES = 24;
 /** How far lightning jumps, and what it does to each it strikes. */
 const JUMP = 4.5;
-const BOLT = 14;
+const BOLT = 9;
 /** A parry's cutting wave. */
-export const WAVE: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 34, reach: 8, arc: 0, knockback: 7, poise: 60, blockCost: 0, through: true, pierce: true };
+export const WAVE: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 24, reach: 8, arc: 0, knockback: 7, poise: 60, blockCost: 0, through: true, pierce: true };
 const WAVE_SPEED = 15;
 /** Seconds for which a dodge makes the next blow better, and a kill makes everything better. */
 const ROUSED = 2;
-const FURY = 4;
+const FURY = 3;
 
 export interface PowerContext {
   state: WorldState;
@@ -61,7 +61,7 @@ function steam(e: EnemyState, by: PlayerState, ctx: PowerContext): void {
   e.burn = 0;
   e.chill = 0;
   ctx.events.push({ type: 'burst', kind: 'steam', x: e.x, y: e.y, r: 1.8 });
-  for (const o of around(ctx, e.x, e.y, 1.8)) harm(o, 18, by.id, 'fire', ctx.events, Math.atan2(o.y - e.y, o.x - e.x));
+  for (const o of around(ctx, e.x, e.y, 1.8)) harm(o, 12, by.id, 'fire', ctx.events, Math.atan2(o.y - e.y, o.x - e.x));
 }
 
 export function ignite(e: EnemyState, by: PlayerState, ctx: PowerContext): void {
@@ -145,7 +145,7 @@ function onBlow(p: PlayerState, e: EnemyState, heavy: boolean, third: boolean, c
     if (has(p, 'pitch')) ignite(e, p, ctx);
     if (has(p, 'bite')) chill(e, 1.7, p, ctx);
     if (has(p, 'wounds')) open(e, 1, p);
-    if (third && has(p, 'third')) lightning(p, p, e, 2, ctx);
+    if (third && has(p, 'third')) lightning(p, p, e, 1, ctx);
   } else {
     if (has(p, 'scorch')) lay('fire', e.x, e.y, 1.3, p.id, ctx);
     if (has(p, 'hardfrost')) {
@@ -155,7 +155,7 @@ function onBlow(p: PlayerState, e: EnemyState, heavy: boolean, third: boolean, c
     if (has(p, 'butcher')) open(e, 2, p);
     if (has(p, 'thunderhead')) {
       ctx.events.push({ type: 'spark', x: e.x, y: e.y - 6, toX: e.x, toY: e.y });
-      lightning(p, e, e, 2, ctx, 18);
+      lightning(p, e, e, 1, ctx, 13);
     }
   }
   if (e.chill > 0 && has(p, 'frostbite')) open(e, 1, p);
@@ -163,13 +163,13 @@ function onBlow(p: PlayerState, e: EnemyState, heavy: boolean, third: boolean, c
 
 /** A parry, or the skill of a class that has none. `foe` is who struck, or the nearest. */
 function onAnswer(p: PlayerState, foe: EnemyState | undefined, parried: boolean, struck: number, ctx: PowerContext): void {
-  if (has(p, 'backdraft')) ring('fire', p.x, p.y, 2.4, 12, p, ctx);
+  if (has(p, 'backdraft')) ring('fire', p.x, p.y, 2.4, 8, p, ctx);
   if (has(p, 'blackice')) {
     lay('ice', p.x, p.y, 2.3, p.id, ctx);
     for (const e of around(ctx, p.x, p.y, 2.3)) chill(e, 2.5, p, ctx);
   }
-  if (has(p, 'bloodprice')) mend(p, parried ? 8 : 4 * struck, ctx.events);
-  if (has(p, 'answer') && foe && standing(foe)) lightning(p, p, foe, 2, ctx, 18);
+  if (has(p, 'bloodprice')) mend(p, parried ? 5 : 2 * struck, ctx.events);
+  if (has(p, 'answer') && foe && standing(foe)) lightning(p, p, foe, 1, ctx, 13);
   if (parried && has(p, 'wave')) {
     const [cx, cy] = [Math.cos(p.facing), Math.sin(p.facing)];
     const from = ctx.map.clearShot(p.x, p.y, p.x + cx * 0.5, p.y + cy * 0.5) ? 0.5 : 0;
@@ -188,15 +188,15 @@ function onDodge(p: PlayerState, x: number, y: number, ctx: PowerContext): void 
     ctx.events.push({ type: 'burst', kind: 'ice', x, y, r: 2.3 });
     for (const e of around(ctx, x, y, 2.3)) chill(e, 2.4, p, ctx);
   }
-  if (has(p, 'parting')) ring('fire', x, y, 1.8, 24, p, ctx);
+  if (has(p, 'parting')) ring('fire', x, y, 1.8, 15, p, ctx);
 }
 
 function onKill(p: PlayerState, e: EnemyState, ctx: PowerContext): void {
-  if (has(p, 'pyre')) ring('fire', e.x, e.y, 2, 16, p, ctx, e);
-  if (has(p, 'shatter')) ring('ice', e.x, e.y, 2.2, 14, p, ctx, e);
+  if (has(p, 'pyre')) ring('fire', e.x, e.y, 2, 10, p, ctx, e);
+  if (has(p, 'shatter')) ring('ice', e.x, e.y, 2.2, 9, p, ctx, e);
   if (has(p, 'fury')) p.fury = FURY;
   if (has(p, 'gathering')) {
-    p.stamina = Math.min(p.maxStamina, p.stamina + 30);
+    p.stamina = Math.min(p.maxStamina, p.stamina + 18);
     const next = around(ctx, e.x, e.y, 6)[0];
     if (next) lightning(p, e, next, 0, ctx);
   }
@@ -283,10 +283,10 @@ export function runPowers(ctx: PowerContext): void {
     } else if (ev.type === 'block') {
       const p = playerOf(ctx, ev.targetId);
       const foe = state.enemies.find((e) => e.id === ev.sourceId);
-      if (p && foe && has(p, 'iron') && !ev.shot) harm(foe, 12, p.id, 'holy', events, Math.atan2(foe.y - p.y, foe.x - p.x));
+      if (p && foe && has(p, 'iron') && !ev.shot) harm(foe, 8, p.id, 'holy', events, Math.atan2(foe.y - p.y, foe.x - p.x));
     } else if (ev.type === 'prayer') {
       const p = playerOf(ctx, ev.actorId);
-      if (p && has(p, 'wrath')) ring('holy', p.x, p.y, 3.6, 34, p, ctx);
+      if (p && has(p, 'wrath')) ring('holy', p.x, p.y, 3.6, 22, p, ctx);
     } else if (ev.type === 'smite') {
       const p = playerOf(ctx, ev.actorId);
       if (p && has(p, 'hallow')) lay('holy', ev.x, ev.y, 1.9, p.id, ctx);

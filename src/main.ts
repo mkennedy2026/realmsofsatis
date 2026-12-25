@@ -1,51 +1,34 @@
 import '@fontsource/cinzel/latin-600.css';
 import '@fontsource/cinzel/latin-700.css';
-import Phaser from 'phaser';
-import { BootScene } from './client/scenes/BootScene';
-import { DungeonScene } from './client/scenes/DungeonScene';
-import { HudScene } from './client/scenes/HudScene';
-
-/** Canvas pixels per CSS pixel: sharp on dense screens without drawing needless millions. */
-function density(): number {
-  const wanted = Math.min(window.devicePixelRatio || 1, 2);
-  return Math.max(1, Math.min(wanted, 1440 / window.innerHeight, 2560 / window.innerWidth));
-}
-
-function size() {
-  const r = density();
-  return { width: Math.max(2, Math.round(window.innerWidth * r)), height: Math.max(2, Math.round(window.innerHeight * r)), zoom: 1 / r };
-}
+import { Game } from './client/game';
+import { watch } from './client/world/load';
+import { WorldView } from './client/world/view';
 
 async function start(): Promise<void> {
-  // Canvas text needs the font in hand before it is drawn.
+  const loading = document.getElementById('loading')!;
+  const bar = loading.querySelector<HTMLElement>('i')!;
+  let most = 0;
+  watch((share) => (bar.style.width = `${(most = Math.max(most, share)) * 100}%`));
+  const root = document.getElementById('game')!;
+  const world = document.createElement('canvas');
+  const over = document.createElement('canvas');
+  root.append(world, over);
   try {
-    await Promise.race([
-      Promise.all([document.fonts.load('600 20px Cinzel'), document.fonts.load('700 40px Cinzel')]),
-      new Promise((resolve) => setTimeout(resolve, 2500)),
-    ]);
-  } catch {
-    // Fall back to a system serif.
+    // Canvas text needs the font in hand before it is drawn.
+    await Promise.race([Promise.all([document.fonts.load('600 20px Cinzel'), document.fonts.load('700 40px Cinzel')]), new Promise((resolve) => setTimeout(resolve, 2500))]).catch(() => {});
+    const view = new WorldView(world);
+    await view.load();
+    const game = new Game(view, over);
+    await game.start();
+    loading.remove();
+    // A handle for automated play-testing.
+    (window as unknown as { realmsOfSatis: Game }).realmsOfSatis = game;
+  } catch (e) {
+    console.error(e);
+    // The game never starts with pieces missing.
+    loading.querySelector('p')!.textContent = 'Part of the game did not load. Check your connection, then click or tap to try again.';
+    window.addEventListener('pointerup', () => location.reload(), { once: true });
   }
-  document.getElementById('loading')?.remove();
-
-  const game = new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: 'game',
-    backgroundColor: '#050405',
-    scale: { mode: Phaser.Scale.NONE, ...size() },
-    loader: { imageLoadType: 'HTMLImageElement' },
-    input: { activePointers: 3 },
-    scene: [BootScene, DungeonScene, HudScene],
-  });
-
-  window.addEventListener('resize', () => {
-    const s = size();
-    game.scale.zoom = s.zoom;
-    game.scale.resize(s.width, s.height);
-  });
-
-  // A handle for automated play-testing.
-  (window as unknown as { realmsOfSatis: Phaser.Game }).realmsOfSatis = game;
 }
 
 void start();

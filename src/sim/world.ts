@@ -13,6 +13,7 @@ import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DEEPER, ELITES } from './data/hazards';
 import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
+import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
@@ -23,7 +24,7 @@ import { Nav } from './nav';
 import { updatePlayer } from './player';
 import { WAVE, bend, chill, mend, runPowers, type PowerContext } from './powers';
 import { offer } from './offers';
-import { runPuzzles, sound } from './puzzles';
+import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
 import { runTraps } from './traps';
@@ -59,20 +60,22 @@ export interface Unlocked {
 }
 
 export class Simulation {
-  readonly map: CollisionMap;
-  private readonly nav: Nav;
+  /** The dungeon as furnished for this difficulty. */
+  dungeon: Dungeon;
+  map: CollisionMap;
+  private nav: Nav;
+  /** As it was before any furnishing. */
+  private readonly plan: Dungeon;
   /** The rooms that can lock. */
   private readonly barred = new Set<number>();
   /** The room with the way down in it, whose master holds it shut. */
   private readonly hall: number;
   state: WorldState;
 
-  constructor(
-    readonly dungeon: Dungeon,
-    seed = 1,
-    difficulty: DifficultyId = 'knight',
-    level = 1,
-  ) {
+  constructor(plan: Dungeon, seed = 1, difficulty: DifficultyId = 'knight', level = 1) {
+    const dungeon = furnish(plan, difficulty);
+    this.plan = plan;
+    this.dungeon = dungeon;
     this.map = new CollisionMap(dungeon);
     this.nav = new Nav(this.map);
     this.state = {
@@ -90,7 +93,7 @@ export class Simulation {
       layout: dungeon.seed,
       chests: [],
       things: [],
-      puzzles: dungeon.puzzles.map(() => ({ solved: false, step: 0, left: 0, rest: 0, known: false })),
+      puzzles: dungeon.puzzles.map(() => ({ solved: false, step: 0, left: 0, rest: 0, known: false, round: 0 })),
       drops: [],
       fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
       nextItem: 1,
@@ -212,6 +215,8 @@ export class Simulation {
       parryArmed: false,
       parryOpen: false,
       parryEase: level.parry,
+      vx: 0,
+      vy: 0,
       parryRest: 0,
       parried: 0,
       skillRest: 0,
@@ -268,6 +273,12 @@ export class Simulation {
   }
 
   restore(state: WorldState): void {
+    // A game saved on another difficulty wants its puzzle rooms laid out for that one.
+    if (state.difficulty !== this.state.difficulty) {
+      this.dungeon = furnish(this.plan, state.difficulty);
+      this.map = new CollisionMap(this.dungeon);
+      this.nav = new Nav(this.map);
+    }
     this.state = structuredClone(state);
     updateOpenings(this.state, this.map);
   }
@@ -281,10 +292,16 @@ export class Simulation {
     const before = new Map(s.players.map((p) => [p.id, { x: p.x, y: p.y }]));
     const raise = (type: EnemyTypeId, x: number, y: number, roomId: number) => this.raise(type, x, y, roomId, events);
     const loot: LootContext = {
-      state: s, map: this.map, events, wake: (chest) => this.wakeMimic(chest, events),
+      state: s, map: this.map, events, wake: (chest) => this.wakeMimic(chest, events), raise,
       disturb: (spot) => {
         if (s.enemies.some((e) => e.roomId === spot.roomId && e.action !== 'dead')) return;
-        for (const side of [-1.6, 1.6]) if (this.map.isFree(spot.x + side, spot.y, 0.3)) raise('skeleton', spot.x + side, spot.y, spot.roomId);
+        // As many of the dead as the difficulty asks, on whatever floor is free about the middle.
+        let up = 0;
+        for (const [dx, dy] of [[-1.6, 0], [1.6, 0], [0, 1.6], [0, -1.6]]) {
+          if (up === RAISED[s.difficulty] || !this.map.isFree(spot.x + dx, spot.y + dy, 0.3)) continue;
+          raise('skeleton', spot.x + dx, spot.y + dy, spot.roomId);
+          up++;
+        }
       },
     };
     const heading = new Map<number, Vec>();
@@ -355,10 +372,9 @@ export class Simulation {
     events.push({ type: 'rise', actorId: e.id, x, y });
   }
 
-  /** What else comes of a foe's death: a power, a burst, or a brother's rage. */
+  /** What else comes of a foe's death: a burst, or a brother's rage. */
   private afterDeath(foe: EnemyState, events: SimEvent[]): void {
     const s = this.state;
-    if (foe.elite) leaveRelic(s, foe.x, foe.y, foe.roomId, events);
     if (this.dungeon.rooms[foe.roomId].mod === 'volatile') s.shells.push({ id: s.nextId++, x: foe.x, y: foe.y, r: BODY.r, left: FUSE, total: FUSE, body: true });
     if (!ENEMIES[foe.type].boss) return;
     const kin = s.enemies.filter((e) => e.type === foe.type && e.roomId === foe.roomId && e.action !== 'dead');
@@ -564,11 +580,11 @@ export class Simulation {
       }
       if (b.fromPlayer) {
         // A lamp or a bell in the way is struck like anything else.
-        const met = s.things.find((t) => (t.kind === 'lamp' || t.kind === 'bell') && !b.struck.includes(t.id) && dist(nx, ny, t.x, t.y) < (GIRTH[t.kind] ?? 0) + 0.12);
+        const met = s.things.find((t) => STRUCK.has(t.kind) && !b.struck.includes(t.id) && dist(nx, ny, t.x, t.y) < (GIRTH[t.kind] ?? 0) + 0.12);
         if (met) {
           b.struck.push(met.id);
           if (shot?.blast) return burst();
-          sound(met, loot);
+          sound(met, loot, b.ownerId);
           if (!shot?.through) return false;
         }
       }
@@ -625,9 +641,9 @@ export class Simulation {
       room.cleared = true;
       events.push({ type: 'roomCleared', roomId: room.id });
       this.rally(events);
-      // A fight nobody could walk away from is worth a power.
+      // Whoever has the run of a den is worth a power, and no other fight is.
       const last = foes.reduce((a, e) => (e.actionTime < a.actionTime ? e : a));
-      if (this.barred.has(room.id) && room.id !== this.hall) leaveRelic(s, last.x, last.y, room.id, events);
+      if (this.dungeon.rooms[room.id].role === 'lair') leaveRelic(s, last.x, last.y, room.id, events);
     }
     for (const pair of this.dungeon.forks) {
       for (const id of pair) {

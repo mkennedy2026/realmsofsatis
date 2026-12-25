@@ -3,7 +3,6 @@
  * PlayerInput the simulation understands. What each key does comes from the
  * player's bindings.
  */
-import Phaser from 'phaser';
 import { hidden } from '../../sim/combat';
 import { dist } from '../../sim/math';
 import type { EnemyState, Order, PlayerInput } from '../../sim/types';
@@ -61,13 +60,16 @@ export class Controls {
   private mouseAim = false;
   private lastAim = -Math.PI / 2;
   private swallowing = false;
+  /** Where the mouse is, in the canvas's own pixels. */
+  readonly pointer = { x: 0, y: 0 };
 
+  /** canvas: what is clicked and touched. density: its pixels to one of the page's. */
   constructor(
-    private readonly scene: Phaser.Scene,
+    private readonly canvas: HTMLCanvasElement,
     private readonly unit: () => number,
+    private readonly density: () => number,
   ) {
-    scene.input.mouse?.disableContextMenu();
-    const canvas = scene.game.canvas;
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     window.addEventListener('keydown', (e) => {
       if (this.menuOpen || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -81,6 +83,7 @@ export class Controls {
     canvas.addEventListener('mousedown', (e) => {
       window.focus();
       this.mouseAim = true;
+      this.look(e);
       if (this.menuOpen) return;
       const code = `Mouse${e.button}`;
       const action = actionFor(settings.bindings, code);
@@ -93,23 +96,33 @@ export class Controls {
       this.down.delete(`Mouse${e.button}`);
     });
 
-    scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.wasTouch && !this.menuOpen) this.touchDown(p);
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      // Or a tap would be heard a second time, as a click of the mouse.
+      e.preventDefault();
+      if (!this.menuOpen) this.touchDown(e.pointerId, ...this.spot(e));
     });
-    scene.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!p.wasTouch) this.mouseAim = true;
-      else if (this.stick?.id === p.id) {
-        this.stick.x = p.x;
-        this.stick.y = p.y;
-      }
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') {
+        this.mouseAim = true;
+        this.look(e);
+      } else if (this.stick?.id === e.pointerId) [this.stick.x, this.stick.y] = this.spot(e);
     });
-    const release = (p: Phaser.Input.Pointer) => {
-      if (this.stick?.id === p.id) this.stick = null;
-      for (const name of PRESSES) if (this.fingers[name] === p.id) this.fingers[name] = null;
+    const release = (e: PointerEvent) => {
+      if (this.stick?.id === e.pointerId) this.stick = null;
+      for (const name of PRESSES) if (this.fingers[name] === e.pointerId) this.fingers[name] = null;
     };
-    scene.input.on('pointerup', release);
-    scene.input.on('pointerupoutside', release);
-    scene.game.events.on(Phaser.Core.Events.BLUR, () => this.release());
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', () => this.release());
+  }
+
+  private spot(e: MouseEvent): [number, number] {
+    const d = this.density();
+    return [e.clientX * d, e.clientY * d];
+  }
+  private look(e: MouseEvent): void {
+    [this.pointer.x, this.pointer.y] = this.spot(e);
   }
 
   private press(code: string, action: ActionId): void {
@@ -118,21 +131,21 @@ export class Controls {
     if ((PRESSES as string[]).includes(action)) this.latch[action as TouchName] = true;
   }
 
-  private touchDown(p: Phaser.Input.Pointer): void {
+  private touchDown(id: number, x: number, y: number): void {
     this.touch = true;
     this.mouseAim = false;
-    const { width, height } = this.scene.scale;
+    const { width, height } = this.canvas;
     const map = this.mapArea;
-    if (map && p.x > map.x && p.x < map.x + map.w && p.y > map.y && p.y < map.y + map.h) return this.onMenuKey('map');
+    if (map && x > map.x && x < map.x + map.w && y > map.y && y < map.y + map.h) return this.onMenuKey('map');
     const buttons = touchButtons(width, height, this.unit());
     // The button whose middle is nearest, if the finger is on or just beside it.
-    const hit = ([...PRESSES, 'bag'] as const).filter((name) => name !== 'use' || this.canUse).map((name) => ({ name, off: dist(p.x, p.y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
+    const hit = ([...PRESSES, 'bag'] as const).filter((name) => name !== 'use' || this.canUse).map((name) => ({ name, off: dist(x, y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
     if (hit.off < 1.25) {
       if (hit.name === 'bag') return this.onMenuKey('bag');
-      this.fingers[hit.name] = p.id;
+      this.fingers[hit.name] = id;
       this.latch[hit.name] = true;
-    } else if (p.x < width * 0.6) {
-      this.stick = { id: p.id, ox: p.x, oy: p.y, x: p.x, y: p.y };
+    } else if (x < width * 0.6) {
+      this.stick = { id, ox: x, oy: y, x, y };
     }
   }
 
@@ -158,8 +171,8 @@ export class Controls {
     return settings.bindings[action].some((code) => code !== null && this.down.has(code));
   }
 
-  /** x, y: the player's feet in world pixels. tile: pixels per metre. reach: how far this class shoots, in metres, or 0. */
-  read(x: number, y: number, tile: number, enemies: EnemyState[], reach = 0, sees: (e: EnemyState) => boolean = () => true): PlayerInput {
+  /** x, y: where the player is, in metres. under: the spot of the world under the mouse, at the height of a chest. reach: how far this class shoots, or 0. */
+  read(x: number, y: number, under: (px: number, py: number) => { x: number; y: number }, enemies: EnemyState[], reach = 0, sees: (e: EnemyState) => boolean = () => true): PlayerInput {
     let moveX = Number(this.held('right')) - Number(this.held('left'));
     let moveY = Number(this.held('down')) - Number(this.held('up'));
 
@@ -176,22 +189,20 @@ export class Controls {
     }
 
     if (this.mouseAim) {
-      const pointer = this.scene.input.activePointer;
-      const at = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      // Aim from the chest, so that pointing at a foe's body aims at the foe.
-      this.lastAim = Math.atan2(at.y - (y - tile * 0.55), at.x - x);
+      const at = under(this.pointer.x, this.pointer.y);
+      this.lastAim = Math.atan2(at.y - y, at.x - x);
     } else {
       // No mouse: turn to the nearest foe in reach, else face the way you walk.
       let best: EnemyState | null = null;
       let bestD = Math.max(this.touch ? 3.2 : 2.4, reach);
       for (const e of enemies) {
-        const d = dist(x / tile, y / tile, e.x, e.y);
+        const d = dist(x, y, e.x, e.y);
         if (e.action !== 'dead' && !hidden(e) && d < bestD && (d < 2.4 || sees(e))) {
           best = e;
           bestD = d;
         }
       }
-      if (best) this.lastAim = Math.atan2(best.y - y / tile, best.x - x / tile);
+      if (best) this.lastAim = Math.atan2(best.y - y, best.x - x);
       else if (moveX || moveY) this.lastAim = Math.atan2(moveY, moveX);
     }
 

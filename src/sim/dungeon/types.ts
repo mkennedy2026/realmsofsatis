@@ -93,7 +93,11 @@ export type RoomRole = 'puzzle' | 'merchant' | 'vault' | 'shrine' | 'lair' | 'ha
  * lamp:  burns for a while when struck.  plate: goes down under a weight.  block: can be pushed.  bell: rings when struck.
  * tablet: says in what order.  station: a trade in the camp outside.
  */
-export type ThingKind = 'relic' | 'ware' | 'altar' | 'fountain' | 'lamp' | 'plate' | 'block' | 'bell' | 'tablet' | 'station';
+export type ThingKind =
+  | 'relic' | 'ware' | 'altar' | 'fountain' | 'tablet' | 'station'
+  // puzzle pieces
+  | 'lamp' | 'plate' | 'block' | 'bell' | 'candle' | 'hearth' | 'mirror' | 'lens' | 'eye' | 'lever'
+  | 'statue' | 'slab' | 'flag' | 'ossuary' | 'skull' | 'wisp' | 'scrap';
 
 export interface ThingSpot {
   kind: ThingKind;
@@ -101,28 +105,61 @@ export interface ThingSpot {
   y: number;
   roomId: number;
   mark: number;
+  /** The puzzle it belongs to, if it is not simply the one in its room. */
+  of?: number;
+  /** A candle that is burning from the start. */
+  on?: boolean;
 }
 
-/**
- * Something to work out. Its chest stays shut until it is done, and so does nothing else.
- * lamps:  all of them alight at once.
- * plates: all of them down at once.
- * bells:  rung in the order carved on a tablet somewhere else.
- * floor:  across, on the stones that are shown for a moment at the start.
- */
-export interface PuzzleSpot {
+export type PuzzleKind =
+  | 'lamps' | 'crossed' | 'ember'
+  | 'plates' | 'signs'
+  | 'bells' | 'echo' | 'count'
+  | 'floor' | 'steps' | 'waves'
+  | 'wisp' | 'beam'
+  | 'impostor' | 'pairs' | 'skulls';
+
+export interface Grid {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  path: { x: number; y: number }[];
+}
+
+/** What differs from one difficulty to the next. */
+export interface PuzzleWay {
+  /** What stands in the room for it, besides what is there on every difficulty. */
+  things: ThingSpot[];
+  params: Partial<PuzzleParams>;
+}
+
+export interface PuzzleParams {
+  /** lamps: how long each burns. ember: how long a flame lasts. floor: how long the way is shown. wisp: how long to keep company with it. waves: the time of one wave. */
+  seconds: number;
+  /** bells, echo: marks, in order. count: how many. impostor: which statue. */
+  order: number[];
+  /** floor, waves: the tiles that matter, and for floor those of them that hold. The way starts south of it and ends north. */
+  grid: Grid | null;
+  /** crossed: for each lamp, the others that turn with it. */
+  links: number[][];
+  /** wisp: the places it goes between. */
+  path: { x: number; y: number }[];
+  /** wisp: how near to stay, and how fast it goes. waves: how much of a wave the spikes stay up. */
+  reach: number;
+  pace: number;
+}
+
+/** Something to work out. Its chest stays shut until it is done, and so does nothing else. */
+export interface PuzzleSpot extends PuzzleParams {
   id: number;
   roomId: number;
-  kind: 'lamps' | 'plates' | 'bells' | 'floor';
+  kind: PuzzleKind;
   /** Where to look when it is done. */
   x: number;
   y: number;
-  /** lamps: how long each burns. */
-  seconds: number;
-  /** bells: marks, in order. */
-  order: number[];
-  /** floor: the tiles that matter, and those of them that hold. The way starts south of it and ends north. */
-  grid: { x0: number; y0: number; x1: number; y1: number; path: { x: number; y: number }[] } | null;
+  /** Squire's, Knight's and Lord's. Once the dungeon is furnished for one of them, this is gone. */
+  ways?: [PuzzleWay, PuzzleWay, PuzzleWay];
 }
 
 export interface EnemySpawn {

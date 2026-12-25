@@ -372,7 +372,7 @@ describe('fighting', () => {
       p.hp = 60;
       sip(sim, 0.2);
       strike(sim.state.enemies[0], p, []);
-      expect([p.action, p.hp, p.flasks]).toEqual(['idle', 50, 3]);
+      expect([p.action, p.hp, p.flasks]).toEqual(['idle', 52, 3]);
     });
 
     it('can be abandoned with a roll', () => {
@@ -482,7 +482,7 @@ describe('fighting', () => {
     const left = (foe: EnemyState) => (foe.action === 'attack' ? ENEMIES.warlord.moves![foe.move].windup - foe.actionTime : 99);
 
     it('has a sweep that hurts, and that can be parried', () => {
-      expect(face(SWEEP, 2, () => ({})).p.hp).toBe(120 - 30);
+      expect(face(SWEEP, 2, () => ({})).p.hp).toBe(120 - 24);
       const { p, foe, kinds } = face(SWEEP, 2, (_, f) => ({ block: left(f) < 0.09 }), 0.9);
       expect(kinds).toContain('parry');
       expect([p.hp, foe.action]).toEqual([120, 'stagger']);
@@ -498,7 +498,7 @@ describe('fighting', () => {
     });
 
     it('has a charge that runs you down, and stuns him if he meets a wall', () => {
-      expect(face(CHARGE, 6, () => ({}), 2.5).p.hp).toBe(120 - 32);
+      expect(face(CHARGE, 6, () => ({}), 2.5).p.hp).toBe(120 - 26);
       const { p, foe, kinds } = face(CHARGE, 6, (_, f) => ({ moveY: left(f) < 0.24 ? 1 : 0, dodge: left(f) < 0.1 }), 2.2);
       expect(p.hp, 'stepped aside').toBe(120);
       expect(kinds).toContain('crash');
@@ -567,8 +567,8 @@ describe('fighting', () => {
       return [p.maxHp - p.hp, foe.maxHp, p.flasks, parried];
     };
     expect(at('squire')).toEqual([8, 61, 5, true]);
-    expect(at('knight')).toEqual([14, 72, 3, false]);
-    expect(at('lord')).toEqual([18, 83, 2, false]);
+    expect(at('knight')).toEqual([11, 72, 3, false]);
+    expect(at('lord')).toEqual([15, 79, 2, false]);
   });
 
   it('a heavy blow on a tired knight breaks the guard', () => {

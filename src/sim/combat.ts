@@ -102,7 +102,7 @@ export function harm(target: EnemyState, amount: number, by: number, element: El
 }
 
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }): void {
-  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.85 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
+  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
   else if (target.warded) amount *= 0.5;
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
@@ -134,13 +134,13 @@ export function skillNow(p: PlayerState): SkillDef | null {
 /** What the powers of whoever strikes make of a blow's damage. What else they do comes after it has landed: see powers.ts. */
 function empowered(damage: number, p: PlayerState, target: EnemyState, how: How, third: boolean): number {
   const has = (id: PowerId) => p.boons.includes(id);
-  if (third && has('relentless')) damage *= 2;
-  if (how === 'heavy' && has('butcher')) damage += 8 * target.bleed;
-  if (how === 'heavy' && has('firstblood') && target.hp === target.maxHp) damage *= 2;
-  if (target.chill > 0 && has('frostbite')) damage *= 1.3;
-  if (p.fury > 0) damage *= 1.25;
+  if (third && has('relentless')) damage *= 1.6;
+  if (how === 'heavy' && has('butcher')) damage += 6 * target.bleed;
+  if (how === 'heavy' && has('firstblood') && target.hp === target.maxHp) damage *= 1.5;
+  if (target.chill > 0 && has('frostbite')) damage *= 1.15;
+  if (p.fury > 0) damage *= 1.15;
   if (p.roused > 0) {
-    damage *= 1.6;
+    damage *= 1.35;
     p.roused = 0;
   }
   return damage;
@@ -203,15 +203,15 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     if (target.action === 'stagger') damage *= 1 + kit.cruelty;
     if (target.hp === target.maxHp) damage *= 1 + kit.ambush;
     if (enemy.boss || enemy.frontArmor > 0) damage *= 1 + kit.bane;
-    if (attacker.boons.includes('edge')) damage *= 1.2;
-    if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.5;
+    if (attacker.boons.includes('edge')) damage *= 1.1;
+    if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.25;
     if (how === 'strike') third = ++attacker.tally % 3 === 0;
     if (how !== 'other' && how !== 'power') damage = empowered(damage, attacker, target, how, third);
     if (bonus) damage *= bonus;
   }
   wound(target, damage, attacker.id, dir, armored, events, { how, ...(third ? { third } : {}) });
   if (target.hp <= 0) {
-    if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 6 : 0));
+    if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 3 : 0));
     return 'landed';
   }
   target.poise += def.poise * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);

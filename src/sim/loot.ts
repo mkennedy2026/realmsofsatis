@@ -7,9 +7,9 @@ import { kitOf } from './items';
 import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
 import { decide, offer } from './offers';
-import { soundNear } from './puzzles';
+import { HANDLED, handle, soundNear } from './puzzles';
 import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
-import type { Chest, Drop, EnemyState, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
+import type { Chest, Drop, EnemyState, EnemyTypeId, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
@@ -18,6 +18,8 @@ const MIMICS = 0.25;
 const ARMS = 0.5;
 /** Of the same chests, the share that are cursed, once there are enough of them. */
 const CURSED = 0.2;
+/** How many plain chests in a level give a gift. */
+export const GIFT_CHESTS = 2;
 const CHEST_RADIUS = 0.42;
 /** How far your hand reaches past the thing's own edge. */
 const REACH = 1.15;
@@ -28,8 +30,10 @@ export interface LootContext {
   events: SimEvent[];
   /** Turns a chest that is not a chest into a foe. */
   wake(chest: Chest): void;
-  /** Whatever comes of ringing the wrong bell. */
+  /** Whatever comes of a wrong answer. */
   disturb?(spot: PuzzleSpot): void;
+  /** Brings something up out of the floor. */
+  raise?(type: EnemyTypeId, x: number, y: number, roomId: number): void;
 }
 
 function shuffled<T>(list: readonly T[], rng: { rng: number }): T[] {
@@ -163,6 +167,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   const found = inReach(state, map.dungeon, p);
   if (!found) return;
   if ('thing' in found) {
+    if (HANDLED.has(found.thing.kind)) return handle(found.thing, p, ctx);
     useThing(found.thing, p, state, map.dungeon, events);
     return clearRelics(state);
   }
@@ -202,12 +207,16 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
     lootChest(state, map, chest, events, 'rare');
   } else if (chest.kind === 'arms') lootChest(state, map, chest, events);
   if (chest.kind === 'power' || chest.kind === 'cursed') leaveRelic(state, chest.x, chest.y + 0.9, chest.roomId, events);
-  if (chest.kind === 'loot') offer(p, 'gift', state, events);
+  if (chest.kind === 'loot') {
+    // Only the first couple of plain chests opened hold a gift: the rest are coin. There are five levels to get through.
+    if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) offer(p, 'gift', state, events);
+    else pay(state, CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+  }
 }
 
 /** What else a blade meets: a mimic pretending, or a cracked wall. */
 export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: LootContext): void {
-  soundNear(p.x, p.y, reach, ctx, { facing: p.facing, width: arc });
+  soundNear(p.x, p.y, reach, ctx, { facing: p.facing, width: arc }, p.id);
   const facing = (x: number, y: number, slack: number) => Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), p.facing)) < arc / 2 + slack;
   for (const c of [...ctx.state.chests]) {
     if (c.kind === 'mimic' && dist(p.x, p.y, c.x, c.y) - CHEST_RADIUS <= reach && facing(c.x, c.y, 0.3)) wakeMimic(c, ctx);
@@ -235,5 +244,5 @@ export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx:
   return mimic !== undefined;
 }
 
-export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.6 : 1);
-export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.5 : 1) * (p.curse?.id === 'thirst' ? 0.5 : 1);
+export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.8 : 1);
+export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.25 : 1) * (p.curse?.id === 'thirst' ? 0.5 : 1);

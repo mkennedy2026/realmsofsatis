@@ -151,6 +151,9 @@ export interface PlayerState extends Actor {
   skillRest: number;
   /** Seconds left of the parrying motion, for show. */
   parried: number;
+  /** How fast the legs are carrying them, which builds and dies away rather than changing at once. */
+  vx: number;
+  vy: number;
   flasks: number;
   /** The current drink has already done its good. */
   drunk: boolean;
@@ -304,6 +307,8 @@ export interface Thing {
   ware: Ware | null;
   /** A block: how long someone has been leaning on it. */
   push: number;
+  /** The puzzle it is a piece of, or -1. */
+  of: number;
 }
 
 /** Something a merchant sells. */
@@ -311,14 +316,22 @@ export type Ware = { price: number } & ({ kind: 'item'; item: Item } | { kind: '
 
 export interface PuzzleState {
   solved: boolean;
-  /** bells: how many have been rung in the right order. floor: 1 while nobody has put a foot wrong. */
+  /**
+   * bells, echo: how many have been rung right. count: how many times it has been struck. floor: 1 while nobody has put a
+   * foot wrong. steps: the flag last trodden. pairs: the first slab of a pair. skulls: how many have been laid to rest.
+   */
   step: number;
-  /** floor: seconds the way across is still shown. */
+  /**
+   * floor: seconds the way across is still shown. echo: seconds of the tune still to play. count: seconds of quiet before the
+   * count is taken. ember: seconds the flame has left. wisp: seconds kept company. waves: how far along the waves are.
+   */
   left: number;
-  /** floor: seconds before the spikes can bite again. */
+  /** floor, waves, steps: seconds before the spikes can bite again. echo: seconds of nobody striking. pairs: seconds before two go back. */
   rest: number;
   /** bells: someone has read the order. */
   known: boolean;
+  /** echo: how long the tune is now. ember: whose weapon carries the flame. pairs: the second slab. skulls: how many are in hand. wisp: 1 once it has set off. */
+  round: number;
 }
 
 /** Ground that does something to whoever stands on it. */
@@ -465,8 +478,9 @@ export type SimEvent =
   | { type: 'drank'; actorId: number; x: number; y: number }
   | { type: 'station'; actorId: number; mark: number }
   /** Puzzles: a lamp takes, a bell rings, a plate goes down or up, a block moves, the way is shown, a foot is put wrong, it comes undone, it is done. */
-  | { type: 'lit' | 'rung' | 'pressed' | 'released' | 'shoved'; thing: number; mark: number; x: number; y: number }
-  | { type: 'shown' | 'misstep' | 'undone' | 'solved'; puzzle: number; x: number; y: number }
+  | { type: 'lit' | 'rung' | 'pressed' | 'released' | 'shoved' | 'turned' | 'crumbled' | 'gathered' | 'seated' | 'kindled' | 'doused' | 'woke'; thing: number; mark: number; x: number; y: number }
+  | { type: 'shown' | 'misstep' | 'undone' | 'solved' | 'restored'; puzzle: number; x: number; y: number }
+  | { type: 'scrap'; actorId: number; puzzle: number; mark: number }
   | { type: 'tablet'; actorId: number; puzzle: number }
   /** A thief has got away. */
   | { type: 'escaped'; actorId: number; x: number; y: number }

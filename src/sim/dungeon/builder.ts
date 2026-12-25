@@ -5,7 +5,7 @@
 import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 import type { Outline } from './shapes';
-import { type Barrier, type ChestSpot, type Dungeon, type EnemySpawn, type LightSource, type PropKind, type PuzzleSpot, type Room, type ThingKind, Tile, isFloorTile } from './types';
+import { type Barrier, type ChestSpot, type Dungeon, type EnemySpawn, type LightSource, type PropKind, type PuzzleKind, type PuzzleParams, type PuzzleSpot, type Room, type ThingKind, type ThingSpot, Tile, isFloorTile } from './types';
 
 export const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
   pillar: [{ dx: 0, dy: 0, r: 0.46 }],
@@ -158,8 +158,20 @@ export class DungeonBuilder {
     this.d.things.push({ kind, x, y, roomId, mark });
   }
 
-  puzzle(kind: PuzzleSpot['kind'], roomId: number, x: number, y: number, more: Partial<Pick<PuzzleSpot, 'seconds' | 'order' | 'grid'>> = {}): void {
-    this.d.puzzles.push({ id: this.d.puzzles.length, roomId, kind, x, y, seconds: 0, order: [], grid: null, ...more });
+  puzzle(kind: PuzzleKind, roomId: number, x: number, y: number, more: Partial<PuzzleParams> & Pick<PuzzleSpot, 'ways'> = {}): number {
+    const id = this.d.puzzles.length;
+    this.d.puzzles.push({ id, roomId, kind, x, y, seconds: 0, order: [], grid: null, links: [], path: [], reach: 0, pace: 0, ...more });
+    return id;
+  }
+
+  /** The number of the puzzle of this kind, or -1. */
+  puzzleOf(kind: PuzzleKind): number {
+    return this.d.puzzles.findIndex((p) => p.kind === kind);
+  }
+
+  /** Puts pieces of a puzzle about in other rooms: each difficulty takes as many of them as it asks for. */
+  strew(puzzle: number, things: readonly ThingSpot[]): void {
+    for (const way of this.d.puzzles[puzzle].ways ?? []) way.things.push(...things.slice(0, way.params.order![0]));
   }
 
   /** Two rooms with bars at their doors, only one of which can be had. */

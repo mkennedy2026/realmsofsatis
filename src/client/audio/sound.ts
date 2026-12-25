@@ -7,6 +7,7 @@ import { dist } from '../../sim/math';
 import type { Entity, SimEvent, WorldState } from '../../sim/types';
 import { settings } from '../settings';
 import { MUSIC_RATE, TRACKS, type TrackName } from './music';
+import type { Step } from '../world/view';
 import { echo, LOOPS, RATE, SOUNDS, type LoopName, type SoundName } from './synth';
 
 const HEARING = 13; // metres
@@ -56,7 +57,7 @@ export class Sound {
   /** Who is in the middle of a summons. */
   private readonly calling = new Set<number>();
   private readonly lastAt = new Map<string, number>();
-  private readonly steps = new Map<number, number>();
+  private readonly lastTake = new Map<SoundName, number>();
   private voices = 0;
   private ear = { x: 0, y: 0 };
   private nextDrip = 6;
@@ -200,7 +201,11 @@ export class Sound {
 
     const list = this.load(name);
     const src = ctx.createBufferSource();
-    src.buffer = list[Math.floor(Math.random() * list.length)];
+    // Never the same take twice running
+    let take = Math.floor(Math.random() * list.length);
+    if (take === this.lastTake.get(name)) take = (take + 1) % list.length;
+    this.lastTake.set(name, take);
+    src.buffer = list[take];
     src.playbackRate.value = pitch * (where ? 0.94 + Math.random() * 0.12 : 1);
     const g = ctx.createGain();
     g.gain.value = loud;
@@ -230,7 +235,7 @@ export class Sound {
         else if (ev.weapon === 'bow') this.play('aim', from, 0.7);
         else if (ev.weapon === 'staff' || ev.weapon === 'ward') break; // heard when it goes off
         else if (ev.weapon === 'kick' || ev.weapon === 'mace') this.play(ev.weapon, from, 0.9);
-        else this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'cutlass' || ev.weapon === 'hook' || ev.weapon === 'axe' ? 'swingAxe' : 'swing', from, 0.8);
+        else this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'cutlass' || ev.weapon === 'hook' || ev.weapon === 'axe' ? 'swingAxe' : from?.kind === 'player' && from.combo % 2 === 0 ? 'swingBack' : 'swing', from, 0.8);
         break;
       }
       case 'hit': {
@@ -434,12 +439,13 @@ export class Sound {
   }
 
   /** Footsteps, fires, wind and dripping water. Called every frame. */
-  update(dt: number, ear: { x: number; y: number }, actors: Entity[], quiet: boolean, mood: Mood): void {
+  update(dt: number, ear: { x: number; y: number }, actors: Entity[], quiet: boolean, mood: Mood, steps: readonly Step[] = []): void {
     this.mood = mood;
     this.ear = ear;
     if (!quiet) {
+      // A step is heard when the foot is seen to come down.
+      for (const s of steps) this.footstep(s.e, s);
       for (const a of actors) {
-        this.footstep(a);
         // The bonecaller, lifting his arms to the dead.
         const calls = a.kind === 'enemy' && a.type === 'bonecaller' && a.action === 'call';
         if (calls && !this.calling.has(a.id)) this.play('roar', a, 0.75, 0.8);
@@ -496,17 +502,21 @@ export class Sound {
     return p.y > this.dungeon.rooms[0].y0 - 1.5 && [Tile.Earth, Tile.Forest].includes(tileAt(this.dungeon, Math.floor(p.x), Math.floor(p.y)));
   }
 
-  private footstep(a: Entity): void {
+  private footstep(a: Entity, at: { x: number; y: number }): void {
     if (a.action === 'dead') return;
     const big = a.radius > 0.38;
-    const n = Math.floor(a.walked / (big ? 0.62 : 0.74));
-    const last = this.steps.get(a.id);
-    this.steps.set(a.id, n);
-    if (last === undefined || n === last || !a.moving) return;
-    const t = tileAt(this.dungeon, Math.floor(a.x), Math.floor(a.y));
-    if (t === Tile.Water) return this.play('stepWater', a, big ? 1.2 : 1, big ? 0.8 : 1);
-    if (big) return this.play('stepHeavy', a, 0.9);
-    if (a.kind === 'enemy' && a.type === 'skeleton') return this.play('stepBone', a);
-    this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', a, a.kind === 'player' ? 1 : 0.7);
+    const t = tileAt(this.dungeon, Math.floor(at.x), Math.floor(at.y));
+    if (a.kind === 'enemy') {
+      if (t === Tile.Water) return this.play('stepWater', at, big ? 1.1 : 0.6, big ? 0.8 : 1);
+      if (big) return this.play('stepHeavy', at, 0.9);
+      if (a.type === 'skeleton') return this.play('stepBone', at, 0.8);
+      return this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', at, 0.6);
+    }
+    // Your own: the ground, and then what you are wearing.
+    if (t === Tile.Water) this.play('stepWater', at, a.classId === 'mage' || a.classId === 'archer' ? 0.8 : 1.05, a.classId === 'paladin' ? 0.9 : 1);
+    else this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', at, a.classId === 'knight' ? 1 : a.classId === 'paladin' ? 1.1 : 0.75, a.classId === 'paladin' ? 0.9 : a.classId === 'knight' ? 1 : 1.1);
+    this.play(GEAR_SOUND[a.classId], at, 0.9);
   }
 }
+
+const GEAR_SOUND = { knight: 'gearKnight', paladin: 'gearPaladin', mage: 'gearMage', archer: 'gearArcher' } as const;

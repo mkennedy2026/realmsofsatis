@@ -245,7 +245,11 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       if (chest) {
         const puzzle = sim.dungeon.puzzles.find((q) => q.roomId === chest.roomId && !state.puzzles[q.id].solved);
         const guard = standing(chest.roomId);
-        if (puzzle && !guard && solve(puzzle, { sim, me, input, travel, go })) return input;
+        // Only from inside the room: from next door it would steer at the thing through the wall.
+        // Most puzzles are worked only from inside their room (from next door it would steer at things through the wall), but the skulls and the bells send you elsewhere.
+        const room = puzzle && sim.dungeon.rooms[puzzle.roomId];
+        const inIt = room && me.x >= room.x0 && me.x <= room.x1 + 1 && me.y >= room.y0 && me.y <= room.y1 + 1;
+        if (puzzle && !guard && (inIt || puzzle.kind === 'skulls' || puzzle.kind === 'bells') && solve(puzzle, { sim, me, input, travel, go })) return input;
         if (!guard) return use(chest.x, chest.y, 1.3);
         goal = guard;
       } else if (gate) return use((gate.x0 + gate.x1 + 1) / 2, gate.y1 + 1.5, 0.8);

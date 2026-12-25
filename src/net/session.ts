@@ -29,6 +29,8 @@ export interface Session {
   /** Where to draw an actor right now, smoothed between ticks. */
   positionOf(actor: Actor): Vec;
   positionOfBolt(bolt: Bolt): Vec;
+  /** Seconds until the last tick is shown in full: what is drawn is a little behind the rules. */
+  readonly late: number;
   /** brought: what they come with, if not the usual for their class. unlocked: what they have earned outside, if not everything. */
   restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): void;
   /** Changes who the local player is, or what they come with. Only possible in the camp, before anyone has gone in. */
@@ -37,7 +39,8 @@ export interface Session {
 
 export class LocalSession implements Session {
   readonly localId: PlayerId = 'local';
-  dungeon!: Dungeon;
+  /** The level as it was built, before it is furnished for a difficulty. */
+  private built!: Dungeon;
   private sim!: Simulation;
   private behind = 0;
   /** Whether anyone has set foot in this dungeon yet. */
@@ -58,6 +61,10 @@ export class LocalSession implements Session {
     return this.sim.map;
   }
 
+  get dungeon(): Dungeon {
+    return this.sim.dungeon;
+  }
+
   get state(): WorldState {
     return this.sim.state;
   }
@@ -67,9 +74,9 @@ export class LocalSession implements Session {
     if (!build) throw new Error(`${name} has not been built yet`);
     const seed = () => (Math.random() * 0x7fffffff) | 0;
     // One that has only been seen from outside will still do.
-    if (this.trodden) this.dungeon = build(seed());
+    if (this.trodden) this.built = build(seed());
     this.trodden = false;
-    this.sim = new Simulation(this.dungeon, seed(), difficulty, this.level);
+    this.sim = new Simulation(this.built, seed(), difficulty, this.level);
     this.sim.addPlayer(this.localId, classId, brought, unlocked);
     this.previous.clear();
     this.behind = 0;
@@ -97,8 +104,12 @@ export class LocalSession implements Session {
     return { events, consumed };
   }
 
+  get late(): number {
+    return TICK - this.behind;
+  }
+
   positionOfBolt(bolt: Bolt): Vec {
-    const late = TICK - this.behind;
+    const { late } = this;
     return { x: bolt.x - bolt.vx * late, y: bolt.y - bolt.vy * late };
   }
 

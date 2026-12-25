@@ -60,9 +60,12 @@ describe('settings', () => {
   it('fall back to something sensible', () => {
     const fresh = readSettings({});
     expect([fresh.volume, fresh.music, fresh.difficulty, fresh.classId]).toEqual([0.8, 0.7, 'knight', 'knight']);
+    // The camera starts further back than the test room did, and remembers where you put it.
+    expect(fresh.fov).toBe(0.5);
+    expect(readSettings({ fov: 1 })).toMatchObject({ fov: 1 });
     expect(readSettings({ classId: 'mage' }).classId).toBe('mage');
     expect(readSettings({ music: 0 }).music).toBe(0);
     expect(readSettings({ volume: 0, difficulty: 'lord' })).toMatchObject({ volume: 0, difficulty: 'lord' });
-    for (const bad of [{ volume: 9 }, { volume: 'loud' }, { music: -1 }, { difficulty: 'constructor' }, { difficulty: 3 }, { classId: 'toString' }, { classId: 7 }]) expect(readSettings(bad)).toEqual(fresh);
+    for (const bad of [{ volume: 9 }, { volume: 'loud' }, { music: -1 }, { fov: 2 }, { fov: -0.1 }, { fov: 'far' }, { difficulty: 'constructor' }, { difficulty: 3 }, { classId: 'toString' }, { classId: 7 }]) expect(readSettings(bad)).toEqual(fresh);
   });
 });

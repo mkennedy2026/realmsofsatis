@@ -52,11 +52,11 @@ export function offer(p: PlayerState, kind: 'gift' | 'power', state: WorldState,
 export function take(p: PlayerState, id: BoonId): void {
   p.boons.push(id);
   if (id === 'heart') {
-    p.maxHp += 30;
-    p.hp += 30;
-  } else if (id === 'lungs') p.maxStamina += 30;
-  else if (id === 'flask') p.flasks += 2;
-  else if (id === 'timing') p.parryEase *= 1.4;
+    p.maxHp += 20;
+    p.hp += 20;
+  } else if (id === 'lungs') p.maxStamina += 20;
+  else if (id === 'flask') p.flasks += 1;
+  else if (id === 'timing') p.parryEase *= 1.2;
 }
 
 /** Hears the answer. */

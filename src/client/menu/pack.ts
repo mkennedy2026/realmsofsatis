@@ -51,6 +51,8 @@ export class Pack {
 export interface Row {
   label: string;
   value: string;
+  /** What is in your hands gives. */
+  now: string;
   /** How far from what is in your hands now, or empty if it is the same. */
   change: string;
   better: -1 | 0 | 1;
@@ -105,9 +107,9 @@ function row({ label, of, show, less, rare }: Line, mine: Kit, theirs: Kit): Row
   const [now, then] = [of(mine), of(theirs)];
   if (rare && !now && !then) return null;
   // Only what can be seen counts as a difference.
-  if (show(now) === show(then)) return { label, value: show(then), change: '', better: 0 };
+  if (show(now) === show(then)) return { label, now: show(now), value: show(then), change: '', better: 0 };
   const up = then > now;
-  return { label, value: show(then), change: `${up ? '+' : '−'}${show(Math.abs(then - now))}`, better: up === Boolean(less) ? -1 : 1 };
+  return { label, now: show(now), value: show(then), change: `${up ? '+' : '−'}${show(Math.abs(then - now))}`, better: up === Boolean(less) ? -1 : 1 };
 }
 
 /** An item's numbers in your own hands, against what is in them now. */
@@ -116,7 +118,7 @@ export function compare(classId: ClassId, gear: Gear, item: Item): Row[] {
   const mine = kitOf({ classId, gear });
   const theirs = kitOf({ classId, gear: { ...gear, [slot]: item } });
   const weight = row({ label: 'Weight', of: (k) => k.weight, show: tenth, less: true }, mine, theirs)!;
-  return [...LINES[make].map((l) => row(l, mine, theirs)), { ...weight, value: tenth(item.weight) }, ...BODY.map((l) => row(l, mine, theirs))].filter((r) => r !== null);
+  return [...LINES[make].map((l) => row(l, mine, theirs)), { ...weight, now: tenth(gear[slot].weight), value: tenth(item.weight) }, ...BODY.map((l) => row(l, mine, theirs))].filter((r) => r !== null);
 }
 
 /** Such as "Rare shortsword". */

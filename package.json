@@ -1,7 +1,7 @@
 {
   "name": "realms-of-satis",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Realms of Satis: a top-down medieval dungeon crawler.",
   "type": "module",
   "scripts": {
@@ -13,10 +13,11 @@
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",
-    "phaser": "4.3.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

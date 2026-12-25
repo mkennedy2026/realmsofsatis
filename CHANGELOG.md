@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.0 (2026-12-25)
+
+The whole game is in 3D, seen from the same place above.
+
+- Every hero, foe, room and prop is a real-time 3D model, with torch light and shadows. Drawing is now
+  done by three.js.
+- A FOV setting chooses how far back the camera stands, and it starts further back than the first test room.
+- Walking builds up and eases off, feet stay planted, and arms and weapons sway.
+- Footsteps sound like boots, differ on stone, wood, earth and water, and each class is heard by what it wears.
+  Sword cuts have several sounds and swings.
+- Sixteen kinds of puzzle, harder on harder difficulties, some with a torn note that gives a slight hint.
+- Standing over something on the floor, or on the trader's table, shows it beside what you carry, stat by stat.
+- Far fewer powers, and weaker ones: they come from a den's master, the relic vault, a cursed chest, an altar
+  or the trader, and only the first two plain chests of a level give a gift.
+- Marks on the ground that warn of a blow show on Squire only, and never for bosses. To make up for it,
+  blows on Knight are lighter and slower, and Lord is a little gentler.
+
 ## 1.6.0 (2026-12-25)
 
 A run is now something you build, and something of it stays with you.

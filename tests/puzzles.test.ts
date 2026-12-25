@@ -2,12 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { heldShut, inReach } from '../src/sim/loot';
-import { SHOWN } from '../src/sim/puzzles';
 import { NO_INPUT, type ClassId, type PlayerInput, type SimEvent } from '../src/sim/types';
 import { arena, count, only } from './arena';
 import { broken } from './invariants';
 
 const GRID = { x0: 14, y0: 9, x1: 20, y1: 14 };
+/** How long the made-up floor shows its way. */
+const SHOWN = 2.6;
 const PATH = [[16, 14], [16, 13], [17, 13], [18, 13], [18, 12], [18, 11], [17, 11], [16, 11], [16, 10], [16, 9]].map(([x, y]) => ({ x, y }));
 
 const LAMPS = (b: DungeonBuilder, room: number) => {
@@ -26,7 +27,7 @@ const BELLS = (b: DungeonBuilder, room: number) => {
   for (const [i, x] of [12, 18, 24].entries()) b.thing('bell', x, 8, room, i);
   b.thing('tablet', 24, 29, 0, 0);
 };
-const FLOOR = (b: DungeonBuilder, room: number) => b.puzzle('floor', room, 17, 7, { grid: { ...GRID, path: PATH } });
+const FLOOR = (b: DungeonBuilder, room: number) => b.puzzle('floor', room, 17, 7, { grid: { ...GRID, path: PATH }, seconds: SHOWN });
 
 type Set = ReturnType<typeof arena>;
 /** Walks someone to a point in a straight line. */
@@ -62,7 +63,7 @@ describe('lamps', () => {
     hit(s, 26, 8);
     expect(solved(s)).toBe(true);
     expect(heldShut(s.sim.state, s.d, chest)).toBeNull();
-    expect(s.sim.state.things.filter((t) => t.kind === 'relic')).toHaveLength(1);
+    expect(s.sim.state.things.filter((t) => t.kind === 'relic')).toHaveLength(0);
     s.step(10);
     expect(s.sim.state.things.filter((t) => t.kind === 'lamp').every((t) => t.on)).toBe(true);
   });

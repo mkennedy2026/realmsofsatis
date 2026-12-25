@@ -133,7 +133,7 @@ describe('cold', () => {
 });
 
 describe('blood', () => {
-  it('runs from every wound, five at the most', () => {
+  it('runs from every wound, three at the most', () => {
     const s = arena({ foes: [['armored', 19.2, 13]], still: true, boons: ['wounds'] });
     s.foes[0].hp = s.foes[0].maxHp = 5000;
     let most = 0;
@@ -141,9 +141,9 @@ describe('blood', () => {
       s.me.stamina = s.me.maxStamina;
       s.press({ aim: EAST, attack: true }, 0.6);
       most = Math.max(most, s.foes[0].bleed);
-      expect(s.foes[0].bleed).toBe(Math.min(5, i + 1));
+      expect(s.foes[0].bleed).toBe(Math.min(3, i + 1));
     }
-    expect(most).toBe(5);
+    expect(most).toBe(3);
     s.step(5);
     expect(s.foes[0].bleed).toBe(0);
   });
@@ -155,7 +155,7 @@ describe('blood', () => {
       Object.assign(s.foes[0], { bleed, bleedFor: bleed ? 9 : 0, hurtBy: s.me.id });
       return only(heavy(s), 'hit').find((e) => e.how === 'heavy')!.damage;
     };
-    expect(dealt(4) - dealt(0)).toBe(32);
+    expect(dealt(3) - dealt(0)).toBe(18);
   });
 
   it('is up after a dodge, for one blow, and after a kill for a while', () => {
@@ -163,26 +163,26 @@ describe('blood', () => {
     s.press({ dodge: true, moveX: 1 }, 0.6);
     const [first] = only(s.press({ aim: EAST, attack: true }, 0.6), 'hit');
     const [second] = only(s.press({ aim: EAST, attack: true }, 0.6), 'hit');
-    expect(first.damage / second.damage).toBeCloseTo(1.6, 0);
+    expect(first.damage / second.damage).toBeCloseTo(1.35, 1);
     const k = arena({ foes: near, still: true, boons: ['fury'] });
     k.foes[0].hp = 1;
     k.press({ aim: EAST, attack: true }, 0.3);
-    expect(k.me.fury).toBeGreaterThan(3);
+    expect(k.me.fury).toBeGreaterThan(2);
   });
 });
 
 describe('storm', () => {
-  it('goes from every third blow to two more', () => {
+  it('goes from every third blow to one more', () => {
     const s = arena({ foes: near, still: true, boons: ['third'] });
     const sparks = [0, 1, 2].map(() => count(s.press({ aim: EAST, attack: true }, 0.7), 'spark'));
-    expect(sparks).toEqual([0, 0, 3]);
-    expect(s.foes.every((e) => e.hp < e.maxHp)).toBe(true);
+    expect(sparks).toEqual([0, 0, 2]);
+    expect(s.foes.filter((e) => e.hp < e.maxHp).length).toBeGreaterThanOrEqual(2);
   });
 
   it('comes down with a heavy blow, and out of a dodge', () => {
     const s = arena({ foes: near, still: true, boons: ['thunderhead'] });
     heavy(s);
-    expect(s.foes.every((e) => e.hp < e.maxHp)).toBe(true);
+    expect(s.foes.filter((e) => e.hp < e.maxHp).length).toBeGreaterThanOrEqual(2);
     const r = arena({ foes: near, still: true, boons: ['quick'] });
     expect(count(r.press({ dodge: true, moveX: -1 }, 0.7), 'spark')).toBe(1);
   });
@@ -192,17 +192,17 @@ describe('storm', () => {
     s.foes[0].hp = 1;
     s.me.stamina = 40;
     expect(count(s.press({ aim: EAST, attack: true }, 0.3), 'spark')).toBe(1);
-    expect(s.me.stamina).toBeGreaterThan(50);
+    expect(s.me.stamina).toBeGreaterThan(40);
   });
 });
 
 describe('a parry', () => {
   it('sets off whatever hangs on it', () => {
     expect(parry([]).me.hp).toBe(60);
-    expect(parry(['bloodprice']).me.hp).toBe(68);
+    expect(parry(['bloodprice']).me.hp).toBe(65);
     expect(parry(['backdraft']).foes[0].burn).toBeGreaterThan(0);
     expect(parry(['blackice']).foes[0].chill).toBeGreaterThan(0);
-    expect(count(parry(['answer']).events, 'spark')).toBe(3);
+    expect(count(parry(['answer']).events, 'spark')).toBe(2);
   });
 
   it('sends a wave through a line of them, for a knight', () => {
@@ -246,8 +246,8 @@ describe('pairs', () => {
       s.me.hp = 50;
       return { ...s, events: s.press({ aim: EAST, attack: true }, 0.3) };
     };
-    expect(with3(['wildfire']).foes.every((e) => e.burn > 0)).toBe(true);
-    expect(with3(['conduit']).me.hp).toBe(56);
+    expect(with3(['wildfire']).foes.filter((e) => e.burn > 0).length).toBeGreaterThanOrEqual(2);
+    expect(with3(['conduit']).me.hp).toBe(54);
     const cold = with3(['bite', 'brittle']);
     expect(cold.foes[0].action).toBe('stagger');
   });
@@ -258,19 +258,19 @@ describe('pairs', () => {
     const [second] = only(s.press({ aim: EAST, attack: true }), 'hit');
     const plain = arena({ foes: near, still: true });
     plain.press({ aim: EAST, attack: true });
-    expect(second.damage / only(plain.press({ aim: EAST, attack: true }), 'hit')[0].damage).toBeCloseTo(1.3, 0);
+    expect(second.damage / only(plain.press({ aim: EAST, attack: true }), 'hit')[0].damage).toBeCloseTo(1.15, 1);
     expect(s.foes[0].bleed).toBeGreaterThan(0);
   });
 });
 
 describe('what belongs to one class', () => {
-  it('knight: all the way round, and twice as hard every third time', () => {
+  it('knight: all the way round, and harder every third time', () => {
     const s = arena({ foes: [['armored', 19.2, 13], ['armored', 16.8, 13]], still: true, boons: ['whirl'] });
     heavy(s);
     expect(s.foes.every((e) => e.hp < e.maxHp)).toBe(true);
     const r = arena({ foes: [['armored', 19.2, 13]], still: true, boons: ['relentless'] });
     const dealt = [0, 1, 2].map(() => only(r.press({ aim: EAST, attack: true }, 0.7), 'hit')[0].damage);
-    expect(dealt[2] / dealt[1]).toBeCloseTo(2, 0);
+    expect(dealt[2] / dealt[1]).toBeCloseTo(1.6, 1);
   });
 
   it('paladin: holy ground, wrath, and a shield that answers', () => {
@@ -287,7 +287,7 @@ describe('what belongs to one class', () => {
     Object.assign(b.foes[0], { action: 'attack', actionTime: 0.3, targetId: b.me.id, facing: Math.PI, move: 0, mode: 'chase', cooldown: 0 });
     const events = b.step(0.4, { aim: EAST, block: true });
     expect(count(events, 'block')).toBe(1);
-    expect(b.foes[0].maxHp - b.foes[0].hp).toBe(12);
+    expect(b.foes[0].maxHp - b.foes[0].hp).toBe(8);
   });
 
   it('mage: three embers, a parting blast, and fire that finds its own way', () => {
@@ -315,7 +315,7 @@ describe('what belongs to one class', () => {
     s.press({ aim: EAST, attack: true }, 1.2);
     expect(s.foes.every((e) => e.hp < e.maxHp)).toBe(true);
     const first = (boons: BoonId[]) => only(heavy(arena({ classId: 'archer', foes: [['bandit', 22, 13]], still: true, boons })), 'hit')[0].damage;
-    expect(first(['firstblood'])).toBe(first([]) * 2);
+    expect(first(['firstblood']) / first([])).toBeCloseTo(1.5, 1);
     const v = arena({ classId: 'archer', boons: ['volley'] });
     v.press({ dodge: true, moveY: 1 }, 0.5);
     v.press({ aim: EAST, attack: true }, 0.3);

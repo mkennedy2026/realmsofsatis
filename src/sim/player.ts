@@ -13,6 +13,20 @@ const PARRY_REST = 0.6;
 /** Pressing dodge this long before you are free to move still counts. */
 const DODGE_BUFFER = 0.18;
 
+/** How quickly the legs get up to speed and pull up, in metres a second each second: well under a tenth of a second from a stand. */
+const QUICKEN = 55;
+const HALT = 65;
+
+/** Draws the pace toward what is asked for. */
+function stride(p: PlayerState, x: number, y: number, dt: number): void {
+  const [dx, dy] = [x - p.vx, y - p.vy];
+  const off = Math.hypot(dx, dy);
+  const most = (x || y ? QUICKEN : HALT) * dt;
+  const k = off > most ? most / off : 1;
+  p.vx += dx * k;
+  p.vy += dy * k;
+}
+
 /** needed: someone else is hurt whom this player's prayer would mend. */
 export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionMap, dt: number, events: SimEvent[], needed = false): void {
   const cls = kitOf(p);
@@ -42,6 +56,8 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
       const speed = roll.speed * (1 - 0.72 * (p.actionTime / roll.duration) ** 1.5);
       map.move(p, Math.cos(p.rollDir) * speed * dt, Math.sin(p.rollDir) * speed * dt);
       p.moving = false;
+      // They come up out of it already on their way.
+      [p.vx, p.vy] = [Math.cos(p.rollDir) * cls.speed * 0.6, Math.sin(p.rollDir) * cls.speed * 0.6];
       return;
     }
     setAction(p, 'idle');
@@ -49,6 +65,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   }
 
   if (p.action === 'stagger') {
+    p.vx = p.vy = 0;
     if (p.actionTime < p.staggerFor) return;
     setAction(p, 'idle');
   }
@@ -168,6 +185,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   }
   const speed = p.action === 'attack' || p.action === 'skill' ? cls.speed * 0.35 : p.action === 'drink' || p.action === 'charge' ? cls.speed * 0.32 : p.action === 'block' ? cls.blockSpeed : cls.speed;
   const pace = speed * (p.fury > 0 ? 1.18 : 1) * (p.curse?.id === 'leaden' ? 0.84 : 1);
-  walk(p, map, mx * pace, my * pace, dt);
+  stride(p, mx * pace, my * pace, dt);
+  walk(p, map, p.vx, p.vy, dt);
   if (p.action === 'idle' || p.action === 'move') setAction(p, p.moving ? 'move' : 'idle');
 }

@@ -1,6 +1,6 @@
 /**
- * Names each file of public/assets after what is in it, in the build: knight-0.webp becomes
- * knight-0-1a2b3c4d.webp. Browsers keep pictures for a while, and under one name they would
+ * Names each file of public/assets after what is in it, in the build: knight.json becomes
+ * knight-1a2b3c4d.json. Browsers keep pictures for a while, and under one name they would
  * show an old one with a new version of the game. A new name cannot be mistaken for the old.
  */
 import { createHash } from 'node:crypto';
@@ -11,33 +11,15 @@ import type { Plugin } from 'vite';
 export interface Stamped {
   from: string;
   to: string;
-  data: Uint8Array | string;
-}
-
-interface Atlas {
-  textures: { image: string }[];
-}
-
-function stamp(from: string, data: Uint8Array | string): Stamped {
-  const mark = createHash('sha256').update(data).digest('hex').slice(0, 8);
-  return { from, to: from.replace(/(\.\w+)$/, `-${mark}$1`), data };
+  data: Uint8Array;
 }
 
 export function stampAll(files: { name: string; data: Uint8Array }[]): Stamped[] {
-  const isAtlas = (name: string) => name.endsWith('.json');
-  const pictures = files.filter((f) => !isAtlas(f.name)).map((f) => stamp(f.name, f.data));
-  const names = new Map(pictures.map((p) => [p.from, p.to]));
-  // An atlas says which pictures it is for, so a new picture gives it a new name too, and neither is ever used with an old one of the other.
-  const atlases = files.filter((f) => isAtlas(f.name)).map((f) => {
-    const atlas = JSON.parse(new TextDecoder().decode(f.data)) as Atlas;
-    for (const t of atlas.textures) {
-      const to = names.get(t.image);
-      if (!to) throw new Error(`${f.name} wants ${t.image}, which is not there`);
-      t.image = to;
-    }
-    return stamp(f.name, JSON.stringify(atlas));
+  // No file asks for another by name, so each one's name depends only on what is in it.
+  return files.map((f) => {
+    const mark = createHash('sha256').update(f.data).digest('hex').slice(0, 8);
+    return { from: f.name, to: f.name.replace(/(\.\w+)$/, `-${mark}$1`), data: f.data };
   });
-  return [...pictures, ...atlases];
 }
 
 export const readAssets = (folder: string): { name: string; data: Uint8Array }[] => readdirSync(folder).map((name) => ({ name, data: readFileSync(join(folder, name)) }));

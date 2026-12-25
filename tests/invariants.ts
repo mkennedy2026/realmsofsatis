@@ -43,7 +43,7 @@ function uncannyThings(sim: Simulation, events: readonly SimEvent[]): string | n
   for (const t of s.things) if (!isFloor(d, Math.floor(t.x), Math.floor(t.y))) return `a ${t.kind} in the wall at ${t.x},${t.y}`;
   for (const spot of d.puzzles) {
     const now = s.puzzles[spot.id];
-    if (now.step < 0 || now.step > Math.max(1, spot.order.length) || now.left < 0 || now.rest < 0) return `puzzle gone wrong ${JSON.stringify(now)}`;
+    if (now.step < 0 || now.left < 0 || now.rest < 0 || (spot.kind === 'bells' && now.step > spot.order.length)) return `puzzle gone wrong ${JSON.stringify(now)}`;
     if (!now.solved && s.chests.some((c) => c.roomId === spot.roomId && c.open)) return `the chest of an unsolved puzzle is open`;
   }
   for (const [a, b] of d.forks) {
@@ -93,8 +93,8 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
       const { base } = p.gear[slot];
       if (BASES[base].slot !== slot || !usable(base, p.classId)) return `${at}: a ${p.classId} has a ${base} in the ${slot} hand`;
     }
-    if (p.maxHp !== kitOf(p).maxHp + (p.boons.includes('heart') ? 30 : 0) - p.toll) return `${at}: ${p.playerId} should not have ${p.maxHp} health`;
-    if (p.maxStamina !== kitOf(p).maxStamina + (p.boons.includes('lungs') ? 30 : 0)) return `${at}: ${p.playerId} should not have ${p.maxStamina} stamina`;
+    if (p.maxHp !== kitOf(p).maxHp + (p.boons.includes('heart') ? 20 : 0) - p.toll) return `${at}: ${p.playerId} should not have ${p.maxHp} health`;
+    if (p.maxStamina !== kitOf(p).maxStamina + (p.boons.includes('lungs') ? 20 : 0)) return `${at}: ${p.playerId} should not have ${p.maxStamina} stamina`;
   }
   if (new Set(s.read).size !== s.read.length) return `${at}: a note was found twice`;
   if (s.bolts.length > 40) return `${at}: ${s.bolts.length} bolts in the air`;

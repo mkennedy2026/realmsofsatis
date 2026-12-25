@@ -1,0 +1,263 @@
+/** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
+import { carry, finish, settle } from '../meta/profile';
+import { LocalSession } from '../net/session';
+import { RISE_TIME } from '../sim/ai';
+import { ENEMIES } from '../sim/data/enemies';
+import { isPlain, kitOf } from '../sim/items';
+import { begun } from '../sim/things';
+import type { ClassId, EnemyState, Gear, PlayerState, SimEvent } from '../sim/types';
+import { type Mood, Sound } from './audio/sound';
+import { Hud } from './hud/hud';
+import { Controls } from './input/controls';
+import type { Homecoming } from './menu/menu';
+import { change, depart, progress, startingGear, unlocked } from './progress';
+import { saveSettings, settings } from './settings';
+import type { CastId } from './world/cast';
+import { dropsIn } from './world/figure';
+import type { WorldView } from './world/view';
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+/** Canvas pixels per CSS pixel: sharp on dense screens without drawing needless millions. */
+const density = (): number => Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 1440 / window.innerHeight, 2560 / window.innerWidth));
+const FOES = [...Object.keys(ENEMIES), 'mimic'] as CastId[];
+
+export class Game {
+  session: LocalSession;
+  readonly controls: Controls;
+  readonly audio: Sound;
+  /** False while the title screen is up. */
+  started = false;
+  /** What the last run came to, once it is over. */
+  home: Homecoming | null = null;
+  paused = false;
+  /** A level is being put up: nothing moves and nothing new is drawn. */
+  busy = true;
+  /** A run has been set out on, and not yet come home from. */
+  private out = false;
+  private readonly hud: Hud;
+  private loud = 0.8;
+  private last = 0;
+  private slow = 0;
+  private density = density();
+
+  constructor(
+    readonly view: WorldView,
+    private readonly over: HTMLCanvasElement,
+  ) {
+    this.session = new LocalSession(1, settings.classId, startingGear(settings.classId), unlocked());
+    this.audio = new Sound(this.session.dungeon);
+    this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
+    this.controls = new Controls(over, () => this.unit(), () => this.density);
+    this.fit();
+    this.hud = new Hud(over, this);
+    window.addEventListener('resize', () => this.fit());
+    document.addEventListener('visibilitychange', () => this.audio.sleep(document.hidden));
+  }
+
+  /** Fetches everyone, puts the level up behind the title screen and starts the clock. */
+  async start(): Promise<void> {
+    await this.view.fetch([settings.classId, ...FOES]);
+    this.view.stage.setZoom(settings.fov);
+    await this.enter();
+    this.hud.open();
+    requestAnimationFrame(this.frame);
+  }
+
+  private async enter(): Promise<void> {
+    this.busy = true;
+    await this.view.enter(this.session.dungeon);
+    this.audio.dungeon = this.session.dungeon;
+    this.show();
+    this.busy = false;
+  }
+
+  /** Draws everything afresh from the state as it now is. */
+  show(): void {
+    this.view.reset(this.session.state, this.me());
+  }
+
+  private fit(): void {
+    this.density = density();
+    this.over.width = Math.round(window.innerWidth * this.density);
+    this.over.height = Math.round(window.innerHeight * this.density);
+    this.view.stage.resize();
+  }
+
+  /** Size of one interface unit in canvas pixels. */
+  unit(): number {
+    const short = Math.min(window.innerWidth, window.innerHeight);
+    return this.density * clamp(short / 720, 0.84, 1.3);
+  }
+
+  /** Where a spot of the world is on the display, in its canvas's pixels. */
+  screenOf(x: number, h: number, y: number): { x: number; y: number } {
+    const at = this.view.stage.project(x, h, y);
+    return { x: at.x * this.density, y: at.y * this.density };
+  }
+
+  /** Whether the figure for a class is here to be shown. */
+  async fetch(classId: ClassId): Promise<boolean> {
+    try {
+      await this.view.fetch([classId]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  me(): PlayerState {
+    return this.session.state.players.find((p) => p.playerId === this.session.localId)!;
+  }
+
+  /** Off, or back to where it was. */
+  toggleSound(): boolean {
+    if (settings.volume > 0) this.loud = settings.volume;
+    this.setVolume(settings.volume > 0 ? 0 : this.loud);
+    return settings.volume > 0;
+  }
+  setVolume(v: number): void {
+    settings.volume = v;
+    this.audio.setVolume(v);
+    saveSettings();
+  }
+  setMusic(v: number): void {
+    settings.music = v;
+    this.audio.setMusic(v);
+    saveSettings();
+  }
+  /** How far back the eye stands, 0..1. */
+  setFov(v: number): void {
+    settings.fov = v;
+    this.view.stage.setZoom(v);
+    saveSettings();
+  }
+
+  /** Back to an untouched dungeon behind the title screen. */
+  async leave(): Promise<void> {
+    if (this.out) change(settle); // whatever was in the purse comes home
+    this.out = false;
+    this.started = false;
+    await this.begin(startingGear(settings.classId));
+  }
+
+  /** A new game at the chosen difficulty. */
+  async restart(): Promise<void> {
+    this.audio.unlock();
+    this.home = null;
+    await this.begin(depart(settings.classId));
+    this.started = true;
+    this.out = true;
+    this.controls.swallow();
+  }
+
+  /** In the camp, after a word with one of the traders: whoever is chosen now, with what they have now. */
+  refit(): void {
+    if (begun(this.session.state)) return;
+    this.session.refit(settings.classId, depart(settings.classId), unlocked());
+    this.show();
+  }
+
+  private async begin(gear: Gear): Promise<void> {
+    this.paused = false;
+    this.session.restart(settings.difficulty, settings.classId, gear, unlocked());
+    await this.enter();
+  }
+
+  /** The boss, while he is up and fighting, or all of them if there are two: how much is left of them, out of how much. */
+  boss(): { name: string; hp: number; maxHp: number; enraged: boolean } | null {
+    const { enemies } = this.session.state;
+    const up = enemies.find((e) => ENEMIES[e.type].boss && e.targetId !== null && e.action !== 'dead');
+    if (!up) return null;
+    const all = enemies.filter((e) => e.type === up.type && e.roomId === up.roomId);
+    const sum = (of: (e: EnemyState) => number) => all.reduce((n, e) => n + of(e), 0);
+    const { name } = ENEMIES[up.type];
+    return { name: all.length > 1 ? `${name}s` : name, hp: sum((e) => Math.max(0, e.hp)), maxHp: sum((e) => e.maxHp), enraged: all.some((e) => e.enraged && e.action !== 'dead') };
+  }
+
+  private mood(): Mood {
+    if (!this.started) return 'none';
+    if (this.boss()) return 'captain';
+    const me = this.me();
+    const hunted = this.session.state.enemies.some((e) => e.action !== 'dead' && e.targetId !== null && Math.hypot(e.x - me.x, e.y - me.y) < 13);
+    return hunted ? 'fight' : 'explore';
+  }
+
+  private readonly frame = (now: number): void => {
+    requestAnimationFrame(this.frame);
+    const passed = this.last ? (now - this.last) / 1000 : 0;
+    this.last = now;
+    // The real time since the last frame, but never a great leap after a stall.
+    const dt = Math.min(passed, 0.1);
+    if (this.busy) return;
+    this.step(dt);
+    // A machine that cannot keep up is asked for less.
+    this.slow = passed > 0.028 && passed < 0.25 ? this.slow + passed : Math.max(0, this.slow - passed * 2);
+    if (this.slow > 3) {
+      this.view.stage.ease();
+      this.slow = 0;
+    }
+  };
+
+  /** One frame of the game. */
+  step(dt: number): void {
+    const { session, view, controls } = this;
+    let me = this.me();
+    const playing = this.started && !this.paused;
+    if (playing) {
+      const at = session.positionOf(me);
+      const { attack } = kitOf(me);
+      const reach = attack.ranged ? Math.min(8, attack.reach) : 0;
+      const under = (px: number, py: number) => view.stage.under(px / this.density, py / this.density, 1) ?? at;
+      const input = controls.read(at.x, at.y, under, session.state.enemies, reach, (e) => session.map.clearShot(me.x, me.y, e.x, e.y));
+      const { events, consumed } = session.update(dt, input);
+      if (consumed) controls.consumed();
+      for (const ev of events) this.react(ev);
+    } else {
+      controls.consumed();
+    }
+    me = this.me();
+    const at = session.positionOf(me);
+    const lead = { x: 0, y: 0 };
+    if (!controls.touch && playing) {
+      // Lean a little towards where you are looking.
+      const { metre } = view.stage;
+      lead.x = clamp((controls.pointer.x / this.density - window.innerWidth / 2) / metre, -9, 9) * 0.14;
+      lead.y = clamp((controls.pointer.y / this.density - window.innerHeight / 2) / metre, -7, 7) * 0.14;
+    }
+    const passed = this.paused ? 0 : dt;
+    view.update(
+      {
+        state: session.state,
+        me,
+        at: (e) => session.positionOf(e),
+        boltAt: (b) => session.positionOfBolt(b),
+        late: session.late,
+        clear: (x0, y0, x1, y1) => session.map.clearShot(x0, y0, x1, y1),
+        lead,
+        tells: session.state.difficulty === 'squire',
+      },
+      passed,
+    );
+    this.audio.update(dt, at, [...session.state.players, ...session.state.enemies], !this.started || this.paused, this.mood(), this.view.steps);
+    view.render();
+    this.hud.update();
+  }
+
+  private react(ev: SimEvent): void {
+    const { state } = this.session;
+    const me = this.me();
+    this.view.react(ev, state, me);
+    this.audio.handle(ev, state);
+    if (ev.type === 'rise') {
+      const who = state.enemies.find((e) => e.id === ev.actorId);
+      if (who && dropsIn(who, this.view.fixtures.inWater(ev))) setTimeout(() => this.audio.play('stepHeavy', ev, 1.6), RISE_TIME * 980);
+    }
+    if (ev.type === 'coins' || ev.type === 'bought') change((p) => carry(p, me.coins));
+    else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
+      this.out = false;
+      const came = change((p) => finish(p, me.coins, ev.type === 'victory'));
+      this.home = { ...came, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
+    }
+    this.hud.onSim(ev);
+  }
+}

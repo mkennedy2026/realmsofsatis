@@ -1,6 +1,6 @@
 # Realms of Satis
 
-A top-down medieval dungeon crawler, built with Phaser and TypeScript.
+A top-down medieval dungeon crawler, built with three.js and TypeScript.
 Four classes, one drowned keep in a black pine wood, and everything in it trying to kill you.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
@@ -140,7 +140,7 @@ npm run build      # type-check and build into dist/
 
 ```
 src/
-  sim/        the game itself: no Phaser, no DOM, no clock of its own
+  sim/        the game itself: no drawing, no DOM, no clock of its own
     world.ts      Simulation: takes everyone's input, advances one tick, returns events
     combat.ts     swings, shields, armour, stagger
     player.ts     movement and actions for a player
@@ -167,7 +167,7 @@ src/
                   dutches.ts (the level itself)
   meta/       what is kept between runs: coins, unlocks and the save code. Also no DOM
   net/        Session: the only thing the client talks to
-  client/     Phaser: drawing, lighting, HUD, input; the menu and the camp; sound
+  client/     three.js: the 3D world (world/), the HUD (hud/), input; the menu and the camp; sound
 tools/art/    Blender scripts that model and render every figure and prop
 tests/        rules and stress tests
 ```
@@ -193,8 +193,8 @@ network.
 
 **A new class.** Add its numbers to `sim/data/classes.ts` and its id to `ClassId`,
 model it bare-handed in `tools/art/characters.py`, say what it carries in `CARRIES` in
-`tools/art/arms.py`, then add its sheet to `client/render/frames.ts`, its height to
-`actors.ts` and its picture with `render_portraits.py`. A class has a shield or a `skill`, and may shoot (`ranged`).
+`tools/art/arms.py`, bake it with `tools/art/bake_figures.py` and render its picture with
+`render_portraits.py`. A class has a shield or a `skill`, and may shoot (`ranged`).
 
 **A new enemy or a boss.** Add an entry to `sim/data/enemies.ts` and place it in a
 room. A foe can have several attacks (`moves`), shaped as an arc, a slam, a charge, a whirl or a throw.
@@ -218,17 +218,11 @@ them can be reached; `DUNGEONS=500 npx vitest run tests/generate.test.ts` checks
 
 **A new weapon, shield, focus or quiver.** Add it to `BASES` in `sim/data/arms.ts` and model
 it in `tools/art/arms.py`: in `BUILD`, in the same place in the order, in `CARRIES`, and in
-`hold` if it is not held like the others. Render its picture for the menus (`render_arms.py`),
-the title screen (`render_portraits.py`) and each class that carries it
-(`render_characters.py knight_flail`, then `pack.py knight_flail`). Menus, drops, names and
-what is seen in their hands follow from that; a test says if a sheet is missing. Rarities, traits and what each foe drops are in the same file, and the
-words names are made of are in `sim/data/names.ts`. Everything that asks what a player can
-do asks `kitOf(player)`, which is the class's numbers with the gear applied.
-
-**Anything else to wear.** A figure is drawn in layers: the class bare-handed, and each
-thing it carries on a sheet of its own with the same frames, cut where the figure hides it.
-A helmet or a cloak would be one more slot, one more layer in `client/render/actors.ts` and
-one more sheet for each.
+`hold` if it is not held like the others. Then bake the arms sheet (`bake_arms.py`) and render its
+picture for the menus (`render_arms.py`). Menus, drops, names and what is seen in their hands follow
+from that. Rarities, traits and what each foe drops are in the same file, and the words names are
+made of are in `sim/data/names.ts`. Everything that asks what a player can do asks `kitOf(player)`,
+which is the class's numbers with the gear applied.
 
 **Things kept between runs.** `meta/profile.ts` holds all of it and knows nothing of
 browsers, so a server could keep it instead; `client/progress.ts` puts it in the browser's
@@ -240,26 +234,11 @@ and it means that a server must not trust one.
 
 ## Rebuilding the art
 
-The rendered images are already in `public/assets` (a build adds a mark to each name that
-changes with its contents, see `tools/stamp.ts`), so this is only needed if a
-model changes. It needs Python 3.11 or newer with `bpy` (Blender as a module),
-`numpy` and `Pillow`.
-
-```bash
-cd tools/art
-python3 render_environment.py
-python3 render_characters.py   # every character and all they carry; hours on a CPU (see the file)
-python3 pack.py
-python3 render_portraits.py    # the title screen
-python3 render_arms.py         # weapons and offhands, for the menus and the floor
-python3 render_ironwork.py     # the bars that drop, and the bandits' hatchet
-python3 render_relics.py       # what the puzzles, the trader, the altar and the camp are made of
-```
-
-The scripts that modelled what is new in 1.2.0 (the Dutchman, his anchor, the sailor,
-the mimic, and the ship's props, chests and traps) were lost before they were committed.
-Their finished images are here, but running `render_environment.py` and `pack.py` again
-would overwrite `props` with a set that lacks them.
+The models and their pictures are already in `public/assets` (a build adds a mark to each name that
+changes with its contents, see `tools/stamp.ts`), so this is only needed if a model changes. It needs
+Python 3.11 or newer with `bpy` (Blender as a module), `numpy` and `Pillow`. `tools/art/bake_all.sh`
+runs all of it, which takes hours on a CPU; each `bake_*.py` script also makes one thing at a time and
+says how at its top.
 
 ## Not in this version
 
@@ -267,5 +246,5 @@ Levels 2 to 5, online play, and saving a game in progress.
 
 ## Credits
 
-[Phaser](https://phaser.io) (MIT licence) and the Cinzel typeface (SIL Open Font Licence).
+[three.js](https://threejs.org) (MIT licence) and the Cinzel typeface (SIL Open Font Licence).
 All figures, props and textures are generated by the scripts in `tools/art`.

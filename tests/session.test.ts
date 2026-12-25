@@ -19,7 +19,7 @@ describe('a game on this computer', () => {
     const shown = session.dungeon;
     session.restart('squire', 'mage');
     session.restart('lord', 'archer');
-    expect(session.dungeon).toBe(shown);
+    expect(session.dungeon.tiles).toBe(shown.tiles); // the same map, furnished for the difficulty chosen
     expect(session.state.players.map((p) => p.classId)).toEqual(['archer']);
     expect(session.state.difficulty).toBe('lord');
   });

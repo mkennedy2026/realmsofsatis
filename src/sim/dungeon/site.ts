@@ -96,6 +96,31 @@ export class Site {
     this.taken.push({ x, y, r });
   }
 
+  /** Whether something of this girth could stand here, dry and out of the way. */
+  free(x: number, y: number, r: number, gap = GAP): boolean {
+    return this.dry(x, y) && this.fits([{ x, y, r }], gap);
+  }
+
+  /** Points on a square mesh about the middle of the room that something of this girth could stand at. */
+  lattice(step: number, r: number, gap = 0.3, edge = 0.7): Spot[] {
+    const [mx, my] = [this.hub.x + 0.5, this.hub.y + 0.5];
+    const out: Spot[] = [];
+    for (let j = -8; j <= 8; j++) {
+      for (let i = -8; i <= 8; i++) {
+        const [x, y] = [mx + i * step, my + j * step];
+        if (this.room2(x, y, edge) >= edge && this.free(x, y, r, gap)) out.push({ x, y });
+      }
+    }
+    return out;
+  }
+
+  /** Tries something out without keeping it, and says what it would have taken up. */
+  trial<T>(fn: () => T): { out: T; claims: { x: number; y: number; r: number }[] } {
+    const at = this.taken.length;
+    const out = fn();
+    return { out, claims: this.taken.splice(at) };
+  }
+
   /** Several places to stand something of this girth, as far from one another as may be. */
   spread(count: number, r: number): Spot[] | null {
     const free = this.tiles.map((t) => ({ x: t.x + 0.5, y: t.y + 0.5 })).filter((p) => this.dry(p.x, p.y) && this.fits([{ ...p, r }], GAP));

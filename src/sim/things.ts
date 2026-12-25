@@ -1,5 +1,6 @@
 /** Whatever is used, bought or read, apart from chests and doors: relics, wares, altars, fountains, tablets and the trades of the camp. */
 import { BOONS } from './data/boons';
+import { HANDLED, handles } from './puzzles';
 import { ALTAR_TOLL, PRICES } from './data/coins';
 import type { Dungeon, ThingKind } from './dungeon/types';
 import { BAG, enter } from './gear';
@@ -9,15 +10,16 @@ import { choices, offer, take } from './offers';
 import type { Item, PlayerState, SimEvent, Thing, Ware, WorldState } from './types';
 
 /** How much of the floor each takes up. The rest can be walked over. A block fills its tile: see updateOpenings. */
-export const GIRTH: Partial<Record<ThingKind, number>> = { ware: 0.34, altar: 0.55, fountain: 0.7, lamp: 0.34, bell: 0.3, tablet: 0.34, station: 0.5 };
+export const GIRTH: Partial<Record<ThingKind, number>> = { ware: 0.34, altar: 0.55, fountain: 0.7, lamp: 0.34, bell: 0.3, tablet: 0.34, station: 0.5, mirror: 0.3, lens: 0.35, eye: 0.35, lever: 0.25, statue: 0.4, ossuary: 0.62, hearth: 0.34 };
 /** The least anyone may be left with by an altar. */
 const LEAST_BLOOD = 30;
 
 export function thing(state: WorldState, kind: ThingKind, x: number, y: number, roomId: number, mark = 0): Thing {
-  return { id: state.nextId++, kind, x, y, roomId, on: false, left: 0, mark, used: [], ware: null, push: 0 };
+  return { id: state.nextId++, kind, x, y, roomId, on: false, left: 0, mark, used: [], ware: null, push: 0, of: -1 };
 }
 
-export const placeThings = (d: Dungeon, state: WorldState): Thing[] => d.things.map((t) => thing(state, t.kind, t.x, t.y, t.roomId, t.mark));
+export const placeThings = (d: Dungeon, state: WorldState): Thing[] =>
+  d.things.map((t) => ({ ...thing(state, t.kind, t.x, t.y, t.roomId, t.mark), on: t.on ?? false, of: t.of ?? d.puzzles.find((p) => p.roomId === t.roomId)?.id ?? -1 }));
 
 /** A power, there for everyone to choose one of their own. */
 export function leaveRelic(state: WorldState, x: number, y: number, roomId: number, events: SimEvent[]): void {
@@ -31,6 +33,7 @@ export const begun = (state: WorldState): boolean => state.rooms.some((r) => r.i
 /** Whether there is anything here for this player. */
 export function usable(t: Thing, p: PlayerState, state: WorldState): boolean {
   if (t.kind === 'relic' || t.kind === 'altar' || t.kind === 'fountain') return !t.used.includes(p.id);
+  if (HANDLED.has(t.kind)) return handles(t, state);
   return t.kind === 'ware' ? t.ware !== null : t.kind === 'station' ? !begun(state) : t.kind === 'tablet';
 }
 

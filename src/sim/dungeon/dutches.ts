@@ -17,14 +17,15 @@ import { ALWAYS, GATEHOUSE, SOMETIMES, type RoomKind } from './kinds';
 import { Layout, type Placed, type Plan } from './layout';
 import { outline, type Side } from './shapes';
 import { Site } from './site';
-import { LAIRS, MERCHANT, PUZZLES, SHRINES, VAULTS, type SpecialKind } from './special';
-import { Tile, type Dungeon } from './types';
+import { PUZZLES } from './puzzles';
+import { LAIRS, MERCHANT, SHRINES, VAULTS, type SpecialKind } from './special';
+import { Tile, type Dungeon, type ThingSpot } from './types';
 
 const SOUTH = Math.PI / 2;
 /** How many of the rooms that are not in every dungeon this one has. */
 const OTHERS = 5;
-/** How many of the four kinds of puzzle. */
-const WORKED = 3;
+/** How many of the kinds of puzzle. */
+const WORKED = 4;
 /** Rooms that lock behind you, besides the captain's own and the den of whoever else is about. */
 const LOCKED = 3;
 /** Foes a cut above the rest, each in a room of its own, and the share of rooms that have something about them. */
@@ -168,8 +169,13 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
     site.light(kind.hanging);
   }
   // What order the bells go in is written down in some other room, if there are bells.
-  const bells = worked.findIndex((r) => special.get(r) === PUZZLES.bells);
+  const bells = b.puzzleOf('bells');
   const told = bells < 0 ? null : dice.pick(fights.filter((r) => !locked.includes(r)));
+  // And the bones the Bone Chapel wants lie in others.
+  const bones = b.puzzleOf('skulls');
+  const graves = bones < 0 ? [] : dice.shuffled(fights.filter((r) => !locked.includes(r) && r !== told)).slice(0, 3);
+  if (bones >= 0 && graves.length < 3) return null;
+  const skulls: ThingSpot[] = [];
   for (const [r, kind] of kinds) {
     const site = new Site(b, dice, r, id.get(r)!);
     kind.dress(site);
@@ -177,6 +183,11 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
       const at = site.slab();
       if (!at) return null;
       b.thing('tablet', at.x, at.y, id.get(r)!, bells);
+    }
+    if (graves.includes(r)) {
+      const at = site.page();
+      if (!at) return null;
+      skulls.push({ kind: 'skull', x: at.x, y: at.y, roomId: id.get(r)!, mark: skulls.length });
     }
     const chest = site.chest();
     if (!chest) return null;
@@ -201,6 +212,7 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
     foes.forEach((type, i) => site.foe(type, !locked.includes(r) ? 0 : i < foes.length / 2 ? 1 : 2, i === first ? elites.get(r) : undefined));
   }
   dressHall(b, hall, id.get(hall)!);
+  if (bones >= 0) b.strew(bones, skulls);
 
   for (const r of [...locked, den, hall, ...vaults]) for (const door of r.doors) b.barrier('bars', door.x0, door.y0, door.x1, door.y1, id.get(r)!);
   b.fork(id.get(vaults[0])!, id.get(vaults[1])!);
