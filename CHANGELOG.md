@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.0 (2026-12-25)
+
+A run is now something you build, and something of it stays with you.
+
+- 38 powers that change how you fight. Rooms that lock behind you, puzzles, stronger foes and cursed
+  chests leave a choice of three. They come in four families, fire, cold, blood and storm;
+  pairs turn up once you have a power of both their families, and each class has three of its own.
+  What chests held before are now called gifts, and there are ten.
+- Four puzzles, three in each dungeon: lamps against the clock, bells in an order written down
+  elsewhere, stones on plates, and a floor to remember. One of them keeps a piece of the key. All
+  can be done alone, and two people make them quicker.
+- Three lesser bosses, one in each dungeon with a piece of the key: the Warlord is back, and
+  the Bonecaller and the Iron Twins are new.
+- Risks to take or leave: cursed chests, a blood altar, two vaults of which one may be opened, foes a cut
+  above the rest, and a thief to run down.
+- Rooms with something about them: gilded, frenzied, unlit, hallowed and volatile.
+- A trader, and coins to spend there or bring home. They come from foes and chests.
+- A camp by the road, also on the title screen, where the coins of past runs buy classes, arms, powers and
+  comforts: 44 things in all. A new player starts as the knight.
+- Coins and unlocks are kept in your browser. A save code holds all of it in a line of text,
+  to keep safe or to take to another device.
+- Foes in the second half of a dungeon are tougher, and the Dutchman has more than twice the health,
+  because you will be stronger when you reach him. Near the start there are fewer of them.
+- The mage has a little more health.
+- The map marks the trader, puzzles and dens, and says what its marks mean.
+- On touch screens the buttons are there from the start, and menus fit a phone on its side.
+
 ## 1.5.0 (2026-12-25)
 
 - Every game has its own dungeon. Dutches Dungeon is put together anew each time, at three

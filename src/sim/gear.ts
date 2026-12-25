@@ -6,7 +6,7 @@ import { DIFFICULTIES } from './data/difficulty';
 import { ENEMIES } from './data/enemies';
 import { kitOf, rollItem } from './items';
 import { dist, nextRandom } from './math';
-import type { Chest, Drop, EnemyState, Item, Order, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import type { Chest, Drop, EnemyState, Item, Order, PlayerInput, PlayerState, Rarity, SimEvent, WorldState } from './types';
 
 /** How many things a bag holds, besides what is in your hands. */
 export const BAG = 12;
@@ -41,13 +41,17 @@ function layOut(state: WorldState, map: CollisionMap, from: { id: number; x: num
 
 /** What a fallen foe leaves where it fell. A boss leaves better things the more of the level has been found. */
 export function leaveSpoils(state: WorldState, map: CollisionMap, foe: EnemyState, events: SimEvent[], found = 0): void {
-  const def = SPOILS[foe.type];
-  layOut(state, map, foe, ENEMIES[foe.type].boss ? { ...def, luck: def.luck + BOLD * found, ...(found >= 1 ? { count: 3, least: 'legendary' } : {}) } : def, events);
+  const base = SPOILS[foe.type];
+  // The better for being an elite, or for having been hard to hit in the dark.
+  const mod = map.dungeon.rooms[foe.roomId].mod;
+  const more = (foe.elite ? 1.5 : 0) + (mod === 'frenzied' || mod === 'dark' ? 0.8 : 0);
+  const def = more ? { ...base, luck: base.luck + more, chance: foe.elite ? 1 : base.chance } : base;
+  layOut(state, map, foe, ENEMIES[foe.type].style === 'captain' ? { ...def, luck: def.luck + BOLD * found, ...(found >= 1 ? { count: 3, least: 'legendary' } : {}) } : def, events);
 }
 
 /** A chest of arms, tipped out in front of it. */
-export function lootChest(state: WorldState, map: CollisionMap, chest: Chest, events: SimEvent[]): void {
-  layOut(state, map, { id: -1, x: chest.x, y: chest.y + 0.75 }, CHEST_OF_ARMS, events);
+export function lootChest(state: WorldState, map: CollisionMap, chest: Chest, events: SimEvent[], least?: Rarity): void {
+  layOut(state, map, { id: -1, x: chest.x, y: chest.y + 0.75 }, least ? { chance: 1, luck: 3, least } : CHEST_OF_ARMS, events);
 }
 
 /** The nearest thing lying within `reach`. */

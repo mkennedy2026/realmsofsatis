@@ -786,5 +786,158 @@ class Archer(Rig):
         flask(self, brass)
 
 
+# --------------------------------------------------------------------------
+# The Bonecaller: old bones under a rotting robe, a ram's horns, a mantle of skulls and a sickle on a long bone
+# --------------------------------------------------------------------------
+class Bonecaller(Skeleton):
+    def __init__(self):
+        super().__init__()
+        bn = material("bone", (0.46, 0.39, 0.28))
+        horn = material("horn", (0.150, 0.115, 0.080), (0.050, 0.036, 0.024), rough=0.6, scale=22, bump=0.6, ao=0.7, contrast=0.6)
+        robe = cloth("grave_robe", (0.052, 0.066, 0.058), scale=5)
+        cord = leather("old_leather")
+        blk = flat("void", (0.003, 0.002, 0.002))
+        glow = material("grave_light", (0.10, 0.30, 0.20), rough=1, ao=0, bump=0, emission=(0.25, 1.0, 0.60), emission_strength=5)
+
+        # Horns, curling back and round beside the jaw
+        for s in (-1, 1):
+            pts, rad = [], []
+            for i in range(15):
+                t = i / 14
+                a = math.radians(70 + 330 * t)
+                r = 0.105 - 0.045 * t
+                pts.append((-0.045 + math.cos(a) * r, s * (0.070 + 0.105 * t), 0.165 + math.sin(a) * r))
+                rad.append(0.034 * (1 - t) ** 0.8 + 0.004)
+            self.add("head", tube("horn", pts, rad, horn, seg=9))
+            self.add("head", put(ellipsoid("ember", (0.011, 0.011, 0.011), glow, seg=8, rings=6), (0.106, s * 0.034, 0.148)))
+        # What is left of a robe: a long torn skirt, a cowl round the neck and a cloak that drags
+        skirt(self, "robe", robe, waist=(0.120, 0.150), hem=(0.205, 0.235), top=0.10, length=0.80, folds=9, fold=0.026, tatter=0.42)
+        self.add("chest", lathe("cowl", [(0.205, 0.070), (0.200, 0.130), (0.165, 0.195), (0.118, 0.235), (0.100, 0.250)], robe, sx=0.86, sy=1.18, cap=False, solidify=0.012, seg=28))
+        cloak(self, "shroud", robe, width=0.30, length=1.18, top=(-0.150, 0, 0.205), tatter=0.34, flare=0.18)
+        for s in "LR":
+            self.add("upper" + s, put(lathe("rag_sleeve", [(0.052, 0.0), (0.066, 0.10), (0.082, 0.23)], robe, cap=False, solidify=0.008), (0, 0, 0)))
+        # Skulls strung over the shoulders
+        for i, a in enumerate((-105, -62, -22, 22, 62, 105)):
+            r = math.radians(a)
+            x, y, z = 0.170 * math.cos(r) + 0.005, 0.255 * math.sin(r), 0.120 - 0.050 * math.cos(r)
+            k = 0.62 if i % 2 else 0.70
+            turn = (0, 14, a)
+            self.add("chest", put(ellipsoid("small_skull", (0.088 * k, 0.074 * k, 0.080 * k), bn, seg=14, rings=9), (x, y, z), turn))
+            self.add("chest", put(ellipsoid("small_jaw", (0.045 * k, 0.045 * k, 0.040 * k), bn, seg=10, rings=6), (x + 0.040 * math.cos(r), y + 0.040 * math.sin(r), z - 0.050 * k), turn))
+            for e in (-1, 1):
+                ex, ey = 0.070 * k * math.cos(r) - e * 0.030 * k * math.sin(r), 0.070 * k * math.sin(r) + e * 0.030 * k * math.cos(r)
+                self.add("chest", put(ellipsoid("small_eye", (0.018 * k, 0.018 * k, 0.018 * k), blk, seg=8, rings=5), (x + ex, y + ey, z + 0.004)))
+        self.add("chest", tube("string", [(0.165 * math.cos(math.radians(a)), 0.250 * math.sin(math.radians(a)), 0.165 - 0.050 * math.cos(math.radians(a))) for a in range(-115, 116, 10)], 0.007, cord, seg=5))
+
+        # A sickle bound to a thigh bone longer than any man's, in place of the sword
+        for o in [o for o in self.col.objects if o.parent == self.bones["weapon"]]:
+            bpy.data.objects.remove(o)
+        self.add("weapon", put(capsule("haft", 0.020, 0.017, 1.34, bn, seg=9), (0, 0, -0.42)),
+                 put(ellipsoid("knuckle", (0.040, 0.048, 0.034), bn, seg=12, rings=8), (0, 0, -0.43)),
+                 put(ellipsoid("knuckle", (0.036, 0.044, 0.032), bn, seg=12, rings=8), (0, 0, 0.92)))
+        edge = material("rust_blade", (0.20, 0.155, 0.125))
+        n = 16
+        rim, verts = [], []
+        for i in range(n + 1):
+            t = i / n
+            a = math.radians(172 - 176 * t)
+            wide = 0.062 * math.sin(math.pi * min(1, 0.16 + t * 0.84)) ** 0.7 + 0.002
+            c, s_ = math.cos(a), math.sin(a)
+            rim.append(((0.215 + c * 0.215, 0.80 + s_ * 0.235), (0.215 + c * (0.215 - wide), 0.80 + s_ * (0.235 - wide))))
+        for y in (0.007, -0.007):
+            for (ox, oz), (ix, iz) in rim:
+                verts += [(ox, y, oz), (ix, y * 0.15, iz)]
+        m = 2 * (n + 1)
+        faces = []
+        for i in range(n):
+            a = 2 * i
+            faces += [(a, a + 1, a + 3, a + 2), (m + a, m + a + 2, m + a + 3, m + a + 1), (a, a + 2, m + a + 2, m + a), (a + 1, m + a + 1, m + a + 3, a + 3)]
+        self.add("weapon", obj("sickle", verts, faces, edge, smooth=False))
+        for i in range(5):
+            self.add("weapon", lathe("binding", [(0.023, 0.78 + i * 0.022), (0.027, 0.788 + i * 0.022), (0.023, 0.796 + i * 0.022)], cord, seg=10, cap=False))
+
+
+# --------------------------------------------------------------------------
+# The Iron Twins: two brothers in one harness, bronze-trimmed, with a crest of horsehair and a long axe each
+# --------------------------------------------------------------------------
+class Twin(ArmoredKnight):
+    cloak_colour = (0.070, 0.058, 0.038)
+    tint = (1.12, 1.0, 0.84)
+
+    def __init__(self):
+        super().__init__()
+        bronze = material("bronze", (0.26, 0.155, 0.060), (0.085, 0.048, 0.022), rough=0.45, metal=0.95, scale=11, bump=0.2, ao=0.8, wear=(0.50, 0.34, 0.16), wear_amt=0.4)
+        hair = cloth("crest", (0.130, 0.020, 0.016), scale=26)
+        # A crest from brow to nape
+        for i in range(15):
+            up = math.radians(30 + i * 9.5)
+            x, z = math.cos(up) * 0.142, 0.130 + math.sin(up) * 0.128
+            self.add("head", put(ellipsoid("tuft", (0.030, 0.019, 0.070), hair, seg=8, rings=6), (x + math.cos(up) * 0.045, 0, z + math.sin(up) * 0.045), (0, 90 - math.degrees(up), 0)))
+        self.add("head", tube("comb", [(math.cos(math.radians(d)) * 0.150, 0, 0.130 + math.sin(math.radians(d)) * 0.132) for d in range(26, 172, 8)], 0.012, bronze, seg=6))
+        # Bronze over the black: gorget, belt and the edges of the shoulders
+        self.add("chest", lathe("collar", [(0.156, 0.186), (0.164, 0.200), (0.150, 0.222)], bronze, sx=0.95, sy=1.06, cap=False),
+                 lathe("girdle", [(0.158, -0.222), (0.170, -0.205), (0.170, -0.160), (0.158, -0.146)], bronze, sx=0.90, sy=1.10, cap=False),
+                 put(ellipsoid("boss", (0.018, 0.048, 0.048), bronze, seg=16, rings=8), (0.182, 0, 0.055)))
+        for s in "LR":
+            self.add("upper" + s, lathe("bronze_rim", [(0.130, 0.036), (0.137, 0.050), (0.130, 0.062)], bronze, arc=(-130, 130), solidify=0.008))
+
+    def arm(self, lt, ed):
+        wd = wood("haft", (0.085, 0.050, 0.030))
+        st = steel("axe_steel", 0.34, 0.34, 0.5)
+        self.add("weapon", put(capsule("haft", 0.0205, 0.0190, 1.62, wd, seg=9), (0, 0, -0.44)),
+                 put(ellipsoid("butt", (0.028, 0.028, 0.040), ed, seg=10, rings=7), (0, 0, -0.45)),
+                 box("socket", (0.062, 0.056, 0.200), ed, bevel=0.010, center=(0, 0, 0.98)),
+                 put(blade("spike", 0.0, 0.26, 0.022, 0.014, 0.010, st), (0, 0, 1.08)),
+                 put(ellipsoid("beak", (0.120, 0.018, 0.026), ed, seg=10, rings=7), (-0.090, 0, 1.00)))
+        prof = [(0.020, 0.905), (0.105, 0.850), (0.196, 0.775), (0.236, 0.880), (0.246, 0.985), (0.232, 1.090), (0.190, 1.190), (0.105, 1.110), (0.020, 1.055)]
+        v = [(x, 0.018 if x < 0.03 else 0.012 if x < 0.12 else 0.002, z) for x, z in prof]
+        n = len(prof)
+        v += [(x, -y, z) for x, y, z in v]
+        faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+        self.add("weapon", obj("axe", v, faces, st, smooth=False))
+
+
+# --------------------------------------------------------------------------
+# The thief: light on his feet, with somebody else's money on his back
+# --------------------------------------------------------------------------
+class Thief(Bandit):
+    hood_colour = (0.052, 0.050, 0.062)
+    gambeson_colour = (0.088, 0.080, 0.078)
+    jerkin_colour = (0.060, 0.044, 0.036)
+
+    def arm(self, iron, dl):
+        sack = cloth("sack", (0.215, 0.165, 0.095), scale=10)
+        gold = material("coin", (0.50, 0.34, 0.10), (0.20, 0.12, 0.035), rough=0.4, metal=1.0, ao=0.5)
+        rope = cloth("rope", (0.180, 0.140, 0.085), scale=30)
+
+        def lump(p):
+            return p * (1 + 0.055 * math.sin(p.x * 31 + p.z * 17) + 0.045 * math.sin(p.y * 27 + p.z * 23))
+        prof = [(0.0006, -0.215), (0.110, -0.200), (0.182, -0.120), (0.198, -0.010), (0.160, 0.105), (0.085, 0.175), (0.046, 0.200), (0.070, 0.235), (0.062, 0.262)]
+        self.add("chest", put(lathe("sack", prof, sack, seg=26, cap=False, bend=lump), (-0.265, 0.03, 0.03), (0, -18, 0)),
+                 put(lathe("neck", [(0.050, 0.186), (0.057, 0.196), (0.050, 0.208)], rope, seg=14, cap=False), (-0.265, 0.03, 0.03), (0, -18, 0)),
+                 tube("rope", [(-0.215, 0.03, 0.225), (-0.08, 0.085, 0.265), (0.085, 0.120, 0.150), (0.165, 0.095, 0.0)], 0.010, rope, seg=6))
+        # It has a hole in it
+        for x, y, z in ((-0.345, 0.115, 0.095), (-0.325, 0.140, 0.060), (-0.360, 0.090, 0.050)):
+            self.add("chest", put(lathe("coin", [(0.020, -0.003), (0.020, 0.003)], gold, seg=12, smooth=False), (x, y, z), (60, 20, 30)))
+        self.add("weapon", blade("knife", 0.055, 0.30, 0.022, 0.016, 0.007, steel("knife", 0.42, 0.3, 0.3)), box("knife_guard", (0.060, 0.020, 0.016), iron, bevel=0.005, center=(0, 0, 0.050)),
+                 put(capsule("knife_grip", 0.014, 0.013, 0.09, dl, seg=8), (0, 0, -0.050)))
+
+
+# --------------------------------------------------------------------------
+# The trader: a broad man in a patched coat, who stands still
+# --------------------------------------------------------------------------
+class Trader(Bandit):
+    hood_colour = (0.150, 0.088, 0.036)
+    gambeson_colour = (0.120, 0.060, 0.032)
+    jerkin_colour = (0.080, 0.050, 0.032)
+
+    def arm(self, iron, dl):
+        gold = material("coin", (0.50, 0.34, 0.10), (0.20, 0.12, 0.035), rough=0.4, metal=1.0, ao=0.5)
+        self.add("chest", ellipsoid("belly", (0.165, 0.185, 0.165), leather("apron", (0.150, 0.088, 0.048)), seg=22, rings=14, zmin=-0.95, zmax=0.7))
+        self.add("chest", tube("chain", [(0.150 * math.cos(math.radians(a)), 0.175 * math.sin(math.radians(a)), 0.150 - 0.10 * math.cos(math.radians(a))) for a in range(-80, 81, 10)], 0.008, gold, seg=6),
+                 put(lathe("medal", [(0.030, -0.004), (0.030, 0.004)], gold, seg=16, smooth=False), (0.170, 0, 0.040), (0, 80, 0)))
+
+
 # The four that can be played (knight, paladin, mage, archer) come with empty hands: see arms.py.
-CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord}
+CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord,
+        "bonecaller": Bonecaller, "twin": Twin, "thief": Thief, "trader": Trader}

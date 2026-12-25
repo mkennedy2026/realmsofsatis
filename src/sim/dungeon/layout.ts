@@ -156,6 +156,15 @@ export class Layout {
     return best.room;
   }
 
+  /** Fills in every room and passage dug since the lists held only these. */
+  undo(rooms: ReadonlySet<Placed>, passages: number): void {
+    const gone = [...this.rooms.filter((r) => !rooms.has(r)), ...this.passages.slice(passages)];
+    for (const r of gone) for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) this.used[y * SIZE + x] = 0;
+    const dug = new Set(this.passages.splice(passages));
+    this.rooms.splice(0, this.rooms.length, ...this.rooms.filter((r) => rooms.has(r)));
+    for (const r of this.rooms) r.doors = r.doors.filter((o) => !dug.has(o.passage));
+  }
+
   private middle(): [number, number] {
     let [x, y] = [0, 0];
     for (const r of this.rooms) {

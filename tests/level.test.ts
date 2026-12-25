@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RISE_TIME } from '../src/sim/ai';
 import { CollisionMap } from '../src/sim/collision';
 import { anchorAt, strike, untouchable } from '../src/sim/combat';
-import { BOON_IDS, type BoonId } from '../src/sim/data/boons';
+import { GIFT_IDS, type BoonId } from '../src/sim/data/boons';
 import { CUT, ENEMIES, THROW, WHIRL } from '../src/sim/data/enemies';
 import { NOTES } from '../src/sim/data/notes';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
@@ -152,10 +152,10 @@ describe('boons', () => {
 
   it('are never offered twice, and choosing nonsense does nothing', () => {
     const { sim, p } = empty(2);
-    p.boons = BOON_IDS.slice(0, 8);
+    p.boons = GIFT_IDS.slice(0, 8);
     beside(p, chest(sim, 'loot'));
     press(sim, { use: true });
-    expect([...p.offer!].sort()).toEqual(BOON_IDS.slice(8).sort());
+    expect([...p.offer!].sort()).toEqual(GIFT_IDS.slice(8).sort());
     press(sim, { choose: 2 });
     expect(p.boons).toHaveLength(8);
   });
@@ -426,9 +426,9 @@ describe('scrolls and notes', () => {
 
   it('do not stop a chest or the door from being opened', () => {
     const { sim, p } = empty();
-    for (const spot of sim.state.chests) expect(inReach(sim.state, d, spot.x, spot.y + 0.9)).toHaveProperty('chest');
+    for (const spot of sim.state.chests) expect(inReach(sim.state, d, { ...p, x: spot.x, y: spot.y + 0.9 })).toHaveProperty('chest');
     const gate = d.barriers.find((b) => b.kind === 'gate')!;
-    for (let x = gate.x0 + 0.4; x < gate.x1 + 1; x += 0.4) expect(inReach(sim.state, d, x, gate.y1 + 1.5)).toHaveProperty('gate');
+    for (let x = gate.x0 + 0.4; x < gate.x1 + 1; x += 0.4) expect(inReach(sim.state, d, { ...p, x, y: gate.y1 + 1.5 })).toHaveProperty('gate');
     expect(p.offer).toBeNull();
   });
 });

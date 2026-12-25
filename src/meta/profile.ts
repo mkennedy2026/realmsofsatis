@@ -1,0 +1,243 @@
+/**
+ * What someone keeps from one run to the next: coins, and what they have been spent on.
+ * It is kept in the player's own browser, and can be carried to another as a short code.
+ * Nothing here touches a page or a disk, so that a server could keep it instead one day.
+ */
+import { BASES, BASE_IDS, USUAL, choices, type BaseId } from '../sim/data/arms';
+import { BOONS, BOON_IDS, GIFT_IDS, POWER_IDS, type BoonId, type PowerId } from '../sim/data/boons';
+import { CLASSES, CLASS_IDS } from '../sim/data/classes';
+import { TRIUMPH } from '../sim/data/coins';
+import { PERKS, PERK_IDS, type PerkId } from '../sim/data/perks';
+import { cleanItem, plain } from '../sim/items';
+import type { ClassId, Gear, Item, Slot } from '../sim/types';
+
+export interface Profile {
+  coins: number;
+  /** All that was ever brought home. */
+  earned: number;
+  runs: number;
+  wins: number;
+  /** Everything bought. What is free from the start is not listed. */
+  owned: Unlock[];
+  /** The one thing in the strongbox. */
+  kept: Item | null;
+  /** The run under way: what is in the purse, and what was taken out of the strongbox for it. */
+  run: { coins: number; brought: Item | null } | null;
+}
+
+export type Unlock = `class:${ClassId}` | `arm:${BaseId}` | `power:${PowerId}` | `perk:${PerkId}`;
+export type UnlockKind = 'class' | 'arm' | 'power' | 'perk';
+
+const FREE_POWERS: readonly PowerId[] = ['pitch', 'scorch', 'pyre', 'bite', 'coldwake', 'hardfrost', 'wounds', 'bloodprice', 'fury', 'third', 'quick', 'gathering', 'wave', 'hallow', 'embers', 'ricochet'];
+const FREE_CLASS: ClassId = 'knight';
+const FREE_ARMS = new Set<BaseId>(CLASS_IDS.flatMap((c) => Object.values(USUAL[c])));
+
+const CLASS_PRICES: Record<ClassId, number> = { knight: 0, archer: 120, mage: 200, paladin: 300 };
+/** Lighter and heavier makes of what a class already has, and the plain powers against the ones that tie two families together. */
+const ARM_PRICE = 70;
+const POWER_PRICE = 60;
+const OWN_PRICE = 75;
+const PAIR_PRICE = 110;
+
+/**
+ * Every unlock, in the order they have in a code. New ones go at the end and none is ever
+ * taken out or moved, or old codes would turn into something else.
+ */
+export const ROLL: readonly Unlock[] = [
+  'class:archer', 'class:mage', 'class:paladin',
+  'arm:shortsword', 'arm:broadsword', 'arm:cudgel', 'arm:maul', 'arm:wand', 'arm:stave', 'arm:shortbow', 'arm:warbow',
+  'arm:buckler', 'arm:tower', 'arm:charm', 'arm:censer', 'arm:lightquiver', 'arm:bodkins',
+  'power:backdraft', 'power:cinders', 'power:blackice', 'power:shatter', 'power:butcher', 'power:roused', 'power:thunderhead', 'power:answer',
+  'power:quench', 'power:boil', 'power:wildfire', 'power:brittle', 'power:frostbite', 'power:conduit',
+  'power:whirl', 'power:relentless', 'power:wrath', 'power:iron', 'power:parting', 'power:hungry', 'power:firstblood', 'power:volley',
+  'perk:chart', 'perk:dice', 'perk:token', 'perk:ware', 'perk:strongbox',
+];
+
+export const kindOf = (u: Unlock): UnlockKind => u.slice(0, u.indexOf(':')) as UnlockKind;
+const idOf = (u: Unlock): string => u.slice(u.indexOf(':') + 1);
+
+export function priceOf(u: Unlock): number {
+  const id = idOf(u);
+  switch (kindOf(u)) {
+    case 'class': return CLASS_PRICES[id as ClassId];
+    case 'arm': return ARM_PRICE;
+    case 'perk': return PERKS[id as PerkId].price;
+    case 'power': return BOONS[id as PowerId].pair ? PAIR_PRICE : BOONS[id as PowerId].only ? OWN_PRICE : POWER_PRICE;
+  }
+}
+
+export const fresh = (): Profile => ({ coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, run: null });
+
+const free = (u: Unlock): boolean => {
+  const id = idOf(u);
+  return u === `class:${FREE_CLASS}` || (kindOf(u) === 'arm' && FREE_ARMS.has(id as BaseId)) || (kindOf(u) === 'power' && FREE_POWERS.includes(id as PowerId));
+};
+export const has = (p: Profile, u: Unlock): boolean => free(u) || p.owned.includes(u);
+
+/** What has to be had before this is any use, or null. */
+export function wants(p: Profile, u: Unlock): ClassId | null {
+  const id = idOf(u);
+  const users: readonly ClassId[] = kindOf(u) === 'arm' ? BASES[id as BaseId].for : kindOf(u) === 'power' && BOONS[id as PowerId].only ? [BOONS[id as PowerId].only!] : CLASS_IDS;
+  return users.some((c) => has(p, `class:${c}`)) ? null : users[0];
+}
+
+export type Refusal = 'had' | 'coins' | 'class';
+export function refusal(p: Profile, u: Unlock): Refusal | null {
+  if (has(p, u)) return 'had';
+  if (wants(p, u)) return 'class';
+  return p.coins < priceOf(u) ? 'coins' : null;
+}
+
+/** Spends the coins if there are enough. */
+export function buy(p: Profile, u: Unlock): boolean {
+  if (!ROLL.includes(u) || refusal(p, u)) return false;
+  p.coins -= priceOf(u);
+  p.owned.push(u);
+  return true;
+}
+
+export const classesOf = (p: Profile): ClassId[] => CLASS_IDS.filter((c) => has(p, `class:${c}`));
+export const perksOf = (p: Profile): PerkId[] => PERK_IDS.filter((id) => has(p, `perk:${id}`));
+/** What a chest or a fight may offer: every gift, and the powers that have been learned. */
+export const boonsOf = (p: Profile): BoonId[] => BOON_IDS.filter((id) => (GIFT_IDS as readonly BoonId[]).includes(id) || has(p, `power:${id as PowerId}`));
+
+/** What this class goes down with: what was asked for, as far as it is had, and the usual for the rest. */
+export function gearFor(p: Profile, classId: ClassId, wanted: Record<Slot, BaseId>, brings: boolean): Gear {
+  const get = (slot: Slot): Item => {
+    const id = wanted[slot];
+    if (brings && p.kept && BASES[p.kept.base].slot === slot && BASES[p.kept.base].for.includes(classId)) return p.kept;
+    return plain(has(p, `arm:${id}`) && choices(classId, slot).includes(id) ? id : USUAL[classId][slot]);
+  };
+  return { weapon: get('weapon'), offhand: get('offhand') };
+}
+
+/** Whoever set out with something from the strongbox has it with them, and not in the box. */
+export function setOut(p: Profile, brings: boolean): void {
+  settle(p);
+  p.run = { coins: 0, brought: brings ? p.kept : null };
+  if (brings) p.kept = null;
+}
+
+/** Remembers what is in the purse, in case the page is closed. */
+export function carry(p: Profile, coins: number): void {
+  if (p.run) p.run.coins = Math.max(0, Math.floor(coins));
+}
+
+/** A run that was broken off. Its coins come home, and what was brought goes back in the box. */
+export function settle(p: Profile): number {
+  if (!p.run) return 0;
+  const { coins, brought } = p.run;
+  p.run = null;
+  p.coins += coins;
+  p.earned += coins;
+  p.kept ??= brought;
+  return coins;
+}
+
+/** A run that was seen through, one way or the other. Returns what it came to. */
+export function finish(p: Profile, coins: number, won: boolean): { purse: number; triumph: number } {
+  const [purse, triumph] = [Math.max(0, Math.floor(coins)), won ? TRIUMPH : 0];
+  p.run = null;
+  p.coins += purse + triumph;
+  p.earned += purse + triumph;
+  p.runs++;
+  if (won) p.wins++;
+  return { purse, triumph };
+}
+
+/** Puts something in the strongbox, in place of whatever is there. */
+export function keep(p: Profile, item: Item | null): void {
+  if (has(p, 'perk:strongbox')) p.kept = item && cleanItem(item);
+}
+
+const MOST = 9_999_999;
+const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(MOST, Math.max(0, Math.floor(v))) : 0);
+
+/** Makes a profile out of whatever was saved, by this version or any other. */
+export function cleanProfile(raw: unknown): Profile {
+  if (typeof raw !== 'object' || raw === null) return fresh();
+  const r = raw as Record<string, unknown>;
+  const run = typeof r.run === 'object' && r.run !== null ? (r.run as Record<string, unknown>) : null;
+  const owned = Array.isArray(r.owned) ? ROLL.filter((u) => (r.owned as unknown[]).includes(u)) : [];
+  return {
+    coins: count(r.coins), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
+    owned, kept: cleanItem(r.kept), run: run && { coins: count(run.coins), brought: cleanItem(run.brought) },
+  };
+}
+
+const PREFIX = 'SATIS1-';
+
+/** FNV-1a: enough to catch a code with a letter missing. */
+function sum(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36).padStart(7, '0');
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function pack(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    const chars = Math.min(4, bytes.length - i + 1);
+    for (let k = 0; k < chars; k++) out += LETTERS[(n >> (18 - 6 * k)) & 63];
+  }
+  return out;
+}
+function unpack(text: string): Uint8Array | null {
+  const out: number[] = [];
+  let [bits, held] = [0, 0];
+  for (const c of text) {
+    const v = LETTERS.indexOf(c);
+    if (v < 0) return null;
+    bits = ((bits << 6) | v) & 0xffff;
+    held += 6;
+    if (held >= 8) out.push((bits >> (held -= 8)) & 255);
+  }
+  return Uint8Array.from(out);
+}
+
+/** The whole of it as something short enough to paste into a message. A run under way is counted as if it stopped here. */
+export function toCode(profile: Profile): string {
+  const p = cleanProfile(profile);
+  settle(p);
+  const marks = ROLL.map((u) => (p.owned.includes(u) ? '1' : '0')).join('').replace(/0+$/, '');
+  const hex = (marks.match(/.{1,4}/g) ?? []).map((four) => parseInt(four.padEnd(4, '0'), 2).toString(16)).join('');
+  const { kept } = p;
+  const item = kept ? [kept.base, kept.rarity, kept.name, kept.weight, kept.rolls, kept.traits.map((t) => [t.id, t.value])] : 0;
+  const body = pack(new TextEncoder().encode(JSON.stringify([p.coins, p.earned, p.runs, p.wins, hex, ...(item ? [item] : [])])));
+  return `${PREFIX}${body}.${sum(body)}`;
+}
+
+/** Null if it is not a code, or part of it is missing. */
+export function fromCode(text: string): Profile | null {
+  const code = text.replace(/\s+/g, '');
+  const [body, check, more] = code.startsWith(PREFIX) ? code.slice(PREFIX.length).split('.') : [];
+  if (!body || more !== undefined || check !== sum(body)) return null;
+  const bytes = unpack(body);
+  if (!bytes) return null;
+  try {
+    const list: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(list) || typeof list[4] !== 'string' || !/^[0-9a-f]*$/.test(list[4])) return null;
+    const [coins, earned, runs, wins, hex, item] = list as [unknown, unknown, unknown, unknown, string, unknown];
+    const marks = [...hex].map((h) => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
+    const i = Array.isArray(item) ? item : null;
+    const kept = i && { base: i[0], rarity: i[1], name: i[2], weight: i[3], rolls: i[4], traits: Array.isArray(i[5]) ? i[5].map((t: unknown) => (Array.isArray(t) ? { id: t[0], value: t[1] } : t)) : [] };
+    return cleanProfile({ coins, earned, runs, wins, owned: ROLL.filter((_, k) => marks[k] === '1'), kept });
+  } catch {
+    return null;
+  }
+}
+
+/** What there is to buy, for the pages that sell it. */
+export const ARMS_FOR_SALE = BASE_IDS.filter((id) => !FREE_ARMS.has(id));
+export const POWERS_FOR_SALE = POWER_IDS.filter((id) => !FREE_POWERS.includes(id));
+export const unlockName = (u: Unlock): string => {
+  const id = idOf(u);
+  switch (kindOf(u)) {
+    case 'class': return CLASSES[id as ClassId].name;
+    case 'arm': return BASES[id as BaseId].name;
+    case 'power': return BOONS[id as PowerId].name;
+    case 'perk': return PERKS[id as PerkId].name;
+  }
+};

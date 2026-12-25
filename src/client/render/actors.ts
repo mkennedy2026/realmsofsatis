@@ -6,15 +6,17 @@ import { attackOf, attackPhase } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { dist } from '../../sim/math';
 import type { Entity, PlayerState, Slot } from '../../sim/types';
-import { RISE, SPRITE_SCALE, TILE } from '../config';
+import { ELITE_COLORS, RISE, SPRITE_SCALE, TILE } from '../config';
 import { frameName, heldSheet, sheetOf, sheetWith } from './frames';
 import type { Wardrobe } from './wardrobe';
 
 /** Rough height of each figure in metres, for placing health bars. */
-export const HEIGHT: Record<string, number> = { knight: 1.9, paladin: 1.9, mage: 1.85, archer: 1.8, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6, mimic: 1.35, sailor: 1.75, dutchman: 2.5 };
+export const HEIGHT: Record<string, number> = { knight: 1.9, paladin: 1.9, mage: 1.85, archer: 1.8, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6, mimic: 1.35, sailor: 1.75, dutchman: 2.5, twin: 2.3, bonecaller: 2.4, thief: 1.65 };
+/** How much larger than its kind an elite is drawn. */
+const GROWN = 1.13;
 
 export function headHeight(e: Entity): number {
-  return HEIGHT[sheetOf(e)] * RISE * TILE + 16;
+  return HEIGHT[sheetOf(e)] * RISE * TILE * (e.kind === 'enemy' && e.elite ? GROWN : 1) + 16;
 }
 
 /** Pixels of leg that wading hides. */
@@ -26,7 +28,7 @@ const ROOF = 260;
 const LETS_GO = 0.45;
 
 /** The dead climb out of the ground. The living wait overhead. */
-export const dropsIn = (e: Entity, inWater: boolean): boolean => e.kind === 'enemy' && !inWater && e.type !== 'skeleton' && e.type !== 'sailor';
+export const dropsIn = (e: Entity, inWater: boolean): boolean => e.kind === 'enemy' && !inWater && e.type !== 'skeleton' && e.type !== 'sailor' && e.type !== 'bonecaller';
 
 /** How far off the ground someone is, in pixels. */
 function height(e: Entity, inWater: boolean): number {
@@ -50,6 +52,10 @@ export class ActorView {
   private readonly ring?: Phaser.GameObjects.Ellipse;
   /** The cold light that hangs about the Dutchman. */
   private readonly aura?: Phaser.GameObjects.Image;
+  /** The glow an elite stands in, and the ring about its feet. */
+  private readonly mark?: { glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Ellipse };
+  /** Flames on whoever is burning. */
+  private blaze?: Phaser.GameObjects.Sprite;
   /** 0 when faded into the fog, 1 when all there. */
   private solid = 1;
   /** Whether some of it is hidden under water at the moment. */
@@ -65,12 +71,19 @@ export class ActorView {
     private readonly wardrobe: Wardrobe,
   ) {
     this.shadow = scene.add.image(0, 0, 'shadow').setDisplaySize(e.radius * TILE * 2.7, e.radius * TILE * 1.7);
-    const layer = () => scene.add.sprite(0, 0, sheetOf(e)).setOrigin(0.5, 0.75).setScale(SPRITE_SCALE);
+    const layer = () => scene.add.sprite(0, 0, sheetOf(e)).setOrigin(0.5, 0.75).setScale(SPRITE_SCALE * (e.kind === 'enemy' && e.elite ? GROWN : 1));
     this.sprite = layer();
     if (e.kind === 'player') this.held = { offhand: layer(), weapon: layer() };
     this.layers = [this.sprite, ...Object.values(this.held)];
     if (e.kind === 'enemy' && e.type === 'dutchman') {
       this.aura = scene.add.image(0, 0, 'mist').setBlendMode(Phaser.BlendModes.ADD).setTint(0x3f8f8c).setScale(0.75, 0.85);
+    }
+    if (e.kind === 'enemy' && e.elite) {
+      const color = ELITE_COLORS[e.elite];
+      this.mark = {
+        glow: scene.add.image(0, 0, 'shine').setBlendMode(Phaser.BlendModes.ADD).setTint(color).setScale(0.85, 1.05),
+        ring: scene.add.ellipse(0, 0, e.radius * TILE * 3, e.radius * TILE * 2.1).setStrokeStyle(2, color, 0.75),
+      };
     }
     if (isLocal) {
       // Find yourself in a dark room.
@@ -86,7 +99,7 @@ export class ActorView {
   hide(): void {
     if (this.away) return;
     this.away = true;
-    for (const part of [...this.layers, this.shadow, this.aura, this.ring]) part?.setVisible(false);
+    for (const part of [...this.layers, this.shadow, this.aura, this.ring, this.mark?.glow, this.mark?.ring, this.blaze]) part?.setVisible(false);
   }
 
   update(e: Entity, pos: { x: number; y: number }, seconds: number, dt: number, inWater = false): void {
@@ -131,6 +144,9 @@ export class ActorView {
       ?.setPosition(x, y - 44)
       .setDepth(y - 0.4)
       .setAlpha(dead ? Math.max(0, 0.6 - e.actionTime * 0.4) : this.solid * (0.52 + 0.1 * Math.sin(seconds * 2.4)));
+    this.mark?.glow.setPosition(x, y - 40).setDepth(y - 0.6).setVisible(!dead && e.action !== 'sunk').setAlpha(this.solid * (1 - under) * (0.4 + 0.1 * Math.sin(seconds * 3.1)));
+    this.mark?.ring.setPosition(x, y + 2).setDepth(y - 0.7).setVisible(!dead && e.action !== 'sunk').setAlpha(this.solid * (1 - under));
+    this.burn(e, x, y - up, seconds, dead);
     this.ring?.setPosition(x, y + 2).setDepth(y - 0.5).setVisible(!dead);
 
     this.flash -= dt;
@@ -138,9 +154,20 @@ export class ActorView {
     if (this.flash <= 0) {
       const worn = dead ? Math.max(130, 255 - Math.max(0, e.actionTime - 2) * 60) : 255;
       const cold = e.kind === 'enemy' && e.chill > 0 && !dead;
-      [tint, mode] = [cold ? 0x8fa9c4 : Phaser.Display.Color.GetColor(worn, worn, worn), Phaser.TintModes.MULTIPLY];
+      const alight = e.kind === 'enemy' && e.burn > 0 && !dead;
+      [tint, mode] = [cold ? 0x8fa9c4 : alight ? 0xffc49a : Phaser.Display.Color.GetColor(worn, worn, worn), Phaser.TintModes.MULTIPLY];
     }
     for (const l of this.layers) l.setTint(tint).setTintMode(mode);
+  }
+
+  private burn(e: Entity, x: number, y: number, seconds: number, dead: boolean): void {
+    const alight = e.kind === 'enemy' && e.burn > 0 && !dead && e.action !== 'sunk' && this.solid > 0.5;
+    if (!alight) return void this.blaze?.setVisible(false);
+    if (!this.blaze) {
+      this.blaze = this.sprite.scene.add.sprite(x, y, 'flame').setOrigin(0.5, 0.94);
+      this.blaze.play({ key: 'burn', startFrame: e.id % 10 });
+    }
+    this.blaze.setVisible(true).setPosition(x + Math.sin(seconds * 6 + e.id) * 2, y - 12).setDepth(y + 0.3).setAlpha(0.72).setScale(0.5 + 0.05 * Math.sin(seconds * 9), 0.62 + 0.09 * Math.sin(seconds * 11 + e.id));
   }
 
   /** Shows what is in their hands, the nearer of the two on top. */
@@ -163,6 +190,9 @@ export class ActorView {
     for (const l of this.layers) l.destroy();
     this.shadow.destroy();
     this.aura?.destroy();
+    this.mark?.glow.destroy();
+    this.mark?.ring.destroy();
+    this.blaze?.destroy();
     this.ring?.destroy();
   }
 }

@@ -1,5 +1,5 @@
 /** Circles against the tile grid and against the solid parts of props. */
-import { clamp } from './math';
+import { clamp, dist } from './math';
 import { type Dungeon, Tile, isFloor, tileAt } from './dungeon/types';
 
 export interface Circle {
@@ -60,6 +60,11 @@ export class CollisionMap {
     if (!this.loose.length) return fixed;
     const loose = this.loose.filter((c) => c.x + c.r >= tx && c.x - c.r <= tx + 1 && c.y + c.r >= ty && c.y - c.r <= ty + 1);
     return loose.length ? [...(fixed ?? []), ...loose] : fixed;
+  }
+
+  /** Whether nothing solid stands on any part of a tile. */
+  vacant(tx: number, ty: number): boolean {
+    return !(this.propsAt(tx, ty) ?? []).some((c) => dist(c.x, c.y, clamp(c.x, tx, tx + 1), clamp(c.y, ty, ty + 1)) < c.r - 0.02);
   }
 
   /** True if a body of this radius can stand here. */
@@ -179,6 +184,8 @@ export class CollisionMap {
     for (let guard = 0; guard < 256; guard++) {
       if (!this.isOpen(tx, ty)) return false;
       if (tx === ex && ty === ey) return true;
+      // Both ends can lie on the very edge of a tile, where there is nothing left to cross.
+      if (Math.min(mx, my) >= 1) return this.isOpen(ex, ey);
       if (mx < my) {
         mx += ddx;
         tx += sx;

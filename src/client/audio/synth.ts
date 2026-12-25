@@ -247,6 +247,17 @@ export const SOUNDS = {
   treasure: [() => finish(mix(2.2, [bell(2, 392), 0.5, 0.18], [bell(1.8, 587), 0.35, 0.34]), 0.26)],
   take: [1, 2].map((s) => () => finish(mix(0.4, [shape(filter(noise(0.26, s + 174), 'band', (t) => 700 + 900 * t, 1), swell(0.07, 0.26)), 1], [rattle(0.2, 3, s + 176, 1500, 3000, 0.04, 1), 0.35, 0.08]), 0.28)),
   buckle: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(noise(0.22, s + 180), 'low', 1300, 0.8), swell(0.05, 0.22)), 0.9], [modes(0.2, [[1240 + s * 60, 1, 0.07], [2380, 0.5, 0.05]]), 0.5, 0.17], [steel(0.3, 900, 0.2, 0.4), 0.25, 0.19]), 0.32)),
+  // A few coins dropped into a purse.
+  coins: [1, 2, 3].map((s) => () => finish(mix(0.5, ...[0, 0.05, 0.09, 0.16].map((start, i): [Samples, number, number] => [steel(0.3, 2100 + ((i * 397 + s * 211) % 900), 0.16, 0.45), 0.8 - i * 0.13, start]), [rattle(0.3, 5, s + 200, 2600, 4600, 0.03, 1.4), 0.4]), 0.3)),
+  thunder: [1, 2].map((s) => () => finish(mix(1.1, [burst(0.09, 204 + s, 'high', 1400, 0.05), 1.1], [rattle(0.22, 14, 206 + s, 900, 3800, 0.012, 1.4), 0.7], [burst(1, 208 + s, 'low', (t) => 900 * Math.exp(-t * 6) + 90, 0.6), 1, 0.02], [thump(0.6, 130, 36, 0.45), 0.7, 0.02]), 0.62)),
+  steam: [1, 2].map((s) => () => finish(shape(filter(noise(0.8, 212 + s), 'high', (t) => 1500 + 1900 * Math.exp(-t * 4)), swell(0.03, 0.8, 1.8)), 0.4)),
+  // The bells of the puzzle are this one, played at four pitches.
+  toll: [() => finish(mix(3.2, [bell(3.1, 330), 1], [steel(0.5, 1240, 0.3, 0.4), 0.14], [burst(0.04, 216, 'low', 2600, 0.02), 0.5]), 0.55)],
+  plate: [1, 2].map((s) => () => finish(mix(0.5, [thump(0.26, 150 + s * 8, 58, 0.18), 1], [shape(filter(noise(0.22, 217 + s), 'band', 480, 2), swell(0.03, 0.22)), 1.1], [modes(0.2, [[210, 1, 0.09], [472, 0.5, 0.06]]), 0.6, 0.12]), 0.5)),
+  scrape: [1, 2].map((s) => () => finish(mix(0.75, [shape(filter(noise(0.6, 220 + s), 'band', (t) => 330 + 90 * Math.sin(t * 43 + s) + 60 * Math.sin(t * 131), 3), swell(0.08, 0.62, 0.9)), 1.6], [shape(filter(noise(0.6, 222 + s), 'low', 200), swell(0.1, 0.6)), 1.2], [thump(0.2, 130, 60, 0.14), 0.7, 0.52]), 0.55)),
+  solved: [() => finish(mix(3, ...[294, 370, 440, 587].map((f, i): [Samples, number, number] => [bell(2.2, f), 0.75 - i * 0.08, i * 0.14]), [thump(0.5, 120, 45, 0.35), 0.5]), 0.46)],
+  undone: [() => finish(mix(1.6, [bell(1.5, 139), 0.9], [bell(1.4, 147), 0.8, 0.03], [rattle(1, 12, 224, 500, 1300, 0.05, 1.3), 0.35, 0.2]), 0.46)],
+  curse: [() => finish(mix(2.4, [bell(2.3, 98), 0.8], [bell(2.2, 104), 0.7, 0.05], [shape(voice(1.6, (t) => 66 - t * 9, [360, 700, 1900], 1.1, 1.2, 225), swell(0.4, 1.6)), 0.9, 0.15]), 0.6)],
   click: [() => finish(mix(0.06, [modes(0.06, [[880, 1, 0.03], [1420, 0.4, 0.02]]), 1]), 0.16)],
   drip: [0, 1].map((s) => () => finish(shape(modes(0.3, [[980 + s * 260, 1, 0.12], [1890 + s * 300, 0.35, 0.07]]), (t) => Math.min(1, t / 0.004)), 0.16)),
 } satisfies Record<string, (() => Samples)[]>;

@@ -449,13 +449,56 @@ def shoulder():
     ]
 
 
-# What a foe does when you will not come to it. Each has a sheet of its own (skeleton_trick), so that the first need not be rendered again.
-TRICKS = {"skeleton": leap, "bandit": hurl, "armored": shoulder}
+def bonecaller():
+    """He leans on the sickle's haft, reaps with it in a wide arc, flings a fistful of bones, and lifts both arms to call the dead."""
+    ready = dict(drop=0.05, chest_pitch=16, head_pitch=-18, handR=(0.26, -0.28, 0.02), weapon_yaw=10, weapon_pitch=84, handL=(0.24, 0.26, -0.06),
+                 footL=(0.10, 0.12, 0), footR=(-0.08, -0.12, 0), head_roll=5)
+    reap = [
+        (0.00, P(ready)),
+        (0.25, P(ready, chest_yaw=-48, pelvis_yaw=-12, chest_pitch=8, handR=(0.02, -0.42, 0.10), weapon_yaw=-120, weapon_pitch=16, handL=(0.36, 0.10, 0.02), footL=(0.18, 0.13, 0),
+                 footR=(-0.20, -0.14, 0), head_yaw=30, drop=0.08)),
+        (0.42, P(ready, chest_yaw=-16, chest_pitch=16, handR=(0.36, -0.30, 0.04), weapon_yaw=-52, weapon_pitch=6, handL=(0.28, 0.28, 0.0), footL=(0.30, 0.13, 0), footR=(-0.22, -0.14, 0),
+                 head_yaw=10, drop=0.11, shift=0.06, wind=0.25)),
+        (0.54, P(ready, chest_yaw=20, pelvis_yaw=8, chest_pitch=22, handR=(0.48, -0.02, 0.0), weapon_yaw=26, weapon_pitch=0, handL=(0.08, 0.38, 0.02), footL=(0.34, 0.13, 0),
+                 footR=(-0.24, -0.14, 0), head_yaw=-12, drop=0.13, shift=0.10, wind=0.4)),
+        (0.66, P(ready, chest_yaw=50, pelvis_yaw=14, chest_pitch=22, handR=(0.34, 0.20, -0.04), weapon_yaw=104, weapon_pitch=4, handL=(0.0, 0.40, 0.02), footL=(0.34, 0.13, 0),
+                 footR=(-0.24, -0.14, 0), head_yaw=-34, drop=0.13, shift=0.09, wind=0.25)),
+        (0.84, P(ready, chest_yaw=22, chest_pitch=18, handR=(0.32, 0.02, 0.0), weapon_yaw=60, weapon_pitch=46, footL=(0.22, 0.12, 0), footR=(-0.14, -0.13, 0), drop=0.09, shift=0.04)),
+        (1.00, P(ready)),
+    ]
+    fling = [
+        (0.00, P(ready)),
+        (0.25, P(ready, chest_yaw=34, chest_pitch=6, handL=(-0.14, 0.40, 0.20), handR=(0.32, -0.24, 0.04), footL=(-0.10, 0.13, 0), footR=(0.16, -0.12, 0), head_yaw=-22, drop=0.09)),
+        (0.42, P(ready, chest_yaw=0, chest_pitch=18, handL=(0.30, 0.34, 0.22), handR=(0.20, -0.32, 0.04), footL=(0.10, 0.13, 0), footR=(-0.06, -0.12, 0), drop=0.09, shift=0.05)),
+        (0.54, P(ready, chest_yaw=-24, chest_pitch=28, handL=(0.52, 0.10, 0.08), handR=(0.08, -0.38, 0.04), footL=(0.26, 0.13, 0), footR=(-0.18, -0.13, 0), head_yaw=16, drop=0.12, shift=0.09, wind=0.3)),
+        (0.70, P(ready, chest_yaw=-30, chest_pitch=28, handL=(0.42, -0.06, -0.10), handR=(0.08, -0.38, 0.02), footL=(0.26, 0.13, 0), footR=(-0.18, -0.13, 0), head_yaw=20, drop=0.12, shift=0.08)),
+        (1.00, P(ready)),
+    ]
+    call = P(ready, chest_pitch=-10, head_pitch=-30, handR=(0.16, -0.42, 0.42), weapon_yaw=-10, weapon_pitch=92, handL=(0.18, 0.44, 0.44), footL=(0.12, 0.16, 0), footR=(-0.10, -0.16, 0), drop=0.02, wind=0.2)
+    hurt = P(ready, chest_pitch=-14, chest_yaw=18, head_pitch=-26, head_roll=14, handR=(0.14, -0.42, 0.06), handL=(0.18, 0.42, 0.08), shift=-0.05, footR=(-0.26, -0.13, 0))
+    times = [0.12, 0.25, 0.42, 0.53, 0.66, 0.80, 0.92]
+    return dict(
+        idle=idle(ready, 4, 1.2), walk=walk(ready, reach=0.27, lift=0.07, lean=6, drop=0.06, twist=7, bob=0.022, arm=0.04, wind=0.12), attack1=sample(reap, times), attack2=sample(fling, times),
+        call=[call, P(call, handR=(0.14, -0.44, 0.47), handL=(0.16, 0.46, 0.49), head_pitch=-34, chest_pitch=-14, wind=0.35)], hurt=[hurt],
+        death=[("collapse", t) for t in (0.18, 0.34, 0.50, 0.66, 0.82, 1.0)],
+    )
 
-CLIPS = {"paladin": paladin, "mage": mage, "archer": archer, "crossbow": crossbow, "warlord": warlord, "knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored}
+
+def thief():
+    """Bent under a sack. He has a knife and no wish to use it."""
+    ready = dict(drop=0.10, chest_pitch=24, chest_yaw=6, handR=(0.26, -0.24, -0.06), weapon_yaw=-10, weapon_pitch=30, handL=(0.22, 0.12, 0.02), footL=(0.12, 0.13, 0), footR=(-0.12, -0.14, 0), head_pitch=-22)
+    hurt = P(ready, chest_pitch=0, chest_yaw=18, head_pitch=-22, handR=(0.16, -0.44, 0.02), handL=(0.28, 0.36, 0.06), shift=-0.06, footR=(-0.28, -0.15, 0))
+    return dict(idle=idle(ready, 4, 2.2), walk=walk(ready, reach=0.41, lift=0.17, lean=14, drop=0.11, twist=10, arm=0.09, wind=0.3), hurt=[hurt], death=topple(P(ready), back=False))
+
+
+# What a foe does when you will not come to it. Each has a sheet of its own (skeleton_trick), so that the first need not be rendered again.
+TRICKS = {"skeleton": leap, "bandit": hurl, "armored": shoulder, "twin": shoulder}
+
+CLIPS = {"paladin": paladin, "mage": mage, "archer": archer, "crossbow": crossbow, "warlord": warlord, "knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored,
+         "bonecaller": bonecaller, "twin": armored, "thief": thief}
 # How many frames of each attack belong to wind-up / strike / recovery.
-ATTACK_PHASES = {"paladin": (2, 3, 2), "mage": (2, 2, 3), "archer": (2, 2, 3), "knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3), "crossbow": (2, 2, 3), "warlord": (3, 3, 3)}
+ATTACK_PHASES = {"paladin": (2, 3, 2), "mage": (2, 2, 3), "archer": (2, 2, 3), "knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3), "crossbow": (2, 2, 3), "warlord": (3, 3, 3), "bonecaller": (2, 3, 2), "twin": (3, 3, 3)}
 # Metres covered by one full walk cycle (4 x reach); the client advances the cycle by distance, so feet never slide.
-REACH = {"paladin": (0.37, 0.20), "mage": (0.33, 0), "archer": (0.38, 0), "knight": (0.37, 0.20), "skeleton": (0.27, 0), "bandit": (0.37, 0), "armored": (0.27, 0), "crossbow": (0.35, 0), "warlord": (0.29, 0)}
+REACH = {"paladin": (0.37, 0.20), "mage": (0.33, 0), "archer": (0.38, 0), "knight": (0.37, 0.20), "skeleton": (0.27, 0), "bandit": (0.37, 0), "armored": (0.27, 0), "crossbow": (0.35, 0), "warlord": (0.29, 0), "bonecaller": (0.27, 0), "twin": (0.27, 0), "thief": (0.41, 0)}
 # Size in the world relative to a 1.8 m man.
-SCALE = {"paladin": 1.02, "mage": 1.0, "archer": 0.98, "knight": 1.0, "skeleton": 0.98, "bandit": 0.98, "armored": 1.12, "crossbow": 0.98, "warlord": 1.36}
+SCALE = {"paladin": 1.02, "mage": 1.0, "archer": 0.98, "knight": 1.0, "skeleton": 0.98, "bandit": 0.98, "armored": 1.12, "crossbow": 0.98, "warlord": 1.36, "bonecaller": 1.24, "twin": 1.18, "thief": 0.97}

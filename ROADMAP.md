@@ -8,7 +8,7 @@
 | 4 | Connect two players in one dungeon | |
 | 5 | Synchronize enemies and combat | |
 | 6 | Expand to four players | |
-| 7 | Add persistent characters and progression | |
+| 7 | Add persistent characters and progression | In the browser since 1.6.0. Accounts still to come |
 
 ## Where each stage starts
 
@@ -33,5 +33,6 @@ them. Movement prediction if it feels slow over a real connection.
 **6. Four players.** The rules are tested with up to four. What is missing is
 difficulty that scales with the party, and telling the knights apart.
 
-**7. Persistence.** Accounts, a database, and progression rules. Needs a decision
-on how players sign in.
+**7. Persistence.** What is kept, what it costs and the save code are in
+`src/meta/profile.ts`, without a browser or a disk. What is missing is accounts, a database
+and a server that keeps the record itself instead of believing the player. Needs a decision on how players sign in.

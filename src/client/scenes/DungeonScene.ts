@@ -4,13 +4,17 @@ import { LocalSession } from '../../net/session';
 import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
-import { kitOf } from '../../sim/items';
+import { isPlain, kitOf } from '../../sim/items';
 import type { Dungeon } from '../../sim/dungeon/types';
 import { RISE_TIME } from '../../sim/ai';
-import type { Bolt, EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
+import { begun } from '../../sim/things';
+import type { Bolt, EnemyState, Entity, Gear, PlayerState, SimEvent } from '../../sim/types';
 import { Sound, type Mood } from '../audio/sound';
-import { DEPTH, TILE } from '../config';
-import { saveSettings, settings, startingGear } from '../settings';
+import { DEPTH, ELITE_COLORS, TILE } from '../config';
+import { carry, finish, settle } from '../../meta/profile';
+import type { Homecoming } from '../menu/menu';
+import { change, depart, progress, startingGear, unlocked } from '../progress';
+import { saveSettings, settings } from '../settings';
 import { Controls } from '../input/controls';
 import { ActorView, dropsIn, headHeight } from '../render/actors';
 import { Effects } from '../render/effects';
@@ -18,6 +22,7 @@ import { Fixtures, type Shown } from '../render/fixtures';
 import { Ground } from '../render/ground';
 import { Lighting } from '../render/lighting';
 import { type Scenery, addScenery, makeSpot } from '../render/scenery';
+import { Things } from '../render/things';
 import { near, type View } from '../render/slices';
 import { Wardrobe } from '../render/wardrobe';
 
@@ -28,12 +33,17 @@ export class DungeonScene extends Phaser.Scene {
   readonly wardrobe = new Wardrobe(this);
   /** False while the title screen is up. */
   started = false;
+  /** What the last run came to, once it is over. */
+  home: Homecoming | null = null;
+  /** A run has been set out on, and not yet come home from. */
+  private out = false;
   paused = false;
   private readonly views = new Map<number, ActorView>();
   /** The level that is up. */
   private built: Dungeon | null = null;
   private ground!: Ground;
   private fixtures!: Fixtures;
+  private things!: Things;
   private lighting!: Lighting;
   private scenery!: Scenery;
   private effects!: Effects;
@@ -48,7 +58,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.session = new LocalSession(1, settings.classId, startingGear(settings.classId));
+    this.session = new LocalSession(1, settings.classId, startingGear(settings.classId), unlocked());
     makeSpot(this, 'shadow', 64, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0)');
     this.audio = new Sound(this.session.dungeon);
     this.build(this.session.dungeon);
@@ -70,12 +80,13 @@ export class DungeonScene extends Phaser.Scene {
   /** Puts a level up, in place of the last if there was one. */
   private build(dungeon: Dungeon): void {
     if (this.built === dungeon) return;
-    if (this.built) for (const part of [this.ground, this.scenery, this.fixtures, this.lighting]) part.destroy();
+    if (this.built) for (const part of [this.ground, this.scenery, this.fixtures, this.things, this.lighting]) part.destroy();
     this.built = dungeon;
     this.ground = new Ground(this, dungeon);
     this.scenery = addScenery(this, dungeon);
     this.fixtures = new Fixtures(this, dungeon);
     this.fixtures.onWarn = (id, on, where) => this.audio.warn(id, on, where);
+    this.things = new Things(this, dungeon);
     this.lighting = new Lighting(this, dungeon);
     this.audio.dungeon = dungeon;
   }
@@ -111,7 +122,9 @@ export class DungeonScene extends Phaser.Scene {
 
   /** Back to an untouched dungeon behind the title screen. */
   leave(): void {
-    this.restart();
+    if (this.out) change(settle); // whatever was in the purse comes home
+    this.out = false;
+    this.begin(startingGear(settings.classId));
     this.started = false;
   }
 
@@ -119,14 +132,27 @@ export class DungeonScene extends Phaser.Scene {
   restart(): void {
     this.started = true;
     this.audio.unlock();
-    this.session.restart(settings.difficulty, settings.classId, startingGear(settings.classId));
+    this.out = true;
+    this.home = null;
+    this.begin(depart(settings.classId));
+    this.controls.swallow();
+    this.events.emit('sim', { type: 'roomEntered', roomId: 0 } satisfies SimEvent);
+  }
+
+  /** In the camp, after a word with one of the traders: whoever is chosen now, with what they have now. */
+  refit(): void {
+    if (begun(this.session.state)) return;
+    this.session.refit(settings.classId, depart(settings.classId), unlocked());
+    this.resetViews();
+  }
+
+  private begin(gear: Gear): void {
+    this.session.restart(settings.difficulty, settings.classId, gear, unlocked());
     this.build(this.session.dungeon);
     this.effects.clear();
     this.resetViews();
     this.centreOnPlayer();
     this.paused = false;
-    this.controls.swallow();
-    this.events.emit('sim', { type: 'roomEntered', roomId: 0 } satisfies SimEvent);
   }
 
   /** How far away a foe can be and still be aimed at without a mouse. */
@@ -146,6 +172,7 @@ export class DungeonScene extends Phaser.Scene {
     this.hatchets.clear();
     this.fixtures.viewer = this.me().classId;
     this.fixtures.reset(this.session.state);
+    this.things.reset();
     this.showSecret();
   }
 
@@ -218,7 +245,9 @@ export class DungeonScene extends Phaser.Scene {
     this.trails.clear();
     this.bars.clear();
     const shown: Shown[] = [];
+    const here = new Set<number>();
     for (const e of [...players, ...enemies] as Entity[]) {
+      here.add(e.id);
       const pos = this.session.positionOf(e);
       const [x, y] = [pos.x * TILE, pos.y * TILE];
       if (!near(view, x, y, x, y, 3 * TILE)) {
@@ -233,6 +262,14 @@ export class DungeonScene extends Phaser.Scene {
       if (e.kind === 'enemy' && !ENEMIES[e.type].boss && e.action !== 'rise' && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
     }
 
+    // Someone who has got clean away.
+    for (const [id, gone] of this.views) {
+      if (here.has(id)) continue;
+      gone.destroy();
+      this.views.delete(id);
+    }
+
+    this.things.update(this.session.state, this.seconds, this.paused ? 0 : dt, view, me);
     this.fixtures.update(this.session.state, this.seconds, this.paused ? 0 : dt, shown);
     for (const s of this.session.state.shells) this.drawFall(s.x * TILE, s.y * TILE, s.r * TILE, 1 - s.left / s.total);
 
@@ -245,6 +282,10 @@ export class DungeonScene extends Phaser.Scene {
       }
       if (b.kind === 'ember') {
         this.drawEmber(b, pos.x * TILE, pos.y * TILE);
+        continue;
+      }
+      if (b.kind === 'bone' || b.kind === 'wave') {
+        this[b.kind === 'bone' ? 'drawBone' : 'drawWave'](b, pos.x * TILE, pos.y * TILE);
         continue;
       }
       const speed = Math.hypot(b.vx, b.vy);
@@ -267,7 +308,7 @@ export class DungeonScene extends Phaser.Scene {
       return { x: q.x * TILE, y: q.y * TILE };
     });
     const embers = this.session.state.bolts.filter((b) => b.kind === 'ember').map((b) => ({ x: b.x * TILE, y: b.y * TILE, size: b.heavy ? 1.1 : 0.7 }));
-    this.lighting.update(this.seconds, view, lit, [...embers, ...this.effects.flashes(dt)]);
+    this.lighting.update(this.seconds, view, lit, [...embers, ...this.things.lights, ...this.effects.flashes(dt)]);
   }
 
   private readonly hatchets = new Map<number, Phaser.GameObjects.Image>();
@@ -309,6 +350,40 @@ export class DungeonScene extends Phaser.Scene {
     g.fillStyle(0xd9641f, 0.95).fillCircle(x, y - h, r).fillStyle(0xffd48a, 0.95).fillCircle(x + ux * r * 0.2, y + uy * r * 0.2 - h, r * 0.55);
   }
 
+  /** A shin bone, end over end. */
+  private drawBone(b: Bolt, x: number, y: number): void {
+    const turn = this.seconds * 17 + b.id;
+    const [dx, dy] = [Math.cos(turn) * 9, Math.sin(turn) * 9];
+    const cy = y - 34;
+    this.telegraphs.fillStyle(0x000000, 0.35).fillEllipse(x, y, 18, 8);
+    const g = this.trails;
+    const speed = Math.hypot(b.vx, b.vy);
+    for (const [far, alpha] of [[18, 0.22], [34, 0.12]]) g.lineStyle(4, 0xb8a988, alpha).lineBetween(x, cy, x - (b.vx / speed) * far, cy - (b.vy / speed) * far);
+    g.lineStyle(7, 0x1a1510, 0.8).lineBetween(x - dx, cy - dy, x + dx, cy + dy).lineStyle(4, 0xcfc2a2, 1).lineBetween(x - dx, cy - dy, x + dx, cy + dy);
+    for (const end of [-1, 1]) for (const side of [-1, 1]) g.fillStyle(0xdacfb2, 1).fillCircle(x + dx * end - dy * side * 0.28, cy + dy * end + dx * side * 0.28, 3.4);
+  }
+
+  /** The edge of a blow that went on without the blade: a pale crescent over the floor. */
+  private drawWave(b: Bolt, x: number, y: number): void {
+    const facing = Math.atan2(b.vy, b.vx);
+    const g = this.trails;
+    for (let i = 0; i < 4; i++) {
+      const back = i * 9;
+      g.lineStyle(6 - i, i ? 0x8db9cc : 0xe6f0f2, 0.75 - i * 0.18).beginPath();
+      g.arc(x - Math.cos(facing) * (22 + back), y - Math.sin(facing) * (22 + back) - 14, 34, facing - 0.95 + i * 0.1, facing + 0.95 - i * 0.1, false);
+      g.strokePath();
+    }
+  }
+
+  /** A few words that rise off something and fade. */
+  private float(text: string, x: number, y: number, color: string): void {
+    const label = this.add
+      .text(x, y, text, { fontFamily: 'Georgia, "Times New Roman", serif', fontSize: '17px', color, fontStyle: '700' })
+      .setOrigin(0.5).setResolution(2).setShadow(0, 1, '#000', 4, false, true).setDepth(DEPTH.health + 1);
+    this.tweens.add({ targets: label, y: y - 34, duration: 1100, ease: 'Cubic.Out' });
+    this.tweens.add({ targets: label, alpha: 0, delay: 650, duration: 450, onComplete: () => label.destroy() });
+  }
+
   private follow(x: number, y: number, dt: number): void {
     const cam = this.cameras.main;
     let tx = x;
@@ -348,6 +423,15 @@ export class DungeonScene extends Phaser.Scene {
       while (far > 0.6 && !map.clearShot(e.x, e.y, e.x + Math.cos(e.facing) * far, e.y + Math.sin(e.facing) * far)) far -= 0.25;
       const g = this.telegraphs;
       const set = def.windup - e.actionTime <= 0.14;
+      if (e.type === 'bonecaller') {
+        // A handful at once, with gaps between them to stand in.
+        const n = e.enraged ? 7 : 5;
+        for (let i = 0; i < n; i++) {
+          const a = e.facing + (i - (n - 1) / 2) * 0.27;
+          g.lineStyle(set ? 3 : 1 + progress * 1.5, set ? 0xf3dfb0 : 0xc02a18, 0.14 + 0.36 * progress).lineBetween(x + Math.cos(a) * 26, y + Math.sin(a) * 26, x + Math.cos(a) * 6 * TILE, y + Math.sin(a) * 6 * TILE);
+        }
+        return;
+      }
       g.lineStyle(set ? 3 : 1 + progress * 1.5, set ? 0xf3dfb0 : 0xc02a18, 0.2 + 0.5 * progress);
       g.lineBetween(x + Math.cos(e.facing) * 24, y + Math.sin(e.facing) * 24, x + Math.cos(e.facing) * far * TILE, y + Math.sin(e.facing) * far * TILE);
       return;
@@ -445,19 +529,28 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
-  private drawHealth(e: Entity, x: number, y: number): void {
-    const w = e.radius > 0.38 ? 48 : 34;
+  private drawHealth(e: EnemyState, x: number, y: number): void {
+    const w = (e.radius > 0.38 ? 48 : 34) + (e.elite ? 16 : 0);
     const top = y - headHeight(e);
     const g = this.bars;
     g.fillStyle(0x0b0807, 0.85).fillRect(x - w / 2 - 1.5, top - 1.5, w + 3, 7);
     g.fillStyle(0x3a1512, 1).fillRect(x - w / 2, top, w, 4);
     g.fillStyle(0xa3241a, 1).fillRect(x - w / 2, top, (w * e.hp) / e.maxHp, 4);
-    g.lineStyle(1, 0x6d6253, 0.9).strokeRect(x - w / 2 - 1.5, top - 1.5, w + 3, 7);
+    // Half of what is done to it is being taken by someone else.
+    if (e.warded) g.fillStyle(0x8db9cc, 0.55).fillRect(x - w / 2, top, (w * e.hp) / e.maxHp, 2);
+    g.lineStyle(e.elite ? 2 : 1, e.elite ? ELITE_COLORS[e.elite] : 0x6d6253, 0.9).strokeRect(x - w / 2 - 1.5, top - 1.5, w + 3, 7);
+    for (let i = 0; i < Math.min(5, e.bleed); i++) g.fillStyle(0xd0402c, 1).fillCircle(x - w / 2 + 3 + i * 7, top + 10, 2.4);
   }
 
-  /** The boss, while he is up and fighting. */
-  boss(): EnemyState | null {
-    return this.session.state.enemies.find((e) => ENEMIES[e.type].boss && e.targetId !== null && e.action !== 'dead') ?? null;
+  /** The boss, while he is up and fighting, or all of them if there are two: how much is left of them, out of how much. */
+  boss(): { name: string; hp: number; maxHp: number; enraged: boolean } | null {
+    const { enemies } = this.session.state;
+    const up = enemies.find((e) => ENEMIES[e.type].boss && e.targetId !== null && e.action !== 'dead');
+    if (!up) return null;
+    const all = enemies.filter((e) => e.type === up.type && e.roomId === up.roomId);
+    const sum = (of: (e: EnemyState) => number) => all.reduce((n, e) => n + of(e), 0);
+    const { name } = ENEMIES[up.type];
+    return { name: all.length > 1 ? `${name}s` : name, hp: sum((e) => Math.max(0, e.hp)), maxHp: sum((e) => e.maxHp), enraged: all.some((e) => e.enraged && e.action !== 'dead') };
   }
 
   private react(ev: SimEvent): void {
@@ -490,15 +583,28 @@ export class DungeonScene extends Phaser.Scene {
     }
     this.audio.handle(ev, this.session.state);
     const me = this.me();
+    if (ev.type === 'coins') this.float(`+${ev.amount}`, ev.x * TILE, ev.y * TILE - 40, '#e8c27a');
+    else if (ev.type === 'rung' || ev.type === 'pressed' || ev.type === 'released') this.things.jolt(ev.thing);
+    else if (ev.type === 'misstep') this.things.misstep(ev.x, ev.y);
+    if (ev.type === 'coins' || ev.type === 'bought') change((p) => carry(p, me.coins));
+    else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
+      this.out = false;
+      const came = change((p) => finish(p, me.coins, ev.type === 'victory'));
+      this.home = { ...came, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
+    }
     const cam = this.cameras.main;
     if (ev.type === 'hit') {
-      this.views.get(ev.targetId)?.hit();
+      if (ev.element !== 'fire' && ev.element !== 'blood') this.views.get(ev.targetId)?.hit();
       if (ev.targetId === me.id) cam.shake(140, 0.004 + Math.min(0.006, ev.damage * 0.0002));
       else if (ev.sourceId === me.id) cam.shake(me.heavy && !CLASSES[me.classId].attack.ranged ? 130 : 60, me.heavy && !CLASSES[me.classId].attack.ranged ? 0.006 : 0.0016);
     } else if (ev.type === 'block' && ev.targetId === me.id) {
       cam.shake(ev.broken ? 220 : 90, ev.broken ? 0.008 : 0.003);
     } else if (ev.type === 'slam' || ev.type === 'crash' || ev.type === 'enraged') {
       cam.shake(ev.type === 'enraged' ? 600 : 260, ev.type === 'enraged' ? 0.004 : 0.009);
+    } else if (ev.type === 'solved') {
+      cam.shake(420, 0.0025);
+    } else if (ev.type === 'undone' || (ev.type === 'cursed' && ev.actorId === me.id)) {
+      cam.shake(300, 0.004);
     } else if (ev.type === 'blast') {
       cam.shake(220, 0.006);
     } else if (ev.type === 'ward' && ev.actorId === me.id) {

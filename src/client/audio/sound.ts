@@ -10,6 +10,10 @@ import { MUSIC_RATE, TRACKS, type TrackName } from './music';
 import { echo, LOOPS, RATE, SOUNDS, type LoopName, type SoundName } from './synth';
 
 const HEARING = 13; // metres
+/** Healing less than this comes a little at a time, from a power, and goes without a chime. */
+export const SIP = 12;
+/** How the four bells of a puzzle are pitched, by their marks. */
+const PITCHES = [1, 1.19, 1.335, 1.5];
 const MAX_VOICES = 26;
 
 function resample(a: Float32Array, ratio: number): Float32Array {
@@ -49,6 +53,8 @@ export class Sound {
   mood: Mood = 'none';
   /** Spikes that have already rattled this time round. */
   private readonly warned = new Set<number>();
+  /** Who is in the middle of a summons. */
+  private readonly calling = new Set<number>();
   private readonly lastAt = new Map<string, number>();
   private readonly steps = new Map<number, number>();
   private voices = 0;
@@ -213,7 +219,7 @@ export class Sound {
 
   handle(ev: SimEvent, state: WorldState): void {
     const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id);
-    const kind = (e?: Entity) => (e?.kind === 'enemy' ? (e.type === 'skeleton' ? 'bones' : e.type === 'bandit' || e.type === 'crossbow' || e.type === 'sailor' ? 'man' : e.type === 'mimic' ? 'wood' : 'armour') : 'man');
+    const kind = (e?: Entity) => (e?.kind === 'enemy' ? (e.type === 'skeleton' || e.type === 'bonecaller' ? 'bones' : e.type === 'bandit' || e.type === 'crossbow' || e.type === 'sailor' || e.type === 'thief' ? 'man' : e.type === 'mimic' ? 'wood' : 'armour') : 'man');
 
     switch (ev.type) {
       case 'swing': {
@@ -229,6 +235,7 @@ export class Sound {
       }
       case 'hit': {
         const target = find(ev.targetId);
+        if (ev.element) break; // a power is heard when it goes off, and burning and bleeding are not heard at all
         this.play(kind(target) === 'wood' ? 'boltStopped' : kind(target) === 'bones' ? 'hitBone' : ev.armored || kind(target) === 'armour' ? 'hitArmour' : 'hitFlesh', ev);
         if (target?.kind === 'player' && target.hp > 0) this.play('hurt', ev, 0.8);
         break;
@@ -257,10 +264,11 @@ export class Sound {
         this.play('roar', ev);
         break;
       case 'shot':
-        this.play(ev.kind === 'axe' ? 'swingAxe' : ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
+        this.play(ev.kind === 'axe' || ev.kind === 'bone' ? 'swingAxe' : ev.kind === 'wave' ? 'swingHeavy' : ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
         break;
       case 'boltStopped':
-        if (ev.kind !== 'ember') this.play('boltStopped', ev);
+        if (ev.kind === 'bone') this.play('stepBone', ev, 1.6);
+        else if (ev.kind !== 'ember' && ev.kind !== 'wave') this.play('boltStopped', ev);
         break;
       case 'charged':
         this.play('charged', find(ev.actorId));
@@ -270,7 +278,7 @@ export class Sound {
         if (!prays(find(ev.actorId))) this.play('drink', find(ev.actorId));
         break;
       case 'heal':
-        if (!prays(find(ev.actorId))) this.play('heal', find(ev.actorId));
+        if (ev.amount >= SIP && !prays(find(ev.actorId))) this.play('heal', find(ev.actorId));
         break;
       case 'parry':
         this.play('parry', ev, 1, ev.heavy ? 0.84 : 1);
@@ -336,6 +344,71 @@ export class Sound {
       case 'unlocked':
         this.play('barsRise');
         break;
+      case 'spark':
+        this.play('thunder', { x: ev.toX, y: ev.toY }, 0.8);
+        break;
+      case 'burst':
+        if (ev.kind === 'steam') this.play('steam', ev);
+        else if (ev.kind === 'bone') this.play('dieBones', ev, 1.1, 0.75);
+        else this.play(ev.kind === 'fire' ? 'blast' : ev.kind === 'ice' ? 'ward' : 'heal', ev, 0.7, ev.kind === 'ice' ? 1.25 : 1.1);
+        break;
+      case 'patch':
+        if (ev.kind !== 'holy') this.play(ev.kind === 'fire' ? 'ember' : 'ward', ev, 0.4, 1.3);
+        break;
+      case 'smite':
+        this.play('slam', ev, 0.4, 1.4);
+        break;
+      case 'coins':
+        this.play('coins', ev, 0.8);
+        break;
+      case 'bought':
+        this.play('coins');
+        break;
+      case 'relic':
+        this.play('treasure', ev);
+        break;
+      case 'cursed':
+        this.play('curse');
+        break;
+      case 'lifted':
+        this.play('heal');
+        break;
+      case 'bled':
+        this.play('hurt', find(ev.actorId));
+        this.play('drip', find(ev.actorId), 1.2, 0.7);
+        break;
+      case 'drank':
+        this.play('drink', ev);
+        break;
+      case 'lit':
+        this.play('ember', ev, 0.9, 1.15);
+        break;
+      case 'rung':
+        this.play('toll', undefined, 0.9, PITCHES[ev.mark]);
+        break;
+      case 'pressed':
+        this.play('plate', ev);
+        break;
+      case 'released':
+        this.play('plate', ev, 0.6, 1.25);
+        break;
+      case 'shoved':
+        this.play('scrape', ev);
+        break;
+      case 'shown':
+        this.play('spikesWarn', ev);
+        this.play('spikesUp', ev, 0.7);
+        break;
+      case 'misstep':
+        this.play('spikesUp', ev);
+        break;
+      case 'solved':
+      case 'undone':
+        this.play(ev.type);
+        break;
+      case 'escaped':
+        this.play('step', ev, 1.1, 1.2);
+        break;
       case 'explored':
         this.play('boon');
         break;
@@ -365,7 +438,14 @@ export class Sound {
     this.mood = mood;
     this.ear = ear;
     if (!quiet) {
-      for (const a of actors) this.footstep(a);
+      for (const a of actors) {
+        this.footstep(a);
+        // The bonecaller, lifting his arms to the dead.
+        const calls = a.kind === 'enemy' && a.type === 'bonecaller' && a.action === 'call';
+        if (calls && !this.calling.has(a.id)) this.play('roar', a, 0.75, 0.8);
+        if (calls) this.calling.add(a.id);
+        else this.calling.delete(a.id);
+      }
       this.nextDrip -= dt;
       if (this.nextDrip <= 0) {
         this.nextDrip = 4 + Math.random() * 9;

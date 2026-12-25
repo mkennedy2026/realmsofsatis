@@ -2,8 +2,7 @@
 import { BASES, USUAL, usable, type BaseId } from '../sim/data/arms';
 import { CLASSES, CLASS_IDS } from '../sim/data/classes';
 import { DIFFICULTIES, type DifficultyId } from '../sim/data/difficulty';
-import { plain } from '../sim/items';
-import type { ClassId, Gear, Slot } from '../sim/types';
+import type { ClassId, Slot } from '../sim/types';
 import { readBindings, type Bindings } from './input/bindings';
 
 const KEY = 'realms-of-satis';
@@ -17,6 +16,8 @@ export interface Settings {
   classId: ClassId;
   /** What each class goes down with. */
   loadouts: Record<ClassId, Record<Slot, BaseId>>;
+  /** Whether what is in the strongbox comes along. */
+  brings: boolean;
   bindings: Bindings;
 }
 
@@ -40,6 +41,7 @@ export function readSettings(raw: unknown): Settings {
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
     loadouts: readLoadouts(saved.loadouts),
+    brings: saved.brings !== false,
     bindings: readBindings(saved.bindings),
   };
 }
@@ -53,16 +55,6 @@ function load(): Settings {
 }
 
 export const settings: Settings = load();
-
-/**
- * What someone of this class takes down with them. For now it is always common, and free.
- * A lobby with a shop and a store of things from past runs would answer here instead:
- * the game takes any items it is given (see `outfit` in src/sim/items.ts).
- */
-export function startingGear(classId: ClassId): Gear {
-  const { weapon, offhand } = settings.loadouts[classId];
-  return { weapon: plain(weapon), offhand: plain(offhand) };
-}
 
 export function saveSettings(): void {
   try {

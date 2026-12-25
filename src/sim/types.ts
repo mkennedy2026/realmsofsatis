@@ -6,12 +6,14 @@
 import type { BaseId, StatId, TraitId } from './data/arms';
 import type { BoonId } from './data/boons';
 import type { NoteId } from './data/notes';
+import type { PerkId } from './data/perks';
 import type { DifficultyId } from './data/difficulty';
-import type { Barrier } from './dungeon/types';
+import type { CurseId, EliteId } from './data/hazards';
+import type { Barrier, ThingKind } from './dungeon/types';
 
 export type PlayerId = string;
 export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer';
-export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'mimic' | 'sailor' | 'dutchman';
+export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'bonecaller' | 'twin' | 'thief' | 'mimic' | 'sailor' | 'dutchman';
 
 export type Slot = 'weapon' | 'offhand';
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'legendary';
@@ -65,7 +67,7 @@ export interface PlayerInput {
   drink: boolean;
   /** Pressed. Opens the chest or door in front of you, or picks up what lies there. */
   use: boolean;
-  /** Which of the offered boons to take: 0, 1 or 2, or -1 for none yet. */
+  /** Which of the offered boons to take: 0, 1 or 2; 3 for none of them but others, if that is allowed; -1 for no answer yet. */
   choose: number;
   /** Something to do with the bag, or null. Asking again for what is already done does nothing. */
   order: Order | null;
@@ -163,6 +165,25 @@ export interface PlayerState extends Actor {
   boons: BoonId[];
   /** Boons to choose between, while a chest is being decided on. */
   offer: BoonId[] | null;
+  /** Coins found and not yet spent. */
+  coins: number;
+  /** What a cursed chest has done to them, and how many rooms must be cleared before it lifts. */
+  curse: { id: CurseId; rooms: number } | null;
+  /** Health given to blood altars, which is gone until the run ends. */
+  toll: number;
+  /** Comforts they have bought. */
+  perks: PerkId[];
+  /** How many times they may still ask for other boons than the ones on offer. */
+  rerolls: number;
+  /** Boons that may be offered to them, by whatever they have unlocked outside the game. */
+  known: BoonId[];
+  /** Ordinary blows landed, for the powers that count them. */
+  tally: number;
+  /** Seconds left in which the next blow, or the next shot, is the better for having dodged. */
+  roused: number;
+  nocked: number;
+  /** Seconds left of the fury that follows a kill. */
+  fury: number;
   /** Direction of the current roll. */
   rollDir: number;
   /** Dodge held during the previous tick, so holding it rolls once. */
@@ -200,8 +221,13 @@ export interface EnemyState extends Actor {
   might: number;
   /** Seconds until the ghost ship fires again. */
   guns: number;
-  /** Seconds of slowness left, from a mage's ward. */
+  /** Seconds of slowness left, from a mage's ward or anything else that is cold. */
   chill: number;
+  /** Seconds it will go on burning; how many wounds it bleeds from, and for how long; and whose doing that is. */
+  burn: number;
+  bleed: number;
+  bleedFor: number;
+  hurtBy: number;
   /** A boss below half health. */
   enraged: boolean;
   /** How fast it goes in the jump it is about to make, which depends on how far off you are. */
@@ -212,6 +238,12 @@ export interface EnemyState extends Actor {
   grudge: number;
   /** It has run away once, and will not again. */
   fled: boolean;
+  /** One of the few that are worse than the rest. */
+  elite: EliteId | null;
+  /** Someone nearby is taking half of what is done to it. */
+  warded: boolean;
+  /** Raised in the middle of a fight. It has nothing on it, or there would be no end to the coin. */
+  called: boolean;
   /** Hidden in a room that locks, it comes out with the first (1) or the second (2) half. 0 for everyone else. */
   wave: number;
   /** Where it walks while there is nobody about, and which point it is making for. */
@@ -222,9 +254,12 @@ export interface EnemyState extends Actor {
 /** A crossbow bolt or a bandit's hatchet in the air, or what an archer or a mage has let fly. */
 export interface Bolt {
   id: number;
-  kind: 'bolt' | 'axe' | 'arrow' | 'ember';
+  kind: 'bolt' | 'axe' | 'bone' | 'arrow' | 'ember' | 'wave';
   /** The charged kind. */
   heavy: boolean;
+  /** Multiplier on the damage it does, and how many more foes it may go on to. */
+  might: number;
+  bounce: number;
   /** Whom it has already gone through. */
   struck: number[];
   /** Who it belongs to now: a parry makes it the player's. */
@@ -247,16 +282,73 @@ export interface Shell {
   /** Seconds before it lands, and how long it had to begin with. */
   left: number;
   total: number;
+  /** Not a cannonball but a body about to burst. */
+  body: boolean;
 }
+
+/** Something to be used, struck, stood on or pushed. */
+export interface Thing {
+  id: number;
+  kind: ThingKind;
+  x: number;
+  y: number;
+  roomId: number;
+  /** Lit, pressed or rung. */
+  on: boolean;
+  /** Seconds a lamp goes on burning. */
+  left: number;
+  /** Which of its kind it is: a bell's mark, a station's trade. */
+  mark: number;
+  /** Players who have had what it gives. */
+  used: number[];
+  ware: Ware | null;
+  /** A block: how long someone has been leaning on it. */
+  push: number;
+}
+
+/** Something a merchant sells. */
+export type Ware = { price: number } & ({ kind: 'item'; item: Item } | { kind: 'boon'; id: BoonId } | { kind: 'flask' });
+
+export interface PuzzleState {
+  solved: boolean;
+  /** bells: how many have been rung in the right order. floor: 1 while nobody has put a foot wrong. */
+  step: number;
+  /** floor: seconds the way across is still shown. */
+  left: number;
+  /** floor: seconds before the spikes can bite again. */
+  rest: number;
+  /** bells: someone has read the order. */
+  known: boolean;
+}
+
+/** Ground that does something to whoever stands on it. */
+export interface Patch {
+  id: number;
+  kind: 'fire' | 'ice' | 'holy';
+  x: number;
+  y: number;
+  r: number;
+  /** Seconds left, and how long it had. */
+  left: number;
+  total: number;
+  /** The player who laid it. */
+  by: number;
+}
+
+/** What did the damage: a plain blow, a heavy one, a skill, one of the powers, or anything else. */
+export type How = 'strike' | 'heavy' | 'skill' | 'power' | 'other';
+/** What it was made of, for powers. */
+export type Element = 'fire' | 'cold' | 'blood' | 'storm' | 'holy';
 
 export interface Chest {
   id: number;
   x: number;
   y: number;
   roomId: number;
-  /** loot: a boon. arms: something to hold. */
-  kind: 'fragment' | 'loot' | 'arms' | 'mimic';
+  /** loot: a gift. arms: something to hold. power: one of the powers. cursed: a good deal of everything, at a price. */
+  kind: 'fragment' | 'loot' | 'arms' | 'mimic' | 'power' | 'cursed';
   open: boolean;
+  curse: CurseId | null;
 }
 
 export interface TrapState {
@@ -275,6 +367,8 @@ export interface RoomState {
   locked: boolean;
   /** The bars have been down before, and do not come down again. */
   sprung: boolean;
+  /** One of two vaults, and the other has been chosen. */
+  shut: boolean;
 }
 
 export type Phase = 'playing' | 'victory' | 'defeat';
@@ -289,10 +383,14 @@ export interface WorldState {
   enemies: EnemyState[];
   bolts: Bolt[];
   shells: Shell[];
+  patches: Patch[];
   /** Which level of the dungeon this is, from 1, and the seed its map was made from. */
   level: number;
   layout: number;
   chests: Chest[];
+  things: Thing[];
+  /** One for each puzzle of the map, in the same order. */
+  puzzles: PuzzleState[];
   /** What foes have left behind. */
   drops: Drop[];
   /** Seeds what they leave, apart from `rng` so that luck and tactics do not sway each other. */
@@ -313,9 +411,15 @@ export interface WorldState {
 /** Things that happened during a tick, for sound, blood and screen shake. */
 export type SimEvent =
   | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' | 'mace' | 'bow' | 'staff' | 'kick' | 'ward' }
-  | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean }
-  | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean }
+  | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean; how: How; element?: Element; third?: boolean }
+  /** shot: it came through the air. */
+  | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean; shot: boolean }
   | { type: 'roll'; actorId: number; x: number; y: number }
+  /** Out of the roll and on their feet. */
+  | { type: 'rolled'; actorId: number }
+  /** A skill has gone out, and struck so many; a smite has met the ground. */
+  | { type: 'skill'; actorId: number; struck: number }
+  | { type: 'smite'; actorId: number; x: number; y: number }
   | { type: 'shot'; actorId: number; kind: Bolt['kind']; heavy: boolean; x: number; y: number; dir: number }
   /** A ball of fire going off, a ring of cold, a circle of prayer. */
   | { type: 'blast' | 'ward' | 'prayer'; actorId: number; x: number; y: number; r: number }
@@ -328,7 +432,12 @@ export type SimEvent =
   | { type: 'drink'; actorId: number }
   | { type: 'heal'; actorId: number; amount: number }
   | { type: 'parry'; targetId: number; sourceId: number; x: number; y: number; heavy: boolean }
-  | { type: 'death'; actorId: number; x: number; y: number; dir: number }
+  /** by: who did it, or -1. */
+  | { type: 'death'; actorId: number; by: number; x: number; y: number; dir: number }
+  /** Lightning from one place to another; steam, flame or shards going off; ground set alight, frozen or blessed. */
+  | { type: 'spark'; x: number; y: number; toX: number; toY: number }
+  | { type: 'burst'; kind: 'steam' | 'fire' | 'ice' | 'holy' | 'bone'; x: number; y: number; r: number }
+  | { type: 'patch'; kind: Patch['kind']; x: number; y: number; r: number }
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }
   | { type: 'roomCleared'; roomId: number }
@@ -345,7 +454,22 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' }
+  /** Coins in everyone's purse, from a foe or a chest; something bought; someone cursed, or free of it. */
+  | { type: 'coins'; actorId: number; amount: number; x: number; y: number }
+  | { type: 'bought'; actorId: number; thing: number; ware: Ware }
+  | { type: 'cursed' | 'lifted'; actorId: number; id: CurseId }
+  /** A power lies here for the taking. */
+  | { type: 'relic'; x: number; y: number }
+  | { type: 'bled'; actorId: number; amount: number }
+  | { type: 'drank'; actorId: number; x: number; y: number }
+  | { type: 'station'; actorId: number; mark: number }
+  /** Puzzles: a lamp takes, a bell rings, a plate goes down or up, a block moves, the way is shown, a foot is put wrong, it comes undone, it is done. */
+  | { type: 'lit' | 'rung' | 'pressed' | 'released' | 'shoved'; thing: number; mark: number; x: number; y: number }
+  | { type: 'shown' | 'misstep' | 'undone' | 'solved'; puzzle: number; x: number; y: number }
+  | { type: 'tablet'; actorId: number; puzzle: number }
+  /** A thief has got away. */
+  | { type: 'escaped'; actorId: number; x: number; y: number }
   /** A foe or a chest left something, someone picked something up, put it on, or threw it down. */
   | { type: 'spoils' | 'taken' | 'equipped' | 'discarded'; actorId: number; item: Item; x: number; y: number }
   | { type: 'barrierOpened'; id: number; kind: Barrier['kind']; x: number; y: number }

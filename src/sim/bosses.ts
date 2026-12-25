@@ -1,7 +1,7 @@
-/** The two bosses: the warlord, who reads the distance, and the Dutchman, who comes and goes in the fog. */
+/** The bosses who hold a room alone: the warlord, who reads the distance; the bonecaller, who has others do his fighting; and the Dutchman, who comes and goes in the fog. */
 import { knock, setAction, stagger, walk } from './actor';
 import { attackDuration, attackOf, attackPhase } from './combat';
-import { CHARGE, CUT, SLAM, SWEEP, THROW, WHIRL, type EnemyDef } from './data/enemies';
+import { CHARGE, CUT, FLING, REAP, SLAM, SWEEP, THROW, WHIRL, type EnemyDef } from './data/enemies';
 import type { Room } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
 import { approach, between, inRoom, rest, surface, whoosh, type AiContext } from './senses';
@@ -32,6 +32,7 @@ export function holdHall(e: EnemyState, target: PlayerState, def: EnemyDef, ctx:
   }
 
   if (def.style === 'captain') captain(e, target, def, ctx, hall, inside);
+  else if (def.style === 'caller') caller(e, target, def, ctx, hall, inside);
   else warlord(e, target, def, ctx, hall, inside);
 }
 
@@ -170,7 +171,7 @@ function broadside(ctx: AiContext, hall: Room): void {
   const { state } = ctx;
   const drop = (x: number, y: number, late: number) => {
     const total = 1.15 + late;
-    state.shells.push({ id: state.nextId++, x: clamp(x, hall.x0 + 0.6, hall.x1 + 0.4), y: clamp(y, hall.y0 + 0.6, hall.y1 + 0.4), r: 1.25, left: total, total });
+    state.shells.push({ id: state.nextId++, x: clamp(x, hall.x0 + 0.6, hall.x1 + 0.4), y: clamp(y, hall.y0 + 0.6, hall.y1 + 0.4), r: 1.25, left: total, total, body: false });
   };
   for (const p of state.players) {
     if (p.action === 'dead' || dist(p.x, p.y, (hall.x0 + hall.x1) / 2, (hall.y0 + hall.y1) / 2) > 16) continue;
@@ -308,5 +309,135 @@ function captain(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiConte
     if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
   } else e.moving = false;
   e.facing = turnTowards(e.facing, toTarget, 4.2 * dt);
+  setAction(e, e.moving ? 'move' : 'idle');
+}
+
+/** How long the bonecaller takes over a summons, how many he has about him at once, and how long he is under the floor. */
+const SUMMONS = 1.1;
+const COMPANY = 4;
+const UNDER = 1.1;
+
+/** The bonecaller: keeps his distance behind the dead he has raised, and goes to earth when you get to him. */
+function caller(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiContext, hall: Room, inside: Inside): void {
+  const { dt, map, events, state } = ctx;
+  const [dx, dy] = [target.x - e.x, target.y - e.y];
+  const d = Math.hypot(dx, dy) || 1e-6;
+  const to = Math.atan2(dy, dx);
+  const middle = { x: (hall.x0 + hall.x1 + 1) / 2, y: (hall.y0 + hall.y1 + 1) / 2 };
+  const company = state.enemies.filter((o) => o !== e && o.roomId === e.roomId && o.action !== 'dead').length;
+  /** Somewhere in his hall that he can stand, as far from everyone as may be. */
+  const elsewhere = (): Vec | null => {
+    let best: (Vec & { gap: number }) | null = null;
+    for (let i = 0; i < 24; i++) {
+      const [x, y] = [between(ctx, hall.x0 + 1, hall.x1), between(ctx, hall.y0 + 1, hall.y1)];
+      if (!map.isFree(x, y, e.radius) || !map.lineOfSight(x, y, middle.x, middle.y)) continue;
+      const gap = Math.min(9, ...state.players.filter((p) => p.action !== 'dead').map((p) => dist(p.x, p.y, x, y)));
+      if (!best || gap > best.gap) best = { x, y, gap };
+    }
+    return best;
+  };
+  const burst = (x: number, y: number, late: number) => {
+    if (map.isOpen(Math.floor(x), Math.floor(y))) state.shells.push({ id: state.nextId++, x, y, r: 0.95, left: 0.75 + late, total: 0.75 + late, body: true });
+  };
+
+  if (e.action === 'vanish') {
+    e.moving = false;
+    if (e.actionTime < UNDER) return;
+    const at = elsewhere();
+    if (at) [e.x, e.y] = [at.x, at.y];
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+    surface(e, ctx);
+    e.cooldown = 0.4;
+    return;
+  }
+  if (e.action === 'call') {
+    e.moving = false;
+    if (e.actionTime < SUMMONS) return;
+    setAction(e, 'idle');
+    const wanted = Math.min(COMPANY - company, e.enraged ? 3 : 2);
+    for (let i = 0, tries = 0; i < wanted && tries < 30; tries++) {
+      const turn = between(ctx, 0, Math.PI * 2);
+      const [x, y] = [target.x + Math.cos(turn) * between(ctx, 2.4, 4.2), target.y + Math.sin(turn) * between(ctx, 2.4, 4.2)];
+      if (!inRoom(hall, x, y, 0.5) || !map.isFree(x, y, 0.3)) continue;
+      ctx.raise('skeleton', x, y, e.roomId);
+      i++;
+    }
+    return;
+  }
+
+  e.guns -= dt;
+  if (!e.enraged && e.hp < e.maxHp / 2 && e.action !== 'attack') {
+    e.enraged = true;
+    e.poise = 0;
+    e.guns = 0;
+    events.push({ type: 'enraged', actorId: e.id, x: e.x, y: e.y });
+  }
+
+  if (e.action === 'attack') {
+    const move = attackOf(e);
+    const { phase } = attackPhase(move, e.actionTime);
+    e.moving = false;
+    if (move.windup - e.actionTime > 0.16) e.facing = turnTowards(e.facing, to, def.turnRate * dt);
+    if (e.move === REAP) {
+      whoosh(e, def, ctx);
+      const pace = phase === 'windup' ? def.creep : phase === 'active' ? def.lunge : 0;
+      if (pace && d > e.radius + target.radius + 0.3) map.move(e, Math.cos(e.facing) * pace * dt, Math.sin(e.facing) * pace * dt);
+    } else if (phase !== 'windup' && !e.struck.length) {
+      // A spread of them, with gaps to stand in.
+      e.struck.push(e.id);
+      const n = e.enraged ? 7 : 5;
+      for (let i = 0; i < n; i++) {
+        const angle = e.facing + (i - (n - 1) / 2) * 0.27;
+        const [cx, cy] = [Math.cos(angle), Math.sin(angle)];
+        const from = map.clearShot(e.x, e.y, e.x + cx * 0.5, e.y + cy * 0.5) ? 0.5 : 0;
+        state.bolts.push({ id: state.nextId++, kind: 'bone', heavy: false, might: 1, bounce: 0, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * move.ranged!, vy: cy * move.ranged!, life: 1.6 });
+      }
+      events.push({ type: 'shot', actorId: e.id, kind: 'bone', heavy: false, x: e.x, y: e.y, dir: e.facing });
+    }
+    if (e.actionTime >= attackDuration(move)) {
+      setAction(e, 'idle');
+      e.cooldown = rest(def, ctx) * (e.enraged ? 0.75 : 1);
+      // Once he has had a swing at you he would rather be somewhere else.
+      if (e.move === REAP && d < 3.5 && nextRandom(state) < 0.7) goToEarth();
+    }
+    return;
+  }
+
+  function goToEarth(): void {
+    vanish(e, ctx);
+    burst(e.x, e.y, 0);
+    if (e.enraged) for (let i = 0; i < 6; i++) burst(e.x + Math.cos((i * Math.PI) / 3) * 2.1, e.y + Math.sin((i * Math.PI) / 3) * 2.1, 0.35);
+  }
+
+  const begin = (move: number) => {
+    e.move = move;
+    e.struck = [];
+    e.moving = false;
+    setAction(e, 'attack');
+  };
+  if (e.cooldown <= 0 && inside(target)) {
+    if (e.guns <= 0 && company < 2) {
+      e.guns = between(ctx, 8, 11);
+      e.cooldown = 0.3;
+      e.moving = false;
+      setAction(e, 'call');
+      return;
+    }
+    if (Math.abs(angleDiff(to, e.facing)) < 0.5) {
+      if (d - target.radius < 1.9) return nextRandom(state) < 0.65 ? begin(REAP) : goToEarth();
+      if (map.clearShot(e.x, e.y, target.x, target.y, 0.12)) return begin(FLING);
+    }
+  }
+
+  let v: Vec = { x: (-dy / d) * e.strafe * 0.7, y: (dx / d) * e.strafe * 0.7 };
+  if (!map.clearShot(e.x, e.y, target.x, target.y, 0.12) || d > 9) v = approach(e, target, ctx);
+  else if (d < 4.6) v = { x: -dx / d + v.x * 0.6, y: -dy / d + v.y * 0.6 };
+  const length = Math.hypot(v.x, v.y) || 1;
+  const speed = def.speed * (e.enraged ? 1.15 : 1);
+  walk(e, map, (v.x / length) * speed, (v.y / length) * speed, dt, true);
+  e.x = clamp(e.x, hall.x0 + e.radius, hall.x1 + 1 - e.radius);
+  e.y = clamp(e.y, hall.y0 + e.radius, hall.y1 + 1 - e.radius);
+  if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
+  e.facing = turnTowards(e.facing, to, 6 * dt);
   setAction(e, e.moving ? 'move' : 'idle');
 }

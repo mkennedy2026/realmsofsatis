@@ -2,6 +2,7 @@
  * The static map. The game only ever reads this structure, so a random dungeon
  * generator just has to produce one of these.
  */
+import type { EliteId, ModId } from '../data/hazards';
 import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 
@@ -47,7 +48,8 @@ export type PropKind =
   | 'anchor'
   | 'cannon'
   | 'wreckage'
-  | 'helm';
+  | 'helm'
+  | 'trader';
 
 export interface Prop {
   kind: PropKind;
@@ -76,6 +78,51 @@ export interface Room {
   y0: number;
   x1: number;
   y1: number;
+  /** What it is for, where that is not simply a fight. */
+  role?: RoomRole;
+  mod?: ModId;
+  /** How far in it lies, from 0 where you start to 1 at the hall and beyond. Left out: as good as at the start. */
+  depth?: number;
+}
+
+/** lair: a boss of its own. vault: one of two, only one of which can be had. shrine: an altar, a fountain or a thief. */
+export type RoomRole = 'puzzle' | 'merchant' | 'vault' | 'shrine' | 'lair' | 'hall';
+
+/**
+ * relic: offers a power.   ware: something for sale.  altar: a power for blood.  fountain: heals, once each.
+ * lamp:  burns for a while when struck.  plate: goes down under a weight.  block: can be pushed.  bell: rings when struck.
+ * tablet: says in what order.  station: a trade in the camp outside.
+ */
+export type ThingKind = 'relic' | 'ware' | 'altar' | 'fountain' | 'lamp' | 'plate' | 'block' | 'bell' | 'tablet' | 'station';
+
+export interface ThingSpot {
+  kind: ThingKind;
+  x: number;
+  y: number;
+  roomId: number;
+  mark: number;
+}
+
+/**
+ * Something to work out. Its chest stays shut until it is done, and so does nothing else.
+ * lamps:  all of them alight at once.
+ * plates: all of them down at once.
+ * bells:  rung in the order carved on a tablet somewhere else.
+ * floor:  across, on the stones that are shown for a moment at the start.
+ */
+export interface PuzzleSpot {
+  id: number;
+  roomId: number;
+  kind: 'lamps' | 'plates' | 'bells' | 'floor';
+  /** Where to look when it is done. */
+  x: number;
+  y: number;
+  /** lamps: how long each burns. */
+  seconds: number;
+  /** bells: marks, in order. */
+  order: number[];
+  /** floor: the tiles that matter, and those of them that hold. The way starts south of it and ends north. */
+  grid: { x0: number; y0: number; x1: number; y1: number; path: { x: number; y: number }[] } | null;
 }
 
 export interface EnemySpawn {
@@ -86,6 +133,7 @@ export interface EnemySpawn {
   facing: number;
   /** In a room that locks: hidden until then, and comes out with the first (1) or the second (2) half. */
   wave?: number;
+  elite?: EliteId;
   /** Where it walks to and fro while it has nothing better to do. */
   beat?: { x: number; y: number }[];
 }
@@ -111,9 +159,10 @@ export interface ChestSpot {
   /**
    * key:    a piece of the key.
    * secret, prize: treasure, never a mimic.
+   * power, arms: just that.
    * any:    whatever is left. If no spot is marked for the key, its pieces lie in these.
    */
-  use: 'any' | 'key' | 'prize' | 'secret';
+  use: 'any' | 'key' | 'prize' | 'secret' | 'power' | 'arms';
 }
 
 /** Hurts anyone in it, friend or foe, on a steady beat. Tile rectangle, inclusive. */
@@ -151,6 +200,10 @@ export interface Dungeon {
   barriers: Barrier[];
   chestSpots: ChestSpot[];
   traps: Trap[];
+  things: ThingSpot[];
+  puzzles: PuzzleSpot[];
+  /** Pairs of rooms of which only one can be had. */
+  forks: [number, number][];
   notes: NoteSpot[];
   /** The way down, which opens when the boss falls. Without one, clearing the map wins. */
   exit: { x: number; y: number } | null;

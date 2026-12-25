@@ -17,6 +17,9 @@ export interface Button {
 }
 
 export type TouchName = 'attack' | 'block' | 'dodge' | 'drink' | 'use';
+/** Fingers rather than a mouse. Some tablets call themselves computers, so ask about the pointer. */
+export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+
 const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink', 'use'];
 
 /** The bag has a button too, but it is no part of fighting. */
@@ -26,15 +29,15 @@ export function touchButtons(width: number, height: number, unit: number): Recor
     block: { x: width - 182 * unit, y: height - 62 * unit, r: 40 * unit },
     dodge: { x: width - 178 * unit, y: height - 160 * unit, r: 34 * unit },
     drink: { x: width - 80 * unit, y: height - 196 * unit, r: 30 * unit },
-    // Above the health bars, and only there while something is in reach.
-    use: { x: width / 2, y: height - 246 * unit, r: 36 * unit },
+    // Only there while something is in reach: with the others where there is room, so as not to hide what you are looking at, and otherwise above them.
+    use: width > 640 * unit ? { x: width - 232 * unit, y: height - 216 * unit, r: 36 * unit } : { x: width / 2, y: height - 246 * unit, r: 36 * unit },
     bag: { x: width - 156 * unit, y: height - 232 * unit, r: 27 * unit },
   };
 }
 
 export class Controls {
-  /** True once a finger has been used. */
-  touch = false;
+  /** Whether to show the pad: where fingers are the usual way to point, and anywhere else once one has been used. */
+  touch = isTouchDevice();
   /** Thumb stick: where it started and where the thumb is now, in screen pixels. */
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
   /** Which finger is on which button. */

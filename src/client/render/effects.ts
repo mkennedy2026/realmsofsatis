@@ -2,11 +2,14 @@
 import Phaser from 'phaser';
 import { attackOf } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
-import type { Entity, SimEvent, WorldState } from '../../sim/types';
+import type { Element, Entity, SimEvent, WorldState } from '../../sim/types';
+import { SIP } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
 import { dropsIn } from './actors';
 
 const MAX_SPLATS = 110;
+/** Those with no blood in them. */
+const DRY = new Set(['skeleton', 'mimic', 'bonecaller']);
 
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
 
@@ -126,7 +129,9 @@ export class Effects {
       const x = ev.x * TILE;
       const y = ev.y * TILE;
       this.heading = Phaser.Math.RadToDeg(ev.dir);
-      if (target?.kind === 'enemy' && (target.type === 'skeleton' || target.type === 'mimic')) {
+      if (ev.element) {
+        this.touch(ev.element, x, y - 32);
+      } else if (target?.kind === 'enemy' && DRY.has(target.type)) {
         this.chips.explode(10, x, y - 34);
       } else {
         if (ev.armored) this.sparks.explode(10, x - Math.cos(ev.dir) * 14, y - 40);
@@ -218,11 +223,84 @@ export class Effects {
         this.dust.explode(ev.kind === 'gate' ? 5 : 14, ev.x * TILE + dx, ev.y * TILE - 8);
         if (ev.kind === 'cracked') this.chips.explode(9, ev.x * TILE + dx, ev.y * TILE - 30);
       }
+    } else if (ev.type === 'spark') {
+      this.lightning(ev.x * TILE, ev.y * TILE - 34, ev.toX * TILE, ev.toY * TILE - 30);
+    } else if (ev.type === 'burst') {
+      const [x, y, r] = [ev.x * TILE, ev.y * TILE, ev.r];
+      if (ev.kind === 'steam') {
+        this.fog.explode(22, x, y);
+        this.wave(x, y, r, 0xd9e2e2, 0.45);
+      } else if (ev.kind === 'fire') {
+        this.fire.explode(34, x, y - 22);
+        this.sparks.explode(12, x, y - 22);
+        this.wave(x, y, r, 0xe08a48, 0.7);
+        this.scorch(x, y, r);
+        this.lamps.push({ x, y, size: 1.6, left: 0.4, total: 0.4 });
+      } else if (ev.kind === 'ice') {
+        this.frost.explode(36, x, y - 16);
+        this.wave(x, y, r, 0xb9ccd6, 0.65);
+      } else if (ev.kind === 'holy') {
+        this.motes.explode(30, x, y - 18);
+        this.wave(x, y, r, 0xd8bd7a, 0.55);
+        this.lamps.push({ x, y, size: 1.3, left: 0.6, total: 0.6 });
+      } else {
+        this.heading = -90;
+        this.chips.explode(30, x, y - 12);
+        this.dust.explode(18, x, y);
+        this.wave(x, y, r, 0xb7a689, 0.6);
+      }
+    } else if (ev.type === 'patch') {
+      if (ev.kind === 'fire') this.fire.explode(12, ev.x * TILE, ev.y * TILE - 10);
+      else if (ev.kind === 'ice') this.frost.explode(12, ev.x * TILE, ev.y * TILE - 6);
+      else this.motes.explode(14, ev.x * TILE, ev.y * TILE - 8);
+    } else if (ev.type === 'relic' || ev.type === 'solved') {
+      const [x, y] = [ev.x * TILE, ev.y * TILE];
+      this.motes.explode(ev.type === 'solved' ? 46 : 26, x, y - 20);
+      this.ring(x, y - 24, ev.type === 'solved' ? 130 : 70);
+      this.lamps.push({ x, y, size: 1.6, left: 0.9, total: 0.9 });
+    } else if (ev.type === 'undone') {
+      this.fog.explode(12, ev.x * TILE, ev.y * TILE);
+      this.dust.explode(14, ev.x * TILE, ev.y * TILE);
+    } else if (ev.type === 'lit') {
+      this.fire.explode(10, ev.x * TILE, ev.y * TILE - 46);
+      this.sparks.explode(8, ev.x * TILE, ev.y * TILE - 46);
+    } else if (ev.type === 'rung') {
+      const wave = this.scene.add.circle(ev.x * TILE, ev.y * TILE - 40, 96).setStrokeStyle(2.5, 0xe8c27a, 0.7).setScale(0.2).setDepth(DEPTH.overlay);
+      this.scene.tweens.add({ targets: wave, scale: 1, alpha: 0, duration: 620, ease: 'Cubic.Out', onComplete: () => wave.destroy() });
+    } else if (ev.type === 'pressed' || ev.type === 'released' || ev.type === 'shoved') {
+      this.dust.explode(ev.type === 'shoved' ? 8 : 5, ev.x * TILE, ev.y * TILE + 8);
+    } else if (ev.type === 'cursed') {
+      const who = find(ev.actorId);
+      if (who) {
+        this.fog.explode(18, who.x * TILE, who.y * TILE);
+        this.wave(who.x * TILE, who.y * TILE, 1.6, 0x9c1c30, 0.7, 700);
+      }
+    } else if (ev.type === 'lifted') {
+      const who = find(ev.actorId);
+      if (who) this.motes.explode(24, who.x * TILE, who.y * TILE - 30);
+    } else if (ev.type === 'bled') {
+      const who = find(ev.actorId);
+      if (!who) return;
+      this.heading = -90;
+      this.blood.explode(16, who.x * TILE, who.y * TILE - 30);
+      this.splat(who.x * TILE, who.y * TILE + 6, Phaser.Math.FloatBetween(0, 6), 0.6, 0.9);
+    } else if (ev.type === 'drank') {
+      this.water.explode(20, ev.x * TILE, ev.y * TILE - 10);
+    } else if (ev.type === 'bought') {
+      const t = state.things.find((o) => o.id === ev.thing);
+      if (t) this.motes.explode(14, t.x * TILE, t.y * TILE - 26);
+    } else if (ev.type === 'escaped') {
+      this.fog.explode(14, ev.x * TILE, ev.y * TILE);
+      this.dust.explode(14, ev.x * TILE, ev.y * TILE);
     } else if (ev.type === 'exitOpened') {
       this.fog.explode(24, ev.x * TILE, ev.y * TILE);
       this.ring(ev.x * TILE, ev.y * TILE, 120);
     } else if (ev.type === 'boltStopped' && ev.kind === 'ember') {
       this.fire.explode(9, ev.x * TILE, ev.y * TILE - 38);
+    } else if (ev.type === 'boltStopped' && ev.kind === 'bone') {
+      this.chips.explode(6, ev.x * TILE, ev.y * TILE - 34);
+    } else if (ev.type === 'boltStopped' && ev.kind === 'wave') {
+      this.dust.explode(5, ev.x * TILE, ev.y * TILE);
     } else if (ev.type === 'boltStopped') {
       this.chips.explode(4, ev.x * TILE, ev.y * TILE - 34);
       this.sparks.explode(4, ev.x * TILE, ev.y * TILE - 34);
@@ -231,7 +309,7 @@ export class Effects {
       if (who) this.ring(who.x * TILE, who.y * TILE - 62, 20);
     } else if (ev.type === 'heal') {
       const who = find(ev.actorId);
-      if (who) this.motes.explode(16, who.x * TILE, who.y * TILE - 30);
+      if (who) this.motes.explode(ev.amount >= SIP ? 16 : 3, who.x * TILE, who.y * TILE - 30);
     } else if (ev.type === 'parry') {
       const target = find(ev.targetId);
       const source = find(ev.sourceId);
@@ -248,7 +326,7 @@ export class Effects {
       if (who?.kind === 'enemy' && who.type === 'dutchman') {
         this.fog.explode(40, x, y - 20);
         this.ring(x, y - 50, 240);
-      } else if (who?.kind === 'enemy' && (who.type === 'skeleton' || who.type === 'mimic')) {
+      } else if (who?.kind === 'enemy' && DRY.has(who.type)) {
         this.heading = Phaser.Math.RadToDeg(ev.dir);
         this.dust.explode(14, x, y - 14);
         this.chips.explode(16, x, y - 30);
@@ -257,6 +335,35 @@ export class Effects {
         this.splat(x + Math.cos(ev.dir) * 34, y + Math.sin(ev.dir) * 30, ev.dir + 0.7, 0.6, 0.85);
       }
     }
+  }
+
+  /** What a power leaves on whoever it touches: a few marks of its own kind, and no more, because it may touch them often. */
+  private touch(element: Element, x: number, y: number): void {
+    if (element === 'fire') this.fire.explode(3, x, y);
+    else if (element === 'cold') this.frost.explode(7, x, y);
+    else if (element === 'blood') this.blood.explode(4, x, y);
+    else if (element === 'storm') this.sparks.explode(9, x, y);
+    else this.motes.explode(6, x, y);
+  }
+
+  /** A jagged line that is there and gone, with a fork or two. */
+  private lightning(x0: number, y0: number, x1: number, y1: number): void {
+    const g = this.scene.add.graphics().setDepth(DEPTH.overlay).setBlendMode(Phaser.BlendModes.ADD);
+    const n = Math.max(4, Math.round(Math.hypot(x1 - x0, y1 - y0) / 22));
+    const [nx, ny] = [-(y1 - y0), x1 - x0].map((v) => v / (Math.hypot(x1 - x0, y1 - y0) || 1));
+    const points = Array.from({ length: n + 1 }, (_, i) => {
+      const k = i / n;
+      const off = i === 0 || i === n ? 0 : Phaser.Math.FloatBetween(-13, 13);
+      return new Phaser.Math.Vector2(x0 + (x1 - x0) * k + nx * off, y0 + (y1 - y0) * k + ny * off);
+    });
+    for (const [width, color, alpha] of [[9, 0x8a8cc8, 0.22], [4, 0xd9cc72, 0.55], [1.6, 0xfffbe6, 1]]) g.lineStyle(width, color, alpha).strokePoints(points);
+    for (let i = 1; i < n; i += 3) {
+      const p = points[i];
+      g.lineStyle(1.4, 0xfff3b0, 0.7).lineBetween(p.x, p.y, p.x + Phaser.Math.FloatBetween(-24, 24), p.y + Phaser.Math.FloatBetween(6, 26));
+    }
+    this.sparks.explode(8, x1, y1);
+    this.lamps.push({ x: x1, y: y1 + 20, size: 1.3, left: 0.22, total: 0.22 });
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 210, ease: 'Quad.In', onComplete: () => g.destroy() });
   }
 
   /** Someone or something heavy coming down. */

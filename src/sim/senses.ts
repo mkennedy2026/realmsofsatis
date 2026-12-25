@@ -7,7 +7,7 @@ import { ENEMIES, type EnemyDef } from './data/enemies';
 import type { Room } from './dungeon/types';
 import { dist, nextRandom, type Vec } from './math';
 import type { Nav } from './nav';
-import type { EnemyState, SimEvent, WorldState } from './types';
+import type { EnemyState, EnemyTypeId, SimEvent, WorldState } from './types';
 
 export interface AiContext {
   state: WorldState;
@@ -17,6 +17,8 @@ export interface AiContext {
   dt: number;
   /** Which way each player is going, and how fast, metres per second. */
   drift: ReadonlyMap<number, Vec>;
+  /** Brings one more foe up out of the ground. */
+  raise(type: EnemyTypeId, x: number, y: number, roomId: number): void;
 }
 
 export function inRoom(room: Room, x: number, y: number, inset = 0): boolean {

@@ -1,18 +1,23 @@
 /** Chests, boons, notes, things on the floor, the key and the things it opens. */
 import type { CollisionMap } from './collision';
-import { CLASSES } from './data/classes';
-import { BOON_IDS, type BoonId } from './data/boons';
+import { CHEST_COINS, CURSED_COINS, ELITE_PURSE, PURSE } from './data/coins';
+import { CURSED_FOR, CURSE_IDS } from './data/hazards';
 import { BAG, dropNear, lootChest, pickUp } from './gear';
 import { kitOf } from './items';
-import type { Barrier, ChestSpot, Dungeon, NoteSpot } from './dungeon/types';
+import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
-import type { Chest, Drop, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import { decide, offer } from './offers';
+import { soundNear } from './puzzles';
+import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
+import type { Chest, Drop, EnemyState, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
 /** Of the chests that hold no piece of the key, the share that are mimics, and the share of the rest that hold arms rather than a boon. */
 const MIMICS = 0.25;
 const ARMS = 0.5;
+/** Of the same chests, the share that are cursed, once there are enough of them. */
+const CURSED = 0.2;
 const CHEST_RADIUS = 0.42;
 /** How far your hand reaches past the thing's own edge. */
 const REACH = 1.15;
@@ -23,6 +28,8 @@ export interface LootContext {
   events: SimEvent[];
   /** Turns a chest that is not a chest into a foe. */
   wake(chest: Chest): void;
+  /** Whatever comes of ringing the wrong bell. */
+  disturb?(spot: PuzzleSpot): void;
 }
 
 function shuffled<T>(list: readonly T[], rng: { rng: number }): T[] {
@@ -37,7 +44,7 @@ function shuffled<T>(list: readonly T[], rng: { rng: number }): T[] {
 /** Decides what stands where this time: three fragments in three different rooms, and then treasure, arms and mimics. */
 export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
   const chests: Chest[] = [];
-  const put = (at: ChestSpot, kind: Chest['kind']) => chests.push({ id: chests.length, x: at.x, y: at.y, roomId: at.roomId, kind, open: false });
+  const put = (at: ChestSpot, kind: Chest['kind']) => chests.push({ id: chests.length, x: at.x, y: at.y, roomId: at.roomId, kind, open: false, curse: kind === 'cursed' ? CURSE_IDS[Math.floor(nextRandom(rng) * CURSE_IDS.length)] : null });
   const of = (use: ChestSpot['use']) => shuffled(d.chestSpots.filter((s) => s.use === use), rng);
   const marked = of('key');
   const spots = of('any');
@@ -50,8 +57,11 @@ export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
   });
   if (marked.length) rest.push(...spots);
   const mimics = rest.length ? Math.max(1, Math.floor(rest.length * MIMICS)) : 0;
-  const arms = Math.floor((rest.length - mimics) * ARMS * 0.9);
-  rest.forEach((s, i) => put(s, i < mimics ? 'mimic' : i < mimics + arms ? 'arms' : 'loot'));
+  const cursed = Math.floor(rest.length * CURSED);
+  const plain = mimics + cursed;
+  const arms = Math.floor((rest.length - plain) * ARMS * 0.9);
+  rest.forEach((s, i) => put(s, i < mimics ? 'mimic' : i < plain ? 'cursed' : i < plain + arms ? 'arms' : 'loot'));
+  for (const kind of ['power', 'arms'] as const) for (const s of of(kind)) put(s, kind);
   // What is behind bars or behind a wall is always worth the trouble.
   for (const use of ['prize', 'secret'] as const) of(use).forEach((s, i) => put(s, i % 2 ? 'arms' : 'loot'));
   return chests;
@@ -59,7 +69,8 @@ export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
 
 /** How many of the rooms anyone could find have been found. Secret ones are not counted, or they would not be secret. */
 export function explored(state: WorldState, d: Dungeon): { found: number; all: number } {
-  const known = state.rooms.filter((r) => !d.secretRooms.includes(r.id));
+  // Nor is the vault that shut because the other was chosen.
+  const known = state.rooms.filter((r) => !d.secretRooms.includes(r.id) && (r.entered || !r.shut));
   return { found: known.filter((r) => r.entered).length, all: known.length };
 }
 
@@ -71,7 +82,9 @@ export function updateOpenings(state: WorldState, map: CollisionMap): void {
     if (b.kind === 'bars' ? !state.rooms[b.roomId!].locked : state.opened.includes(b.id)) continue;
     for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) closed.push(y * width + x);
   }
-  map.setOpenings(closed, state.chests.map((c) => ({ x: c.x, y: c.y, r: CHEST_RADIUS })));
+  for (const t of state.things) if (t.kind === 'block') closed.push(Math.floor(t.y) * width + Math.floor(t.x));
+  const solid = state.things.flatMap((t) => (GIRTH[t.kind] ? [{ x: t.x, y: t.y, r: GIRTH[t.kind]! }] : []));
+  map.setOpenings(closed, [...state.chests.map((c) => ({ x: c.x, y: c.y, r: CHEST_RADIUS })), ...solid]);
 }
 
 export function distanceTo(b: Barrier, x: number, y: number): number {
@@ -82,15 +95,20 @@ export function distanceTo(b: Barrier, x: number, y: number): number {
  * What a player standing here would open, take or read. Whatever lies nearer than the chest comes first; a note gives way
  * to everything. With a full bag there is no taking anything, so then the chest comes first.
  */
-export function inReach(state: WorldState, d: Dungeon, x: number, y: number, full = false): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | null {
+export function inReach(state: WorldState, d: Dungeon, p: PlayerState): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | { thing: Thing } | null {
+  const { x, y } = p;
+  const full = p.bag.length >= BAG;
   let chest: Chest | null = null;
   let best = REACH + CHEST_RADIUS;
   for (const c of state.chests) {
     const gap = dist(x, y, c.x, c.y);
     if (!c.open && gap < best) [chest, best] = [c, gap];
   }
-  const drop = full && chest ? null : dropNear(state, x, y, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
+  const near = thingNear(state, p, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
+  const nearest = near ? Math.max(0, near.gap) : chest ? Math.max(0, best - CHEST_RADIUS) : REACH;
+  const drop = full && (chest || near) ? null : dropNear(state, x, y, nearest);
   if (drop) return { drop };
+  if (near) return { thing: near.t };
   if (chest) return { chest };
   const gate = d.barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id) && distanceTo(b, x, y) < REACH + 0.2);
   if (gate) return { gate };
@@ -100,6 +118,24 @@ export function inReach(state: WorldState, d: Dungeon, x: number, y: number, ful
 
 export function guarded(state: WorldState, chest: Chest): boolean {
   return state.enemies.some((e) => e.roomId === chest.roomId && e.action !== 'dead');
+}
+
+/** Why a chest will not open yet, or ever, if there is a reason. */
+export function heldShut(state: WorldState, d: Dungeon, chest: Chest): 'shut' | 'sealed' | 'foes' | null {
+  if (state.rooms[chest.roomId].shut) return 'shut';
+  if (guarded(state, chest)) return 'foes';
+  return d.puzzles.some((p) => p.roomId === chest.roomId && !state.puzzles[p.id].solved) ? 'sealed' : null;
+}
+
+/** Coins for everyone still on their feet. */
+function pay(state: WorldState, amount: number, from: { id: number; x: number; y: number }, events: SimEvent[]): void {
+  for (const p of state.players) if (p.action !== 'dead') p.coins += amount;
+  events.push({ type: 'coins', actorId: from.id, amount, x: from.x, y: from.y });
+}
+
+/** What a fallen foe had on it. */
+export function rob(state: WorldState, d: Dungeon, foe: EnemyState, events: SimEvent[]): void {
+  pay(state, PURSE[foe.type] * (foe.elite ? ELITE_PURSE : 1) * (d.rooms[foe.roomId].mod === 'gilded' ? 3 : 1), foe, events);
 }
 
 function openBarrier(b: Barrier, ctx: LootContext): void {
@@ -114,16 +150,6 @@ function wakeMimic(chest: Chest, ctx: LootContext): void {
   ctx.wake(chest);
 }
 
-function take(p: PlayerState, id: BoonId): void {
-  p.boons.push(id);
-  if (id === 'heart') {
-    p.maxHp += 30;
-    p.hp += 30;
-  } else if (id === 'lungs') p.maxStamina += 30;
-  else if (id === 'flask') p.flasks += 2;
-  else if (id === 'timing') p.parryEase *= 1.4;
-}
-
 /** The part of a player's input that is about opening things. */
 export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext): void {
   const { state, events, map } = ctx;
@@ -131,15 +157,15 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   p.useHeld = input.use;
   if (p.action === 'dead') return;
 
-  if (p.offer && input.choose >= 0 && input.choose < p.offer.length) {
-    take(p, p.offer[input.choose]);
-    events.push({ type: 'boon', actorId: p.id, id: p.offer[input.choose] });
-    p.offer = null;
-  }
+  decide(p, input.choose, state, events);
   if (!pressed || p.offer) return;
 
-  const found = inReach(state, map.dungeon, p.x, p.y, p.bag.length >= BAG);
+  const found = inReach(state, map.dungeon, p);
   if (!found) return;
+  if ('thing' in found) {
+    useThing(found.thing, p, state, map.dungeon, events);
+    return clearRelics(state);
+  }
   if ('note' in found) {
     const { id } = found.note;
     const fresh = !state.read.includes(id);
@@ -155,26 +181,33 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   }
 
   const { chest } = found;
-  if (guarded(state, chest)) {
-    events.push({ type: 'denied', actorId: p.id, why: 'foes' });
+  const why = heldShut(state, map.dungeon, chest) ?? (chest.kind === 'cursed' && p.curse ? 'cursed' : null);
+  if (why) {
+    events.push({ type: 'denied', actorId: p.id, why });
     return;
   }
   if (chest.kind === 'mimic') return wakeMimic(chest, ctx);
   chest.open = true;
   events.push({ type: 'chestOpened', chestId: chest.id, kind: chest.kind, x: chest.x, y: chest.y });
+  pay(state, chest.kind === 'cursed' ? CURSED_COINS : CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+  for (const pair of map.dungeon.forks) if (pair.includes(chest.roomId)) state.rooms[pair[0] === chest.roomId ? pair[1] : pair[0]].shut = true;
   if (chest.kind === 'fragment') {
     state.fragments++;
     events.push({ type: 'fragment', count: state.fragments });
     return;
   }
-  if (chest.kind === 'arms') return lootChest(state, map, chest, events);
-  p.offer = shuffled(BOON_IDS.filter((id) => !p.boons.includes(id) && (id !== 'timing' || CLASSES[p.classId].shieldArc > 0)), state).slice(0, 3);
-  if (p.offer.length) events.push({ type: 'offer', actorId: p.id, options: p.offer });
-  else p.offer = null;
+  if (chest.kind === 'cursed') {
+    p.curse = { id: chest.curse!, rooms: CURSED_FOR };
+    events.push({ type: 'cursed', actorId: p.id, id: chest.curse! });
+    lootChest(state, map, chest, events, 'rare');
+  } else if (chest.kind === 'arms') lootChest(state, map, chest, events);
+  if (chest.kind === 'power' || chest.kind === 'cursed') leaveRelic(state, chest.x, chest.y + 0.9, chest.roomId, events);
+  if (chest.kind === 'loot') offer(p, 'gift', state, events);
 }
 
 /** What else a blade meets: a mimic pretending, or a cracked wall. */
 export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: LootContext): void {
+  soundNear(p.x, p.y, reach, ctx, { facing: p.facing, width: arc });
   const facing = (x: number, y: number, slack: number) => Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), p.facing)) < arc / 2 + slack;
   for (const c of [...ctx.state.chests]) {
     if (c.kind === 'mimic' && dist(p.x, p.y, c.x, c.y) - CHEST_RADIUS <= reach && facing(c.x, c.y, 0.3)) wakeMimic(c, ctx);
@@ -191,6 +224,7 @@ export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: Lo
 
 /** The same for things that fly: whatever is within `r` of where one came down. True if it met a chest that was not one. */
 export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx: LootContext): boolean {
+  if (r > 0.2) soundNear(x, y, r, ctx);
   const mimic = ctx.state.chests.find((c) => c.kind === 'mimic' && dist(x, y, c.x, c.y) <= r + CHEST_RADIUS);
   if (mimic) wakeMimic(mimic, ctx);
   for (const b of ctx.map.dungeon.barriers) {
@@ -202,4 +236,4 @@ export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx:
 }
 
 export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.6 : 1);
-export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.5 : 1);
+export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.5 : 1) * (p.curse?.id === 'thirst' ? 0.5 : 1);

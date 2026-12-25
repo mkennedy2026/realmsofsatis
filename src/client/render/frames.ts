@@ -38,12 +38,15 @@ export const SHEETS: Record<SheetId, Sheet> = {
   dutchman: { swing: [2, 3, 2], stride: 1.8, guardStride: 1, death: 7, steps: 4 },
   warlord: { swing: [3, 3, 3], stride: 1.58, guardStride: 1, death: 7 },
   armored: { swing: [3, 3, 3], stride: 1.08, guardStride: 1, death: 7 },
+  twin: { swing: [3, 3, 3], stride: 1.27, guardStride: 1, death: 7 },
+  bonecaller: { swing: [2, 3, 2], stride: 1.34, guardStride: 1, death: 6 },
+  thief: { swing: [2, 3, 2], stride: 1.59, guardStride: 1, death: 7 },
 };
 
 export const DEATH_SECONDS = 0.75;
 
 /** Those whose other way of reaching you has a sheet to itself, and its frames in wind-up, blow and recovery. */
-const TRICKS: Partial<Record<SheetId, [number, number, number]>> = { skeleton: [2, 3, 2], bandit: [2, 1, 2], armored: [2, 4, 2] };
+const TRICKS: Partial<Record<SheetId, [number, number, number]>> = { skeleton: [2, 3, 2], bandit: [2, 1, 2], armored: [2, 4, 2], twin: [2, 4, 2] };
 export const TRICK_SHEETS = Object.keys(TRICKS).map((id) => `${id}_trick`);
 /** Which of an actor's sheets has this frame. */
 export const sheetWith = (e: Entity, frame: string): string => (frame.startsWith('trick_') ? `${sheetOf(e)}_trick` : sheetOf(e));
@@ -99,13 +102,13 @@ export function frameName(e: Entity, seconds: number): string {
     if (e.kind === 'enemy' && attackOf(e).shape === 'throw') {
       return `throw_${d}_${phase === 'windup' ? (progress < 0.5 ? 0 : 1) : phase === 'active' ? 2 : progress < 0.35 ? 3 : 4}`;
     }
-    const trick = e.kind === 'enemy' && e.move > 0 ? TRICKS[e.type] : undefined;
+    const trick = e.kind === 'enemy' && e.move > 0 ? TRICKS[sheetOf(e)] : undefined;
     if (trick) {
       const [windup, blow, recover] = trick;
       if (phase === 'windup') return `trick_${d}_${progress < 0.4 ? 0 : 1}`;
       if (phase === 'recovery') return `trick_${d}_${windup + blow + (progress < 0.45 ? 0 : recover - 1)}`;
       // Legs go by the ground covered, everything else by the clock.
-      return `trick_${d}_${windup + (e.kind === 'enemy' && e.type === 'armored' ? Math.floor((e.walked / 1.7) * blow) % blow : Math.min(blow - 1, Math.floor(progress * blow)))}`;
+      return `trick_${d}_${windup + (sheetOf(e) === 'armored' || sheetOf(e) === 'twin' ? Math.floor((e.walked / 1.7) * blow) % blow : Math.min(blow - 1, Math.floor(progress * blow)))}`;
     }
     // The warlord's charge: two frames crouched, four running, two pulling up.
     if (e.kind === 'enemy' && e.type === 'warlord' && attackOf(e).shape === 'charge') {
@@ -117,7 +120,7 @@ export function frameName(e: Entity, seconds: number): string {
     const pick = (n: number) => Math.min(n - 1, Math.floor(progress * n));
     const i = phase === 'windup' ? pick(windup) : phase === 'active' ? windup + pick(blow) : windup + blow + pick(recover);
     // The knight alternates a forehand and a backhand cut.
-    const clip = e.kind === 'player' && e.heavy ? 'heavy' : e.kind === 'enemy' && e.type === 'warlord' && e.move > 0 ? 'attack2' : e.kind === 'player' && !sheet.single && e.combo % 2 === 0 ? 'attack2' : 'attack1';
+    const clip = e.kind === 'player' && e.heavy ? 'heavy' : e.kind === 'enemy' && (e.type === 'warlord' || e.type === 'bonecaller') && e.move > 0 ? 'attack2' : e.kind === 'player' && !sheet.single && e.combo % 2 === 0 ? 'attack2' : 'attack1';
     return `${clip}_${d}_${i}`;
   }
 

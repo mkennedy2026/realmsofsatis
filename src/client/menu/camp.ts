@@ -1,0 +1,203 @@
+/**
+ * Where coins from past runs are spent: classes, arms, powers and comforts, and the code
+ * that carries all of it elsewhere. The same pages open from the title screen and from the
+ * trades in the camp outside the dungeon.
+ */
+import { BASES, type BaseId } from '../../sim/data/arms';
+import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
+import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
+import { PERKS, PERK_IDS } from '../../sim/data/perks';
+import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
+import type { ClassId, Item, Slot } from '../../sim/types';
+import { familiesOf } from '../config';
+import { keeping, progress } from '../progress';
+import { settings } from '../settings';
+import { icon, loadoutPicker, portrait } from './bag';
+import { el } from './el';
+import { kindOf } from './pack';
+
+export const TABS = ['class', 'arm', 'power', 'perk', 'save'] as const;
+export type Tab = (typeof TABS)[number];
+const TAB_NAMES: Record<Tab, string> = { class: 'Classes', arm: 'Arms', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+
+export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
+
+export interface CampActions {
+  /** Turn to another page. */
+  tab(tab: Tab): void;
+  /** Look at something that is still locked. */
+  eye(what: Unlock | null): void;
+  buy(what: Unlock): void;
+  /** Go down as this class, or with this in hand. */
+  choose(classId: ClassId): void;
+  hold(slot: Slot, id: BaseId): void;
+  bring(on: boolean): void;
+  copy(from: HTMLTextAreaElement): void;
+  /** Read a code that was typed or pasted. */
+  read(code: string): void;
+  /** Put what it holds in place of what there is, or leave it. */
+  accept(yes: boolean): void;
+}
+
+/** What a page knows between one drawing and the next. */
+export interface CampState {
+  eyed: Unlock | null;
+  /** What was typed for a code, and what it turned out to hold. */
+  typed: string;
+  found: Profile | null;
+  said: string;
+}
+export const campState = (): CampState => ({ eyed: null, typed: '', found: null, said: '' });
+
+/** The button that buys something, or what stands in the way. listed: one of many, so that it need not repeat what is in your purse. */
+export function offerLine(what: Unlock, on: CampActions, listed = false): HTMLElement {
+  const why = refusal(progress, what);
+  if (why === 'class') return el('p', { class: 'short' }, `Unlock the ${CLASSES[wants(progress, what)!].name.toLowerCase()} first.`);
+  if (why === 'coins') return el('p', { class: 'short' }, `Costs ${coins(priceOf(what))}${listed ? '' : `. You have ${progress.coins.toLocaleString('en')}.`}`);
+  return el('button', { type: 'button', class: 'buy', 'data-key': `buy-${what}`, click: () => on.buy(what) }, `Unlock for ${coins(priceOf(what))}`);
+}
+
+/** Four to choose between, each as they would go down. The ones still locked stand in the dark with their price. */
+export function classPicker(state: CampState, on: CampActions): HTMLElement {
+  const group = el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' });
+  const eyed = state.eyed && unlockKind(state.eyed) === 'class' ? (state.eyed.slice(6) as ClassId) : null;
+  for (const id of CLASS_IDS) {
+    const what: Unlock = `class:${id}`;
+    const open = has(progress, what);
+    const act = open ? () => on.choose(id) : () => on.eye(what);
+    const words = open ? [CLASSES[id].name] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
+    const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': `class-${id}`, click: act }, portrait(id, settings.loadouts[id]), el('span', {}, ...words));
+    if (!open) button.classList.add('locked');
+    if (eyed === id) button.classList.add('eyed');
+    group.append(button);
+  }
+  const shown = eyed ?? settings.classId;
+  return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[shown].note), ...(eyed ? [offerLine(`class:${eyed}`, on)] : []));
+}
+
+/** What to hold when you go down, and whether what is in the strongbox comes too. */
+export function armsPicker(state: CampState, on: CampActions): HTMLElement {
+  const { classId } = settings;
+  const eyed = state.eyed && unlockKind(state.eyed) === 'arm' ? (state.eyed.slice(4) as BaseId) : null;
+  const box = loadoutPicker(classId, settings.loadouts[classId], {
+    pick: (slot, id) => (has(progress, `arm:${id}`) ? on.hold(slot, id) : on.eye(`arm:${id}`)),
+    price: (id) => (has(progress, `arm:${id}`) ? 0 : priceOf(`arm:${id}`)),
+    eyed,
+    offer: (id) => offerLine(`arm:${id}`, on),
+  });
+  const { kept } = progress;
+  if (kept) {
+    const can = BASES[kept.base].for.includes(classId);
+    const input: HTMLInputElement = el('input', { type: 'checkbox', 'data-key': 'bring', ...(can ? {} : { disabled: '' }) });
+    input.addEventListener('change', () => on.bring(input.checked));
+    input.checked = can && settings.brings;
+    const words = el('span', { class: 'words' }, el('small', {}, can ? 'From your strongbox' : `In your strongbox. The ${CLASSES[classId].name.toLowerCase()} cannot use it.`), el('b', { class: kept.rarity }, kept.name), el('small', {}, `${kindOf(kept)}${can ? '. Take it with you' : ''}`));
+    box.append(el('label', { class: 'kept' }, input, icon(kept.base, classId), words));
+  }
+  return box;
+}
+
+const familyClass = (id: BoonId): string => familiesOf(id).join(' ');
+/** "Fire", "Fire and cold", or whose it is. */
+export function familyName(id: BoonId): string {
+  const b = BOONS[id];
+  return b.pair ? `${FAMILIES[b.pair[0]]} and ${FAMILIES[b.pair[1]].toLowerCase()}` : b.family ? FAMILIES[b.family] : b.only ? CLASSES[b.only].name : 'Gift';
+}
+/** A stone in the colour of its family, or halved for a pair. */
+export function gem(id: BoonId): HTMLElement {
+  const [a, b = a] = familiesOf(id);
+  return el('i', { class: 'gem', 'aria-hidden': 'true', ...(a ? { style: `--a: var(--${a}); --b: var(--${b})` } : {}) });
+}
+
+/** Whether this class has a skill where others raise a shield, for the wording of some powers. */
+export const isSkilled = (classId: ClassId): boolean => CLASSES[classId].skill !== undefined;
+
+function powersPage(on: CampActions): HTMLElement[] {
+  const card = (id: PowerId) => {
+    const what: Unlock = `power:${id}`;
+    const owned = has(progress, what);
+    return el(
+      'li',
+      { class: owned ? 'had' : '' },
+      gem(id),
+      el('div', {}, el('strong', {}, BOONS[id].name), el('span', { class: 'kin' }, familyName(id)), el('p', {}, boonNote(id, isSkilled(settings.classId)))),
+      owned ? el('span', { class: 'tick' }, 'Known') : offerLine(what, on, true),
+    );
+  };
+  const order: (Family | null)[] = ['fire', 'cold', 'blood', 'storm', null];
+  const rank = (id: PowerId) => order.indexOf(BOONS[id].family ?? null) + (BOONS[id].only ? 1 : 0);
+  const sorted = [...POWERS_FOR_SALE].sort((a, b) => Number(has(progress, `power:${a}`)) - Number(has(progress, `power:${b}`)) || rank(a) - rank(b));
+  const known = POWER_IDS.filter((id) => has(progress, `power:${id}`));
+  return [
+    el('p', {}, `Unlocking a power means it can turn up in the dungeon. You know ${known.length} of ${POWER_IDS.length} powers, and all ${GIFT_IDS.length} gifts. Powers of two families are only offered once you hold one of each.`),
+    el('ul', { class: 'wares' }, ...sorted.map(card)),
+    el('details', {}, el('summary', {}, `Powers you knew from the start`), el('ul', { class: 'wares' }, ...known.filter((id) => !POWERS_FOR_SALE.includes(id)).map(card))),
+  ];
+}
+
+function perksPage(on: CampActions): HTMLElement[] {
+  return [
+    el('p', {}, 'Bought once, and yours in every run from then on.'),
+    el(
+      'ul',
+      { class: 'wares' },
+      ...PERK_IDS.map((id) => {
+        const owned = has(progress, `perk:${id}`);
+        return el('li', { class: owned ? 'had' : '' }, el('i', { class: 'gem', 'aria-hidden': 'true' }), el('div', {}, el('strong', {}, PERKS[id].name), el('p', {}, PERKS[id].note)), owned ? el('span', { class: 'tick' }, 'Yours') : offerLine(`perk:${id}`, on, true));
+      }),
+    ),
+  ];
+}
+
+const holds = (p: Profile): string => `${coins(p.coins)}, ${p.owned.length} of ${ROLL.length} unlocks${p.kept ? `, and ${p.kept.name} in the strongbox` : ''}`;
+
+function savePage(state: CampState, on: CampActions): HTMLElement[] {
+  const mine = el('textarea', { class: 'code', readonly: '', rows: '3', 'aria-label': 'Your save code', 'data-key': 'code', spellcheck: 'false' });
+  mine.value = toCode(progress);
+  const theirs = el('textarea', { class: 'code', rows: '3', 'aria-label': 'A save code to read', 'data-key': 'typed', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', placeholder: 'SATIS1-' });
+  theirs.value = state.typed;
+  theirs.addEventListener('input', () => (state.typed = theirs.value));
+  const { found } = state;
+  return [
+    el('p', {}, keeping ? 'Everything you unlock is kept in this browser, on this device. The code below holds all of it. Keep a copy somewhere safe, or use it to carry on somewhere else.' : 'This browser will not keep anything after you close the page. Copy the code below before you do.'),
+    el('p', { class: 'label' }, 'Your code'),
+    mine,
+    el('button', { type: 'button', class: 'buy', 'data-key': 'copy', click: () => on.copy(mine) }, 'Copy the code'),
+    el('p', { class: 'label' }, 'Bring back a code'),
+    theirs,
+    ...(found
+      ? [
+          el('p', {}, `That code holds ${holds(found)}. You have ${holds(progress)}.`),
+          el('div', { class: 'acts' }, el('button', { type: 'button', class: 'buy', 'data-key': 'accept', click: () => on.accept(true) }, 'Replace mine with it'), el('button', { type: 'button', class: 'buy plain', 'data-key': 'refuse', click: () => on.accept(false) }, 'Keep mine')),
+        ]
+      : [el('button', { type: 'button', class: 'buy', 'data-key': 'read', click: () => on.read(state.typed) }, 'Read the code')]),
+  ];
+}
+
+export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
+  const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
+  const body = tab === 'class' ? [classPicker(state, on)] : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. Pick another class to see its arms.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
+}
+
+/** What has been bought, in a line. */
+export const boughtLine = (what: Unlock): string => {
+  const name = unlockName(what);
+  switch (unlockKind(what)) {
+    case 'class': return `The ${name.toLowerCase()} is yours to play.`;
+    case 'power': return `${name} can now turn up in the dungeon.`;
+    default: return `${name} is yours.`;
+  }
+};
+
+/** Everything someone has picked up in this run, for the pause menu. */
+export function boonList(ids: readonly BoonId[], classId: ClassId): HTMLElement {
+  const sorted = [...ids].sort((a, b) => Number(BOONS[a].kind === 'gift') - Number(BOONS[b].kind === 'gift') || BOON_IDS.indexOf(a) - BOON_IDS.indexOf(b));
+  return el('ul', { class: 'wares' }, ...sorted.map((id) => el('li', { class: familyClass(id) }, gem(id), el('div', {}, el('strong', {}, BOONS[id].name), el('span', { class: 'kin' }, familyName(id)), el('p', {}, boonNote(id, isSkilled(classId)))))));
+}
+
+/** One thing to put in the strongbox, out of all that was carried out. */
+export function keepPage(items: readonly Item[], picked: Item | null, before: Item | null, classId: ClassId, pick: (item: Item) => void): HTMLElement {
+  const cells = el('div', { class: 'cells' }, ...items.map((i) => el('button', { type: 'button', class: `cell ${i.rarity}`, 'aria-pressed': String(i === picked), 'aria-label': `${i.name}, ${kindOf(i)}`, 'data-key': `keep${i.id}`, click: () => pick(i) }, icon(i.base, classId))));
+  return el('fieldset', { class: 'keep' }, el('p', { class: 'label' }, 'Strongbox: keep one thing for next time'), cells, el('p', { class: 'note' }, picked ? `${picked.name}. ${kindOf(picked)}.${before ? ` It takes the place of ${before.name}.` : ''}` : before ? `${before.name} is in there now. Pick something else to take its place.` : 'Pick one, or leave it all behind.'));
+}

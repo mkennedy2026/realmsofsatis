@@ -41,6 +41,7 @@ DIRS = 16
 FOOT = (0.5, 0.60)         # feet position inside a cell
 CELL_M = {"attack1": 4.5, "attack2": 4.5, "heavy": 4.6, "death": 3.9}    # cell size in metres; other clips need less
 SAMPLES = 22
+SNUG = (*arms.CARRIES, "bonecaller", "twin", "thief")   # packed close, and rendered with a quicker denoiser
 THREADS = int(os.environ.get("THREADS", 0))      # 0 is as many as there are
 
 
@@ -182,7 +183,7 @@ def render_character(layer, only=None):
         if only and clip not in only:
             continue
         kit.reset(samples=SAMPLES)
-        if trick or name in arms.CARRIES:
+        if trick or name in SNUG:
             # Three times as fast, and at the size of a sprite nobody can tell.
             bpy.context.scene.cycles.denoising_quality = "FAST"
             bpy.context.scene.cycles.denoising_prefilter = "NONE"
@@ -195,7 +196,7 @@ def render_character(layer, only=None):
         rig = characters.CAST[name]()
         dirs = 8 if clip == "death" else DIRS
         table = None
-        if trick or name in arms.CARRIES:
+        if trick or name in SNUG:
             if base and not trick:
                 cut_out(rig, arms.hold(rig, base))
             table = Snug(rig, dirs, animations.SCALE[name])

@@ -19,6 +19,13 @@ import { TAU, angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from '
 import { approach, between, inRoom, mayEngage, rest, surface, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
 
+/** How much faster than others some of them live. */
+const SWIFT = 1.25;
+const FRENZIED = 1.2;
+const BEREFT = 1.3;
+/** How well they see in a room with its lamps out. */
+const DIM = 0.6;
+
 /** How much of his speed someone keeps when the cold is on him. */
 const CHILLED = 0.5;
 const CHILLED_BOSS = 0.8;
@@ -69,7 +76,7 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): PlayerState | null 
       if (!inRoom(room, p.x, p.y, 0.4)) continue;
     } else {
       const ahead = Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), e.facing)) < Math.PI * 0.6;
-      if (d > def.sight * (ahead ? 1 : BEHIND) || !ctx.map.lineOfSight(e.x, e.y, p.x, p.y)) continue;
+      if (d > def.sight * (ahead ? 1 : BEHIND) * (room.mod === 'dark' ? DIM : 1) || !ctx.map.lineOfSight(e.x, e.y, p.x, p.y)) continue;
     }
     best = p;
     bestD = d;
@@ -80,9 +87,12 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): PlayerState | null 
 export function updateEnemy(e: EnemyState, given: AiContext): void {
   const def = ENEMIES[e.type];
   // Time itself goes slower for the chilled, so that steps, swings and pauses all drag alike.
-  const slow = e.chill > 0 ? (def.boss ? CHILLED_BOSS : CHILLED) : 1;
+  const cold = e.chill > 0 ? (def.boss ? CHILLED_BOSS : CHILLED) : 1;
   e.chill = Math.max(0, e.chill - given.dt);
-  const ctx = slow === 1 ? given : { ...given, dt: given.dt * slow };
+  const { mod } = given.map.dungeon.rooms[e.roomId];
+  const quick = (e.elite === 'swift' ? SWIFT : 1) * (mod === 'frenzied' ? FRENZIED : 1) * (e.type === 'twin' && e.enraged ? BEREFT : 1);
+  const pace = cold * quick;
+  const ctx = pace === 1 ? given : { ...given, dt: given.dt * pace };
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;
@@ -126,7 +136,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
 
   if (!target) return goHome(e, def, ctx);
-  if (def.boss) return holdHall(e, target, def, ctx);
+  if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller') return holdHall(e, target, def, ctx);
 
   const sees = ctx.map.lineOfSight(e.x, e.y, target.x, target.y);
   e.unseen = sees ? 0 : e.unseen + dt;
@@ -137,6 +147,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
   const foe: Foe = { target, d: Math.hypot(target.x - e.x, target.y - e.y) || 1e-6, to: Math.atan2(target.y - e.y, target.x - e.x), sees };
 
+  if (def.style === 'thief') return makeOff(e, def, foe, ctx);
   if (e.action === 'attack') return carryOut(e, def, foe, ctx);
   if (e.mode === 'startle') {
     // Turns to face you, but does not move yet.
@@ -152,7 +163,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   if (def.style === 'archer') return shootFrom(e, def, foe, ctx, away);
   if (away) return holdGround(e, def, foe, ctx);
   if (def.style === 'lurker' && backToTheWater(e, def, foe, ctx)) return;
-  if (def.style === 'heavy' && keepPost(e, def, foe, ctx)) return;
+  if (def.style === 'heavy' && !def.boss && keepPost(e, def, foe, ctx)) return;
   if (def.style === 'skirmish' && runToFriends(e, def, foe, ctx)) return;
   if (tryTrick(e, def, foe, ctx)) return;
   closeIn(e, def, foe, ctx);
@@ -274,7 +285,7 @@ function loose(e: EnemyState, speed: number, ctx: AiContext): void {
   const [cx, cy] = [Math.cos(e.facing), Math.sin(e.facing)];
   const from = ctx.map.clearShot(e.x, e.y, e.x + cx * 0.5, e.y + cy * 0.5) ? 0.5 : 0;
   const kind = e.type === 'crossbow' ? 'bolt' : 'axe';
-  ctx.state.bolts.push({ id: ctx.state.nextId++, kind, heavy: false, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * speed, vy: cy * speed, life: 1.4 });
+  ctx.state.bolts.push({ id: ctx.state.nextId++, kind, heavy: false, might: 1, bounce: 0, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * speed, vy: cy * speed, life: 1.4 });
   ctx.events.push({ type: 'shot', actorId: e.id, kind, heavy: false, x: e.x, y: e.y, dir: e.facing });
 }
 
@@ -391,6 +402,39 @@ function runToFriends(e: EnemyState, def: EnemyDef, { target, d }: Foe, ctx: AiC
   const v = dist(e.x, e.y, friend.x, friend.y) > 1.6 ? approach(e, friend, ctx) : { x: e.x - target.x, y: e.y - target.y };
   step(e, def, ctx, v, def.speed * 1.2, null);
   return true;
+}
+
+/** Seconds from being seen until he is gone, and how he runs: so long at a time, and so long to get his breath back. */
+const GETAWAY = 17;
+const SPRINT = 3.2;
+const PANT = 1.4;
+
+/** A thief keeps out of reach, stops for breath, and is off through some hole in the wall before long. */
+function makeOff(e: EnemyState, def: EnemyDef, { d, to }: Foe, ctx: AiContext): void {
+  const { state, map } = ctx;
+  if (e.guns <= 0) e.guns = GETAWAY;
+  e.guns -= ctx.dt;
+  if (e.guns <= 0) {
+    ctx.events.push({ type: 'escaped', actorId: e.id, x: e.x, y: e.y });
+    state.enemies = state.enemies.filter((o) => o !== e);
+    return;
+  }
+  const breath = (GETAWAY - e.guns) % (SPRINT + PANT);
+  if (breath > SPRINT) return step(e, def, ctx, { x: 0, y: 0 }, 0, to);
+  const room = map.dungeon.rooms[e.roomId];
+  if (e.think <= 0 || !e.beat || dist(e.x, e.y, e.beat[0].x, e.beat[0].y) < 0.5) {
+    e.think = between(ctx, 0.5, 0.9);
+    let best = -Infinity;
+    for (let i = 0; i < 16; i++) {
+      const [x, y] = [between(ctx, room.x0 + 0.6, room.x1 + 0.4), between(ctx, room.y0 + 0.6, room.y1 + 0.4)];
+      if (!map.isFree(x, y, e.radius)) continue;
+      // Away from everyone, and not by way of whoever is after him.
+      const past = Math.abs(angleDiff(Math.atan2(y - e.y, x - e.x), to)) < 0.9 && d < 5 ? 5 : 0;
+      const score = Math.min(...state.players.filter((p) => p.action !== 'dead').map((p) => dist(p.x, p.y, x, y))) - past - dist(e.x, e.y, x, y) * 0.15;
+      if (score > best) [best, e.beat] = [score, [{ x, y }]];
+    }
+  }
+  step(e, def, ctx, e.beat ? approach(e, e.beat[0], ctx) : { x: 0, y: 0 }, def.speed, null);
 }
 
 /** Whether there is water within reach of a point. */

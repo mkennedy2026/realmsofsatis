@@ -9,7 +9,7 @@ import { el } from './el';
 import { burden, burdenNote, compare, kindOf, type Pack } from './pack';
 
 /** Its picture, from the sheet the floor uses too. */
-function icon(base: BaseId, classId: ClassId): HTMLElement {
+export function icon(base: BaseId, classId: ClassId): HTMLElement {
   const i = armsPicture(base, classId);
   const [x, y] = [(i % ARMS_COLUMNS) / (ARMS_COLUMNS - 1), Math.floor(i / ARMS_COLUMNS) / (ARMS_ROWS - 1)];
   return el('span', { class: 'icon', 'aria-hidden': 'true', style: `background-size: ${ARMS_COLUMNS * 100}% ${ARMS_ROWS * 100}%; background-position: ${x * 100}% ${y * 100}%` });
@@ -87,16 +87,30 @@ function card(pack: Pack, item: Item, useKey: string, on: BagActions): HTMLEleme
   return page;
 }
 
+export interface PickerActions {
+  pick(slot: Slot, id: BaseId): void;
+  /** What it costs to unlock, or 0 for what can be had. */
+  price(id: BaseId): number;
+  /** The locked thing being looked at, and what to say about getting it. */
+  eyed: BaseId | null;
+  offer(id: BaseId): HTMLElement;
+}
+
 /** What to go down with: three weapons and three things for the other hand, all of them common. */
-export function loadoutPicker(classId: ClassId, chosen: Record<Slot, BaseId>, pick: (slot: Slot, id: BaseId) => void): HTMLElement {
+export function loadoutPicker(classId: ClassId, chosen: Record<Slot, BaseId>, on: PickerActions): HTMLElement {
   const box = el('div', { class: 'loadout' });
   for (const slot of ['weapon', 'offhand'] as const) {
     const name = slotName(classId, slot);
     const row = el('div', { class: 'three', role: 'radiogroup', 'aria-label': name });
     for (const id of choices(classId, slot)) {
-      row.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(chosen[slot] === id), 'data-key': `${slot}-${id}`, click: () => pick(slot, id) }, icon(id, classId), el('span', {}, BASES[id].name)));
+      const price = on.price(id);
+      const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(chosen[slot] === id), 'data-key': `${slot}-${id}`, click: () => on.pick(slot, id) }, icon(id, classId), el('span', {}, BASES[id].name, ...(price ? [el('small', {}, `Locked, ${price} coins`)] : [])));
+      if (price) button.classList.add('locked');
+      if (on.eyed === id) button.classList.add('eyed');
+      row.append(button);
     }
-    box.append(el('fieldset', {}, el('p', { class: 'label' }, name), row, el('p', { class: 'note' }, BASES[chosen[slot]].note)));
+    const eyed = on.eyed && BASES[on.eyed].slot === slot ? on.eyed : null;
+    box.append(el('fieldset', {}, el('p', { class: 'label' }, name), row, el('p', { class: 'note' }, BASES[eyed ?? chosen[slot]].note), ...(eyed ? [on.offer(eyed)] : [])));
   }
   box.append(load(classId, outfit(classId, { weapon: plain(chosen.weapon), offhand: plain(chosen.offhand) })));
   return box;

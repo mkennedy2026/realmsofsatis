@@ -1,24 +1,110 @@
-/** What a treasure chest offers. A boon lasts until the run ends. */
-export type BoonId = 'heart' | 'lungs' | 'edge' | 'timing' | 'flask' | 'brew' | 'boots' | 'plate' | 'leech' | 'riposte';
+/**
+ * What changes the way someone fights, until the run ends.
+ *
+ * Gifts are small and plain: chests hold them. Powers are won in the harder fights, and
+ * each hangs on something you already do: a blow, a heavy blow, a parry (or a skill), a
+ * dodge, a kill. They come in four families that feed one another, and a pair needs both
+ * of its families before it is ever offered.
+ */
+import type { ClassId } from '../types';
+
+export type Family = 'fire' | 'cold' | 'blood' | 'storm';
+export const FAMILIES: Record<Family, string> = { fire: 'Fire', cold: 'Cold', blood: 'Blood', storm: 'Storm' };
+
+export type GiftId = 'heart' | 'lungs' | 'edge' | 'timing' | 'flask' | 'brew' | 'boots' | 'plate' | 'leech' | 'riposte';
+export type PowerId =
+  | 'pitch' | 'scorch' | 'backdraft' | 'cinders' | 'pyre'
+  | 'bite' | 'hardfrost' | 'blackice' | 'coldwake' | 'shatter'
+  | 'wounds' | 'butcher' | 'bloodprice' | 'roused' | 'fury'
+  | 'third' | 'thunderhead' | 'answer' | 'quick' | 'gathering'
+  | 'quench' | 'boil' | 'wildfire' | 'brittle' | 'frostbite' | 'conduit'
+  | 'wave' | 'whirl' | 'relentless'
+  | 'hallow' | 'wrath' | 'iron'
+  | 'embers' | 'parting' | 'hungry'
+  | 'ricochet' | 'firstblood' | 'volley';
+export type BoonId = GiftId | PowerId;
 
 export interface BoonDef {
   id: BoonId;
   name: string;
   note: string;
+  /** For classes that have a skill where others have a shield, if it reads differently for them. */
+  skilled?: string;
+  kind: 'gift' | 'power';
+  family?: Family;
+  /** Offered only to someone who already has a power of each. */
+  pair?: readonly [Family, Family];
+  /** Belongs to one class. */
+  only?: ClassId;
 }
 
-/** The ones that change a number once do so in loot.ts; the rest are read where they matter. */
-export const BOONS: Record<BoonId, BoonDef> = {
-  heart: { id: 'heart', name: 'Oxheart', note: '30 more health.' },
-  lungs: { id: 'lungs', name: "Diver's Lungs", note: '30 more stamina.' },
-  edge: { id: 'edge', name: 'Whetted Edge', note: 'Everything you strike with does 20% more damage.' },
-  timing: { id: 'timing', name: 'Steady Hand', note: 'Parrying is easier to time.' },
-  flask: { id: 'flask', name: 'Spare Flask', note: 'Two more flasks, or prayers.' },
-  brew: { id: 'brew', name: 'Strong Rum', note: 'Flasks and prayers heal half as much again.' },
-  boots: { id: 'boots', name: "Deckhand's Boots", note: 'Getting out of the way costs much less stamina.' },
-  plate: { id: 'plate', name: 'Riveted Plate', note: 'You take 15% less damage.' },
-  leech: { id: 'leech', name: 'Blood Tithe', note: 'Every kill gives back 6 health.' },
-  riposte: { id: 'riposte', name: 'Riposte', note: 'Staggered foes take 50% more damage.' },
-};
+const gift = (id: GiftId, name: string, note: string): BoonDef => ({ id, name, note, kind: 'gift' });
+const power = (family: Family, id: PowerId, name: string, note: string, skilled?: string): BoonDef => ({ id, name, note, kind: 'power', family, ...(skilled ? { skilled } : {}) });
+const pair = (a: Family, b: Family, id: PowerId, name: string, note: string): BoonDef => ({ id, name, note, kind: 'power', pair: [a, b] });
+const own = (only: ClassId, id: PowerId, name: string, note: string): BoonDef => ({ id, name, note, kind: 'power', only });
 
-export const BOON_IDS = Object.keys(BOONS) as BoonId[];
+const LIST: BoonDef[] = [
+  // The ones that change a number once do so in loot.ts; the rest are read where they matter.
+  gift('heart', 'Oxheart', '30 more health.'),
+  gift('lungs', "Diver's Lungs", '30 more stamina.'),
+  gift('edge', 'Whetted Edge', 'Everything you strike with does 20% more damage.'),
+  gift('timing', 'Steady Hand', 'Parrying is easier to time.'),
+  gift('flask', 'Spare Flask', 'Two more flasks, or prayers.'),
+  gift('brew', 'Strong Rum', 'Flasks and prayers heal half as much again.'),
+  gift('boots', "Deckhand's Boots", 'Getting out of the way costs much less stamina.'),
+  gift('plate', 'Riveted Plate', 'You take 15% less damage.'),
+  gift('leech', 'Blood Tithe', 'Every kill gives back 6 health.'),
+  gift('riposte', 'Riposte', 'Staggered foes take 50% more damage.'),
+
+  power('fire', 'pitch', 'Pitch and Flame', 'Your ordinary blows set foes alight.'),
+  power('fire', 'scorch', 'Scorched Earth', 'Heavy blows leave the ground burning where they land.'),
+  power('fire', 'backdraft', 'Backdraft', 'A parry throws a ring of fire out around you.', 'Your ward or kick throws a ring of fire out around you.'),
+  power('fire', 'cinders', 'Trail of Cinders', 'You leave fire behind you when you dodge.'),
+  power('fire', 'pyre', 'Pyre', 'Foes you kill burst into flame, and set light to those beside them.'),
+
+  power('cold', 'bite', "Winter's Bite", 'Your ordinary blows chill, and the chilled do everything at half speed.'),
+  power('cold', 'hardfrost', 'Hard Frost', 'Heavy blows chill everyone near whoever they hit.'),
+  power('cold', 'blackice', 'Black Ice', 'A parry leaves the ground around you frozen, and it chills whoever crosses it.', 'Your ward or kick leaves the ground around you frozen, and it chills whoever crosses it.'),
+  power('cold', 'coldwake', 'Cold Wake', 'When you dodge, everyone you leave behind is chilled.'),
+  power('cold', 'shatter', 'Shatter', 'Foes you kill break apart, and the shards cut and chill those beside them.'),
+
+  power('blood', 'wounds', 'Open Wounds', 'Your ordinary blows leave wounds that bleed, up to five at once.'),
+  power('blood', 'butcher', "Butcher's Stroke", 'Heavy blows open two wounds, and do 8 more damage for each wound already there.'),
+  power('blood', 'bloodprice', 'Blood Price', 'A parry gives you back 8 health.', 'Your ward or kick gives you back 4 health for each foe it strikes.'),
+  power('blood', 'roused', 'Roused', 'The first blow you land after a dodge does 60% more damage.'),
+  power('blood', 'fury', 'Fury', 'For four seconds after a kill you are faster, and strike 25% harder.'),
+
+  power('storm', 'third', 'Third Stroke', 'Every third ordinary blow you land looses lightning that jumps to two more foes.'),
+  power('storm', 'thunderhead', 'Thunderhead', 'Heavy blows call lightning down on whoever they hit, and those beside them.'),
+  power('storm', 'answer', 'Thunderous Answer', 'A parry sends lightning through the one who struck at you and two more.', 'Your ward or kick sends lightning through the nearest foe and two more.'),
+  power('storm', 'quick', 'Quick as Lightning', 'As you come out of a dodge, lightning strikes the nearest foe.'),
+  power('storm', 'gathering', 'Gathering Storm', 'A kill gives back 30 stamina, and lightning goes looking for the next foe.'),
+
+  pair('fire', 'cold', 'quench', 'Quenching', 'Fire and frost on the same foe burst into scalding steam.'),
+  pair('fire', 'blood', 'boil', 'Boiling Blood', 'Burns and wounds both hurt twice as much on a foe who has both.'),
+  pair('fire', 'storm', 'wildfire', 'Wildfire', 'Your lightning sets whoever it strikes alight.'),
+  pair('cold', 'storm', 'brittle', 'Brittle', 'Your lightning does twice the damage to the chilled, and staggers them.'),
+  pair('cold', 'blood', 'frostbite', 'Frostbite', 'You strike the chilled 30% harder, and every such blow opens a wound.'),
+  pair('blood', 'storm', 'conduit', 'Red Conduit', 'Your lightning also jumps to every bleeding foe near it, and gives you back 2 health for each foe it strikes.'),
+
+  own('knight', 'wave', 'Cutting Wind', 'A parry sends a cutting wave out ahead of you, through everyone in its way.'),
+  own('knight', 'whirl', 'Full Circle', 'Your heavy blow goes all the way round you.'),
+  own('knight', 'relentless', 'Relentless', 'Every third ordinary blow you land does double damage.'),
+  own('paladin', 'hallow', 'Hallowed Ground', 'Your smite leaves holy ground that mends you and burns foes.'),
+  own('paladin', 'wrath', 'Wrath', 'Your prayer also strikes every foe near you.'),
+  own('paladin', 'iron', 'Iron Answer', 'Whoever strikes your shield takes 12 damage, and blocking costs a third less stamina.'),
+  own('mage', 'embers', 'Three Embers', 'You throw three small embers at a time, in a fan.'),
+  own('mage', 'parting', 'Parting Gift', 'You leave a blast behind where you stepped from.'),
+  own('mage', 'hungry', 'Hungry Flame', 'Your embers and fireballs bend towards foes.'),
+  own('archer', 'ricochet', 'Ricochet', 'Your ordinary arrows go on from the first foe they hit to one more.'),
+  own('archer', 'firstblood', 'First Blood', 'A full draw does double damage to a foe who has not been hurt yet.'),
+  own('archer', 'volley', 'Volley', 'The first shot after a roll looses three arrows.'),
+];
+
+export const BOONS = Object.fromEntries(LIST.map((b) => [b.id, b])) as Record<BoonId, BoonDef>;
+export const BOON_IDS = LIST.map((b) => b.id);
+export const GIFT_IDS = LIST.filter((b) => b.kind === 'gift').map((b) => b.id) as GiftId[];
+export const POWER_IDS = LIST.filter((b) => b.kind === 'power').map((b) => b.id) as PowerId[];
+
+/** What it does, in words that suit this class. */
+export const boonNote = (id: BoonId, skilled: boolean): string => (skilled && BOONS[id].skilled) || BOONS[id].note;

@@ -7,12 +7,15 @@ import { BASES, usable } from '../src/sim/data/arms';
 import { ENEMIES } from '../src/sim/data/enemies';
 import { BAG } from '../src/sim/gear';
 import { kitOf, statOf } from '../src/sim/items';
-import { FRAGMENTS } from '../src/sim/loot';
+import { distanceTo, FRAGMENTS } from '../src/sim/loot';
+import { GIRTH, usable as forMe } from '../src/sim/things';
 import { Nav } from '../src/sim/nav';
 import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
+import { inRoom } from '../src/sim/senses';
 import { NO_INPUT, type Chest, type EnemyState, type Item, type PlayerInput } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
+import { makeSolver } from './solver';
 
 export interface Skill {
   /** Seconds late in noticing what a foe is doing. */
@@ -26,6 +29,8 @@ export interface Skill {
   loot?: boolean;
   /** Looks into every room before facing the boss, instead of only for the key. */
   explore?: boolean;
+  /** Opens cursed chests too. */
+  bold?: boolean;
 }
 
 /** A rough idea of how good something is, to compare two for the same hand. */
@@ -35,12 +40,16 @@ function merit(item: Item): number {
 }
 
 export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
-  const { late = 0, roll = true, drink = true, heavy = true, loot = true, explore = false } = skill;
+  const { late = 0, roll = true, drink = true, heavy = true, loot = true, explore = false, bold = true } = skill;
   const nav = new Nav(sim.map);
   /** When each foe's current attack was first seen, for slow reactions. */
   const noticed = new Map<number, number>();
   /** Ticks spent going after each thing on the floor, to give up on one that cannot be had. */
   const tried = new Map<number, number>();
+
+  const solve = makeSolver();
+  /** Offers seen so far, to take a different one each time. */
+  let offers = 0;
 
   /** The chest it is on its way to. */
   let aim: Chest | undefined;
@@ -56,7 +65,7 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const { traps, barriers, exit } = sim.dungeon;
     const foes = state.enemies.filter((e) => e.action !== 'dead' && !hidden(e));
     if (me.action === 'dead') return input;
-    if (me.offer) input.choose = 0;
+    if (me.offer) input.choose = offers++ % me.offer.length;
     const better = loot && me.bag.find((i) => usable(i.base, me.classId) && merit(i) > merit(me.gear[BASES[i.base].slot]) * 1.02);
     if (better) input.order = { act: 'equip', item: better.id };
     const gapTo = (e: { x: number; y: number }) => dist(me.x, me.y, e.x, e.y);
@@ -195,17 +204,21 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     goal ??= engaged ?? null;
     if (!goal) {
       // The nearest chest it has not opened. It cannot tell from outside which of them holds a piece of the key.
-      const wanted = explore || state.fragments < FRAGMENTS ? state.chests.filter((c) => !c.open && (explore || c.kind !== 'mimic') && !sim.dungeon.secretRooms.includes(c.roomId)) : [];
+      const wanted = explore || state.fragments < FRAGMENTS ? state.chests.filter((c) => !c.open && (explore || c.kind !== 'mimic') && !(c.kind === 'cursed' && (me.curse || !bold)) && !state.rooms[c.roomId].shut && !sim.dungeon.secretRooms.includes(c.roomId)) : [];
       const steps = nav.steps(me.x, me.y);
       const far = (c: { x: number; y: number }) => (steps(c.x, c.y + 0.95) + 1 || 1e6) - (c === aim ? 6 : 0);
       const chest = wanted.length ? wanted.reduce((a, b) => (far(b) < far(a) ? b : a)) : undefined;
       aim = chest;
       const gate = barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id));
-      const standing = (roomId: number) => state.enemies.filter((e) => e.roomId === roomId && e.action !== 'dead').sort((a, b) => gapTo(a) - gapTo(b))[0];
+      // Those lying in ambush come last: they will not stir before the bars are down, nor all of them at once then.
+      const later = (e: EnemyState) => (hidden(e) && e.wave > 0 ? 1000 : 0) + gapTo(e);
+      const standing = (roomId: number) => state.enemies.filter((e) => e.roomId === roomId && e.action !== 'dead').sort((a, b) => later(a) - later(b))[0];
       const use = (x: number, y: number, reach: number) => {
         input.aim = Math.atan2(y - me.y, x - me.x);
-        if (gapTo({ x, y }) < reach) input.use = !me.useHeld;
-        else travel(x, y);
+        const gap = gapTo({ x, y });
+        if (gap < reach) input.use = !me.useHeld;
+        // Right up to it, or something else may be nearer.
+        if (gap > Math.min(reach, 0.9)) travel(x, y);
         return input;
       };
       const find = loot && me.bag.length < BAG && state.drops.filter((d) => gapTo(d) < 9 && (tried.get(d.item.id) ?? 0) < 600).sort((a, b) => gapTo(a) - gapTo(b))[0];
@@ -213,13 +226,31 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         tried.set(find.item.id, (tried.get(find.item.id) ?? 0) + 1);
         return use(find.x, find.y, 0.5);
       }
+      // Whatever is there for the taking: a power, a drink from the spring, something it can afford.
+      const here = sim.dungeon.rooms.find((r) => me.x >= r.x0 && me.x <= r.x1 + 1 && me.y >= r.y0 && me.y <= r.y1 + 1);
+      const thing = state.things.find((t) => forMe(t, me, state) && (tried.get(-t.id) ?? 0) < 900 && t.roomId > 0 &&
+        ((t.kind === 'relic' && (explore || gapTo(t) < 14)) || (t.kind === 'fountain' && explore && me.hp < me.maxHp * 0.6) || (t.kind === 'altar' && explore && me.maxHp - me.toll > 90 && me.toll === 0) || (t.kind === 'ware' && !(t.ware!.kind === 'boon' && me.boons.includes(t.ware!.id)) && (explore || here?.id === t.roomId) && t.ware!.price <= me.coins && (t.ware!.kind !== 'item' || me.bag.length < BAG))));
+      if (thing) {
+        tried.set(-thing.id, (tried.get(-thing.id) ?? 0) + 1);
+        return use(thing.x, thing.y, 1 + (GIRTH[thing.kind] ?? 0));
+      }
+      const unseen = explore ? state.rooms.find((r) => !r.entered && !sim.dungeon.secretRooms.includes(r.id) && (sim.dungeon.rooms[r.id].role === 'shrine' || sim.dungeon.rooms[r.id].role === 'merchant')) : undefined;
+      if (unseen && !wanted.length) {
+        const { x0, y0, x1, y1 } = sim.dungeon.rooms[unseen.id];
+        let near = { x: me.x, y: me.y, far: Infinity };
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (steps(x + 0.5, y + 0.5) >= 0 && steps(x + 0.5, y + 0.5) < near.far) near = { x: x + 0.5, y: y + 0.5, far: steps(x + 0.5, y + 0.5) };
+        travel(near.x, near.y);
+        return input;
+      }
       if (chest) {
+        const puzzle = sim.dungeon.puzzles.find((q) => q.roomId === chest.roomId && !state.puzzles[q.id].solved);
         const guard = standing(chest.roomId);
+        if (puzzle && !guard && solve(puzzle, { sim, me, input, travel, go })) return input;
         if (!guard) return use(chest.x, chest.y, 1.3);
         goal = guard;
       } else if (gate) return use((gate.x0 + gate.x1 + 1) / 2, gate.y1 + 1.5, 0.8);
       else {
-        goal = state.enemies.find((e) => e.action !== 'dead' && ENEMIES[e.type].boss) ?? null;
+        goal = state.enemies.find((e) => e.action !== 'dead' && ENEMIES[e.type].style === 'captain') ?? state.enemies.find((e) => e.action !== 'dead' && ENEMIES[e.type].boss) ?? null;
         if (!goal && exit) {
           travel(exit.x, exit.y);
           return input;
@@ -232,7 +263,11 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const d = gapTo(goal) - goal.radius;
     input.aim = Math.atan2(goal.y - me.y, goal.x - me.x);
     if (hidden(goal)) {
-      travel(goal.x, goal.y);
+      // An ambush waits for somebody to walk well in, so make for whoever lies furthest from the doors.
+      const { roomId } = goal;
+      const inward = (e: EnemyState) => Math.min(...barriers.filter((b) => b.roomId === roomId).map((b) => distanceTo(b, e.x, e.y)));
+      const spot = goal.wave > 0 ? state.enemies.filter((e) => e.roomId === roomId && e.wave > 0 && e.action !== 'dead').reduce((a, e) => (inward(e) > inward(a) ? e : a)) : goal;
+      travel(spot.x, spot.y);
       return input;
     }
     const clear = nav.clearPath(me.x, me.y, goal.x, goal.y, me.radius);
@@ -249,7 +284,10 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         input.block = !me.blockHeld;
         return input;
       }
-      const clearShot = sim.map.clearShot(me.x, me.y, goal.x, goal.y);
+      // A boss mends for as long as nobody has come in to him, so shooting from the passage is no use.
+      const den = sim.dungeon.rooms[goal.roomId];
+      const outside = ENEMIES[goal.type].boss && !inRoom(den, me.x, me.y, 0.8);
+      const clearShot = !outside && sim.map.clearShot(me.x, me.y, goal.x, goal.y);
       if (clearShot && d < cls.attack.reach - 1.5) {
         [input.moveX, input.moveY] = [0, 0];
         const back = input.aim + Math.PI;

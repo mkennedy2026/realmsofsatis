@@ -16,6 +16,9 @@ export function plain(id: BaseId): Item {
   return { id: 0, base: id, rarity: 'common', name, weight, rolls: {}, traits: [] };
 }
 
+/** Whether it is only what anyone may set out with, and not something that was found. */
+export const isPlain = (item: Item): boolean => !item.traits.length && !Object.keys(item.rolls).length;
+
 function nameFor(id: BaseId, rarity: Rarity, dice: Dice): string {
   const { name, make } = BASES[id];
   if (rarity === 'common') return `${pick(WORN[make], dice)} ${name}`;

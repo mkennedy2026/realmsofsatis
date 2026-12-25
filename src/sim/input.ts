@@ -25,7 +25,7 @@ export function cleanInput(raw: unknown, facing: number): PlayerInput {
     dodge: i.dodge === true,
     drink: i.drink === true,
     use: i.use === true,
-    choose: i.choose === 0 || i.choose === 1 || i.choose === 2 ? i.choose : -1,
+    choose: i.choose === 0 || i.choose === 1 || i.choose === 2 || i.choose === 3 ? i.choose : -1,
     order: cleanOrder(i.order),
   };
 }

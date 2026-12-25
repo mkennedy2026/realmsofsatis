@@ -4,7 +4,7 @@ import { CLASSES, CLASS_IDS } from '../src/sim/data/classes';
 import { FIRSTS, SECONDS } from '../src/sim/data/names';
 import { buildKeep } from './keep';
 import { BAG } from '../src/sim/gear';
-import { cleanItem, forge, kitOf, outfit, plain, rollItem, rollRarity } from '../src/sim/items';
+import { cleanItem, forge, isPlain, kitOf, outfit, plain, rollItem, rollRarity } from '../src/sim/items';
 import { NO_INPUT, type ClassId, type Item, type PlayerInput, type PlayerState, type Rarity, type SimEvent, type Slot } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { broken } from './invariants';
@@ -94,6 +94,14 @@ describe('the forge', () => {
     expect(average.uncommon).toBeGreaterThan(average.common);
     expect(average.rare).toBeGreaterThan(average.uncommon);
     expect(average.legendary).toBeGreaterThan(average.rare + 0.05);
+  });
+
+  it('can tell what was found from what anyone may set out with', () => {
+    const dice = { rng: 5 };
+    for (const id of BASE_IDS) {
+      expect(isPlain(plain(id))).toBe(true);
+      for (const rarity of RARITY_IDS) expect(isPlain(forge(id, rarity, dice))).toBe(false);
+    }
   });
 
   it('makes the best sorts seldom, and luck makes them less so', () => {

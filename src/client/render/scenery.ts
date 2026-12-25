@@ -111,10 +111,10 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     return thing;
   };
 
-  const place = (frame: string, x: number, y: number, depth: number, scale = 1) =>
+  const place = (frame: string, x: number, y: number, depth: number, scale = 1, sheet = 'props') =>
     stand(
       scene.add
-        .image(x, y, 'props', frame)
+        .image(x, y, sheet, frame)
         .setOrigin(0.5, 0.75)
         .setScale(SPRITE_SCALE * scale)
         .setDepth(depth),
@@ -138,7 +138,7 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     const x = p.x * TILE;
     const y = p.y * TILE;
     const depth = FLAT.has(p.kind) ? DEPTH.flat : HUNG.has(p.kind) ? DEPTH.wallDecor : y;
-    const image = place(frameFor(p), x, y, depth);
+    const image = p.kind === 'trader' ? place('trader', x, y, depth, 1, 'relics') : place(frameFor(p), x, y, depth);
     if (TALL.has(p.kind)) plotAt(x, y).tall.push(image);
     if (inSecret(d, p.x, p.y)) secret.push(image);
     if (p.kind === 'lantern') stand(scene.add.image(x + 16, y - 40, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 0.1).setScale(0.62).setAlpha(0.6));

@@ -2,11 +2,14 @@
  * Level 1: a keep the sea has got into, with a dead captain's crew living in it.
  *
  * Put together afresh from a seed. What never changes: you come in from the road at the
- * bottom, through the gatehouse; three rooms far from one another hold the pieces of the
- * key; the captain's hall lies at the far end behind its gate; and one room has a cracked
- * wall with a hoard behind it. Everything else, and what stands in it, is chance.
+ * bottom, through the gatehouse; one of the lesser bosses, something to work out and one
+ * more room hold the pieces of the key; the captain's hall lies at the far end behind its
+ * gate; and one room has a cracked wall with a hoard behind it. Off to the sides there are
+ * always more puzzles, a trader, two vaults of which you may open one, and a shrine or a
+ * thief. Everything else, and what stands in it, is chance.
  */
 import { CollisionMap } from '../collision';
+import { ELITE_IDS, MOD_IDS, type EliteId } from '../data/hazards';
 import { Dice } from '../dice';
 import { Nav } from '../nav';
 import { DungeonBuilder } from './builder';
@@ -14,14 +17,21 @@ import { ALWAYS, GATEHOUSE, SOMETIMES, type RoomKind } from './kinds';
 import { Layout, type Placed, type Plan } from './layout';
 import { outline, type Side } from './shapes';
 import { Site } from './site';
+import { LAIRS, MERCHANT, PUZZLES, SHRINES, VAULTS, type SpecialKind } from './special';
 import { Tile, type Dungeon } from './types';
 
 const SOUTH = Math.PI / 2;
 /** How many of the rooms that are not in every dungeon this one has. */
-const OTHERS = 8;
-/** Rooms that lock behind you, besides the captain's own. */
+const OTHERS = 5;
+/** How many of the four kinds of puzzle. */
+const WORKED = 3;
+/** Rooms that lock behind you, besides the captain's own and the den of whoever else is about. */
 const LOCKED = 3;
-const KEYS = 3;
+/** Foes a cut above the rest, each in a room of its own, and the share of rooms that have something about them. */
+const ELITES = 2;
+const ODD = 0.42;
+/** How many passages in it starts in earnest. Nearer than that nothing locks, nothing is odd, nobody stands out, and there is one fewer in each room. */
+const EARNEST = 3;
 /** The least floor worth calling a level: three times what it was when it was the same every time. */
 const FLOOR = 4600;
 
@@ -43,6 +53,9 @@ function sound(d: Dungeon): boolean {
   const steps = new Nav(new CollisionMap(d)).steps(x, y);
   const reach = (px: number, py: number) => steps(px, py) >= 0;
   d.enemySpawns = d.enemySpawns.filter((e) => reach(e.x, e.y));
+  // A room that locks has to be worth locking.
+  const few = d.barriers.some((b) => b.kind === 'bars' && !d.rooms[b.roomId!].role && d.enemySpawns.filter((e) => e.roomId === b.roomId).length < 4);
+  if (few || d.enemySpawns.filter((e) => e.elite).length < ELITES) return false;
   return [...d.notes, ...d.chestSpots.map((c) => ({ x: c.x, y: c.y + 0.95 }))].every((p) => reach(p.x, p.y));
 }
 
@@ -57,7 +70,11 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   kinds.set(gatehouse, GATEHOUSE);
   let chapel: Placed | null = null;
   let hoard: Placed | null = null;
-  for (const kind of dice.shuffled([...ALWAYS, ...dice.shuffled(SOMETIMES).slice(0, OTHERS)])) {
+  const order = dice.shuffled([...ALWAYS, ...dice.shuffled(SOMETIMES).slice(0, OTHERS)]);
+  // Somewhere in the second half, so that it lies some way in.
+  const lair = dice.pick(LAIRS);
+  order.splice(dice.whole(5, 8), 0, lair);
+  for (const kind of order) {
     const room = layout.attach(kind, { from: [...kinds.keys()].filter((r) => r.doors.length < 4), sides: ROUND, length: [4, 8] });
     if (!room) return null;
     kinds.set(room, kind);
@@ -67,53 +84,108 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   }
   if (!chapel || !hoard) return null;
   const rooms = [...kinds.keys()];
+  const den = rooms.find((r) => kinds.get(r) === lair)!;
 
   // The hall goes on the far side of whichever room is furthest in and has the space above it.
   let depth = layout.distances(road);
   const area = (r: Placed) => r.outline.floor.reduce((n, f) => n + f, 0);
   let hall: Placed | null = null;
   for (const from of [...rooms].sort((a, b) => depth.get(b)! - depth.get(a)!)) {
-    if (from === chapel || depth.get(from)! < 4) continue;
+    if (from === chapel || from === den || depth.get(from)! < 4) continue;
     hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 11, tries: 40 });
     if (hall) break;
   }
   if (!hall) return null;
   layout.shortcuts(rooms, dice.whole(3, 5));
+
+  // Rooms off to the side, with one way in and out.
+  const special = new Map<Placed, SpecialKind>();
+  const aside = (kind: SpecialKind, from = rooms.filter((r) => r !== den && r.doors.length < 4)): Placed | null => {
+    const room = from.length ? layout.attach(kind, { from, sides: kind.sides ?? ROUND, length: [4, 7] }) : null;
+    if (room) special.set(room, kind);
+    return room;
+  };
+  const fork = dice.shuffled(rooms.filter((r) => r !== den && r !== gatehouse && r.doors.length < 3)).find((from) => {
+    const [had, dug] = [new Set(layout.rooms), layout.passages.length];
+    if (VAULTS.every((kind) => aside(kind, [from]))) return true;
+    for (const r of [...special.keys()].filter((o) => !had.has(o))) special.delete(r);
+    layout.undo(had, dug);
+    return false;
+  });
+  if (!fork) return null;
+  const vaults = [...special.keys()];
+  const worked: Placed[] = [];
+  for (const kind of dice.shuffled(Object.values(PUZZLES)).slice(0, WORKED)) {
+    const room = aside(kind);
+    if (!room) return null;
+    worked.push(room);
+  }
+  if (!aside(MERCHANT) || !aside(dice.pick(SHRINES))) return null;
   if (layout.rooms.reduce((n, r) => n + area(r), 0) + layout.passages.reduce((n, p) => n + (p.x1 - p.x0 + 1) * (p.y1 - p.y0 + 1), 0) < FLOOR) return null;
   depth = layout.distances(road);
   const deep = (r: Placed) => depth.get(r)!;
+  const share = (r: Placed) => Number(Math.min(1, deep(r) / deep(hall!)).toFixed(3));
+  if (deep(den) < EARNEST) return null;
 
   // Which rooms lock, and which hold the key.
   const before = hall.doors[0].passage.a;
-  const locked = dice.shuffled(rooms.filter((r) => deep(r) >= 2 && r !== chapel && r !== before && area(r) >= 170)).slice(0, LOCKED);
+  const locked = dice.shuffled(rooms.filter((r) => deep(r) >= EARNEST && r !== den && r !== chapel && r !== before && area(r) >= 170)).slice(0, LOCKED);
   if (locked.length < LOCKED) return null;
-  const apart = new Map(rooms.map((r) => [r, layout.distances(r)]));
+  // One piece is in the den, one is for working something out, and one is in some other room, as far from one another as may be.
+  const fromDen = layout.distances(den);
   let keys: Placed[] = [];
   let bestSpread = -1;
-  for (let t = 0; t < 40; t++) {
-    const three = dice.shuffled(rooms.filter((r) => deep(r) >= 2)).slice(0, KEYS);
-    const gaps = three.flatMap((a, i) => three.slice(i + 1).map((b) => apart.get(a)!.get(b)!));
-    const behind = three.filter((r) => locked.includes(r)).length;
-    const spread = Math.min(...gaps) * 2 + Math.min(...three.map(deep)) + (behind === 1 ? 2 : 0) + dice.roll();
-    if (three.length === KEYS && spread > bestSpread) [keys, bestSpread] = [three, spread];
+  for (const puzzle of worked) {
+    const fromPuzzle = layout.distances(puzzle);
+    for (const r of rooms) {
+      if (r === den || deep(r) < 2) continue;
+      const spread = Math.min(fromDen.get(puzzle)!, fromDen.get(r)!, fromPuzzle.get(r)!) * 2 + Math.min(deep(puzzle), deep(r)) + dice.between(0, 2);
+      if (spread > bestSpread) [keys, bestSpread] = [[den, puzzle, r], spread];
+    }
   }
+  if (!keys.length) return null;
+
+  // Who is a cut above the rest, and which rooms have something about them.
+  const fights = rooms.filter((r) => r !== den && r !== gatehouse);
+  const elites = new Map<Placed, EliteId>();
+  for (const r of dice.shuffled(fights.filter((o) => deep(o) >= EARNEST && !locked.includes(o))).slice(0, ELITES)) elites.set(r, dice.pick(ELITE_IDS));
+  if (elites.size < ELITES) return null;
+  const mods = new Map(fights.filter((r) => deep(r) >= EARNEST && dice.chance(ODD)).map((r) => [r, dice.pick(MOD_IDS)]));
 
   const { width, height } = layout.settle({ left: 7, top: 6, right: 7, bottom: 16 });
   const b = new DungeonBuilder(width, height, seed);
-  const id = new Map<Placed, number>([[road, b.room('The Pine Road', road.x0, road.y0, road.x1, road.y1, Tile.Earth)]]);
-  for (const [r, kind] of kinds) id.set(r, b.room(kind.name, r.x0, r.y0, r.x1, r.y1, kind.floor, r.outline));
-  id.set(hall, b.room("The Captain's Hall", hall.x0, hall.y0, hall.x1, hall.y1, Tile.Flagstone, hall.outline));
+  const id = new Map<Placed, number>([[road, b.room('The Pine Road', road.x0, road.y0, road.x1, road.y1, Tile.Earth, undefined, { depth: 0 })]]);
+  for (const [r, kind] of kinds) id.set(r, b.room(kind.name, r.x0, r.y0, r.x1, r.y1, kind.floor, r.outline, { depth: share(r), ...(kind.role ? { role: kind.role } : {}), ...(mods.has(r) ? { mod: mods.get(r) } : {}) }));
+  for (const [r, kind] of special) id.set(r, b.room(kind.name, r.x0, r.y0, r.x1, r.y1, kind.floor, r.outline, { depth: share(r), role: kind.role }));
+  id.set(hall, b.room("The Captain's Hall", hall.x0, hall.y0, hall.x1, hall.y1, Tile.Flagstone, hall.outline, { depth: 1, role: 'hall' }));
   const way = hoard.doors[0].passage;
   for (const p of layout.passages) if (p !== way) b.carve(p.x0, p.y0, p.x1, p.y1);
 
   dressRoad(b, road);
+  for (const [r, kind] of special) {
+    const site = new Site(b, dice, r, id.get(r)!);
+    if (!kind.set(site, b, dice, keys.includes(r) ? 'key' : 'prize')) return null;
+    site.light(kind.hanging);
+  }
+  // What order the bells go in is written down in some other room, if there are bells.
+  const bells = worked.findIndex((r) => special.get(r) === PUZZLES.bells);
+  const told = bells < 0 ? null : dice.pick(fights.filter((r) => !locked.includes(r)));
   for (const [r, kind] of kinds) {
     const site = new Site(b, dice, r, id.get(r)!);
     kind.dress(site);
+    if (r === told) {
+      const at = site.slab();
+      if (!at) return null;
+      b.thing('tablet', at.x, at.y, id.get(r)!, bells);
+    }
     const chest = site.chest();
-    if (chest) b.chest(chest.x, chest.y, id.get(r)!, keys.includes(r) ? 'key' : locked.includes(r) ? 'prize' : 'any');
-    else if (keys.includes(r)) return null;
-    site.light(kind.hanging, kind.lamp);
+    if (!chest) return null;
+    b.chest(chest.x, chest.y, id.get(r)!, keys.includes(r) ? 'key' : locked.includes(r) ? 'prize' : 'any');
+    site.light(kind.hanging, kind.lamp, mods.get(r) === 'dark');
+    if (r === den) {
+      if (!site.master(kind.foes[0])) return null;
+      continue;
+    }
     if (kind.note) {
       const at = site.page();
       if (!at) return null;
@@ -122,12 +194,16 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
     const more = r === gatehouse ? 0 : Math.min(2, Math.floor((deep(r) - 1) / 2)) + (locked.includes(r) ? 2 : 0);
     const foes = [...dice.pick(kind.foes)];
     for (let i = 0; i < more; i++) foes.push(dice.pick(kind.more));
+    if (r !== gatehouse && deep(r) < EARNEST) foes.splice(dice.whole(0, foes.length - 1), 1);
     // A room that locks looks empty. They come out in two halves once the bars are down.
-    foes.forEach((type, i) => site.foe(type, !locked.includes(r) ? 0 : i < foes.length / 2 ? 1 : 2));
+    // Whoever is a cut above the rest is on dry land, where you can see it coming.
+    const first = elites.has(r) ? Math.max(0, foes.findIndex((type) => type !== 'sailor')) : -1;
+    foes.forEach((type, i) => site.foe(type, !locked.includes(r) ? 0 : i < foes.length / 2 ? 1 : 2, i === first ? elites.get(r) : undefined));
   }
   dressHall(b, hall, id.get(hall)!);
 
-  for (const r of [...locked, hall]) for (const door of r.doors) b.barrier('bars', door.x0, door.y0, door.x1, door.y1, id.get(r)!);
+  for (const r of [...locked, den, hall, ...vaults]) for (const door of r.doors) b.barrier('bars', door.x0, door.y0, door.x1, door.y1, id.get(r)!);
+  b.fork(id.get(vaults[0])!, id.get(vaults[1])!);
   const last = hall.doors[0].passage;
   b.barrier('gate', last.x0, last.y0 + 2, last.x1, last.y0 + 2, id.get(before)!);
   b.note('log', last.x1 + 0.3, last.y1 + 0.3);
@@ -136,7 +212,7 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   b.barrier('cracked', way.x0, way.y1, way.x1, way.y1, id.get(chapel)!);
   const { x0, y0, x1, y1 } = hoard;
   b.secret(() => {
-    const at = b.room("The Smugglers' Hoard", x0, y0, x1, y1, Tile.Planks);
+    const at = b.room("The Smugglers' Hoard", x0, y0, x1, y1, Tile.Planks, undefined, { depth: share(hoard) });
     b.carve(way.x0, way.y0, way.x1, way.y1, Tile.Planks);
     const site = new Site(b, dice, hoard, at);
     const chests = [site.chest(), site.chest()];
@@ -178,6 +254,8 @@ function dressRoad(b: DungeonBuilder, road: Placed): void {
   b.prop('bones', x + 11.6, y + 1.2);
   b.prop('rubble', x + 5.6, y + 0.8);
   b.note('carter', x + 4.4, y + 3.2);
+  // The trades of the camp, in the order of STATIONS.
+  for (const [i, [dx, dy]] of [[2.2, 5.4], [11.2, 4.9], [12.9, 3], [5.4, 5.3]].entries()) b.thing('station', x + dx, y + dy, 0, i);
 }
 
 function dressHall(b: DungeonBuilder, hall: Placed, id: number): void {

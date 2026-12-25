@@ -1,0 +1,103 @@
+/** The player's own record of coins and unlocks, kept in this browser. What it means is in src/meta/profile.ts. */
+import { USUAL, choices, usable, type BaseId } from '../sim/data/arms';
+import type { ClassId, Gear, Slot } from '../sim/types';
+import type { Unlocked } from '../sim/world';
+import { boonsOf, cleanProfile, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
+import { saveSettings, settings } from './settings';
+
+const KEY = 'realms-of-satis-progress';
+
+function read(): Profile | null {
+  try {
+    const saved = localStorage.getItem(KEY);
+    return saved === null ? null : cleanProfile(JSON.parse(saved));
+  } catch {
+    return null;
+  }
+}
+
+/** Always the same object, so that anyone may hold on to it. */
+export const progress: Profile = read() ?? fresh();
+
+/** False once the browser has refused to keep anything, as private windows may. */
+export let keeping = true;
+
+function write(): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(progress));
+    keeping = true;
+  } catch {
+    keeping = false;
+  }
+}
+
+/** Every change goes through here. It starts from what is saved, in case another tab has been at it. */
+export function change<T>(act: (p: Profile) => T): T {
+  if (keeping) Object.assign(progress, read() ?? progress);
+  const result = act(progress);
+  write();
+  fitSettings();
+  return result;
+}
+
+/** In place of all there is. */
+export function replaceProgress(p: Profile): void {
+  Object.assign(progress, cleanProfile(p));
+  write();
+  fitSettings();
+}
+
+/** Nobody goes down as someone they have not unlocked, or with something they have not. */
+function fitSettings(): void {
+  const { loadouts } = settings;
+  let changed = false;
+  if (!has(progress, `class:${settings.classId}`)) {
+    settings.classId = 'knight';
+    changed = true;
+  }
+  for (const [classId, arms] of Object.entries(loadouts) as [ClassId, Record<Slot, BaseId>][]) {
+    for (const slot of ['weapon', 'offhand'] as const) {
+      if (has(progress, `arm:${arms[slot]}`) && choices(classId, slot).includes(arms[slot])) continue;
+      arms[slot] = USUAL[classId][slot];
+      changed = true;
+    }
+  }
+  if (changed) saveSettings();
+}
+
+/** Coins from a run that was cut short by the page closing. */
+export const rescued = progress.run ? change(settle) : 0;
+fitSettings();
+
+/** Asks the browser not to clear this away when it is short of room. It may well say no. */
+export function askToKeep(): void {
+  void navigator.storage?.persist?.().catch(() => false);
+}
+
+/** Tells of changes made in another tab. */
+export function watchProgress(changed: () => void): void {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    Object.assign(progress, read() ?? fresh());
+    changed();
+  });
+}
+
+/** Whether what is in the strongbox would go down with this class. */
+export const bringing = (classId: ClassId): boolean => settings.brings && progress.kept !== null && usable(progress.kept.base, classId);
+
+/** What someone of this class takes down with them. */
+export const startingGear = (classId: ClassId): Gear => gearFor(progress, classId, settings.loadouts[classId], bringing(classId));
+
+/** What they have unlocked that the game itself needs to know of. */
+export const unlocked = (): Unlocked => ({ known: boonsOf(progress), perks: perksOf(progress) });
+
+/** Sets out: whatever run came before is over, and what comes along has left the strongbox. */
+export function depart(classId: ClassId): Gear {
+  return change((p) => {
+    settle(p);
+    const gear = startingGear(classId);
+    setOut(p, bringing(classId));
+    return gear;
+  });
+}

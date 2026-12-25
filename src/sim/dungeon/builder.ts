@@ -5,7 +5,7 @@
 import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 import type { Outline } from './shapes';
-import { type Barrier, type ChestSpot, type Dungeon, type EnemySpawn, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
+import { type Barrier, type ChestSpot, type Dungeon, type EnemySpawn, type LightSource, type PropKind, type PuzzleSpot, type Room, type ThingKind, Tile, isFloorTile } from './types';
 
 export const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
   pillar: [{ dx: 0, dy: 0, r: 0.46 }],
@@ -55,6 +55,7 @@ export const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> =
     { dx: 0.4, dy: 0, r: 0.36 },
   ],
   wreckage: [],
+  trader: [{ dx: 0, dy: 0, r: 0.45 }],
   helm: [
     { dx: -0.4, dy: -0.05, r: 0.5 },
     { dx: 0.4, dy: -0.05, r: 0.5 },
@@ -79,6 +80,9 @@ export class DungeonBuilder {
       barriers: [],
       chestSpots: [],
       traps: [],
+      things: [],
+      puzzles: [],
+      forks: [],
       notes: [],
       exit: null,
       veiled: null,
@@ -98,9 +102,9 @@ export class DungeonBuilder {
   }
 
   /** A named room: it announces itself, holds enemies and can be cleared. Without an outline it fills its rectangle. */
-  room(name: string, x0: number, y0: number, x1: number, y1: number, floor = Tile.Flagstone, shape?: Outline): number {
+  room(name: string, x0: number, y0: number, x1: number, y1: number, floor = Tile.Flagstone, shape?: Outline, more: Pick<Room, 'role' | 'mod' | 'depth'> = {}): number {
     const id = this.d.rooms.length;
-    this.d.rooms.push({ id, name, x0, y0, x1, y1 } satisfies Room);
+    this.d.rooms.push({ id, name, x0, y0, x1, y1, ...more } satisfies Room);
     if (!shape) this.fill(x0, y0, x1, y1, floor);
     else for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (shape.floor[(y - y0) * shape.w + x - x0]) this.fill(x, y, x, y, floor);
     return id;
@@ -150,6 +154,19 @@ export class DungeonBuilder {
     this.d.traps.push({ id: this.d.traps.length, kind: 'blade', x0, y0: y, x1, y1: y, period, phase });
   }
 
+  thing(kind: ThingKind, x: number, y: number, roomId: number, mark = 0): void {
+    this.d.things.push({ kind, x, y, roomId, mark });
+  }
+
+  puzzle(kind: PuzzleSpot['kind'], roomId: number, x: number, y: number, more: Partial<Pick<PuzzleSpot, 'seconds' | 'order' | 'grid'>> = {}): void {
+    this.d.puzzles.push({ id: this.d.puzzles.length, roomId, kind, x, y, seconds: 0, order: [], grid: null, ...more });
+  }
+
+  /** Two rooms with bars at their doors, only one of which can be had. */
+  fork(a: number, b: number): void {
+    this.d.forks.push([a, b]);
+  }
+
   exit(x: number, y: number): void {
     this.d.exit = { x, y };
   }
@@ -190,7 +207,7 @@ export class DungeonBuilder {
     this.d.lights.push(light);
   }
 
-  enemy(type: EnemyTypeId, x: number, y: number, roomId: number, facing = Math.PI / 2, more: Pick<EnemySpawn, 'beat' | 'wave'> = {}): void {
+  enemy(type: EnemyTypeId, x: number, y: number, roomId: number, facing = Math.PI / 2, more: Pick<EnemySpawn, 'beat' | 'wave' | 'elite'> = {}): void {
     this.d.enemySpawns.push({ type, x, y, roomId, facing, ...more });
   }
 

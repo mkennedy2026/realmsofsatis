@@ -3,6 +3,8 @@
  * doors, of everything put down before it, and of the walls unless it belongs there.
  */
 import type { Dice } from '../dice';
+import type { EliteId } from '../data/hazards';
+import { ENEMIES } from '../data/enemies';
 import type { EnemyTypeId } from '../types';
 import { SOLIDS, type DungeonBuilder } from './builder';
 import type { Placed } from './layout';
@@ -25,6 +27,8 @@ export class Site {
   /** Tiles of floor, and those on the way from one door to another. */
   readonly tiles: Spot[] = [];
   private readonly ways = new Set<number>();
+  /** Where not even litter may lie. */
+  private readonly bare = new Set<number>();
   private readonly taken: Taken[] = [];
   private readonly lamps: Spot[] = [];
   /** The tile just inside each door. */
@@ -75,6 +79,49 @@ export class Site {
         at = back.get(this.key(at.x, at.y));
       }
     }
+  }
+
+  /** Keeps a rectangle of tiles clear of everything that is not put there by hand. */
+  reserve(x0: number, y0: number, x1: number, y1: number): void {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        this.ways.add(this.key(x, y));
+        this.bare.add(this.key(x, y));
+      }
+    }
+  }
+
+  /** Says that something stands here which is not furniture. */
+  claim(x: number, y: number, r: number): void {
+    this.taken.push({ x, y, r });
+  }
+
+  /** Several places to stand something of this girth, as far from one another as may be. */
+  spread(count: number, r: number): Spot[] | null {
+    const free = this.tiles.map((t) => ({ x: t.x + 0.5, y: t.y + 0.5 })).filter((p) => this.dry(p.x, p.y) && this.fits([{ ...p, r }], GAP));
+    if (!free.length) return null;
+    const out = [this.dice.pick(free)];
+    while (out.length < count) {
+      const alone = (p: Spot) => Math.min(...out.map((o) => Math.hypot(o.x - p.x, o.y - p.y)));
+      const scored = free.map((p) => ({ p, gap: alone(p), score: alone(p) + this.dice.between(0, 3) }));
+      const best = scored.reduce((a, b) => (b.score > a.score ? b : a));
+      if (best.gap < 3) return null;
+      out.push(best.p);
+    }
+    for (const p of out) this.claim(p.x, p.y, r);
+    return out;
+  }
+
+  /** Somewhere to stand a slab of stone with its back to a wall, and to stand before it. */
+  slab(): Spot | null {
+    return this.seek((tx, ty) => {
+      if (this.floor(tx, ty - 1)) return null;
+      const [x, y] = [tx + 0.5, ty + 0.55];
+      if (!this.dry(x, y) || !this.dry(x, y + 1) || !this.fits([{ x, y, r: 0.34 }], 0.02) || !this.fits([{ x, y: y + 1, r: 0.3 }], 0.2, 0)) return null;
+      this.claim(x, y, 0.34);
+      this.claim(x, y + 1, 0.3);
+      return { x, y };
+    });
   }
 
   /** How far this point is from the nearest rock. */
@@ -209,7 +256,7 @@ export class Site {
     for (let i = 0; i < count; i++) {
       this.seek((tx, ty) => {
         const [x, y] = [tx + this.dice.between(0.3, 0.7), ty + this.dice.between(0.3, 0.7)];
-        if (this.room2(x, y, 0.8) < 0.7 || this.taken.some((t) => Math.hypot(t.x - x, t.y - y) < t.r + 0.6)) return null;
+        if (this.bare.has(this.key(tx, ty)) || this.room2(x, y, 0.8) < 0.7 || this.taken.some((t) => Math.hypot(t.x - x, t.y - y) < t.r + 0.6)) return null;
         this.b.prop(kind, x, y, this.dice.whole(0, variants - 1));
         this.taken.push({ x, y, r: 0 });
         return true;
@@ -261,7 +308,7 @@ export class Site {
   }
 
   /** Torches along the north walls, hangings between them, and lamps where their light does not reach. */
-  light(hanging: 'chains' | 'banner' | null, lamp: 'lantern' | 'brazier' = 'lantern'): void {
+  light(hanging: 'chains' | 'banner' | null, lamp: 'lantern' | 'brazier' = 'lantern', dim = false): void {
     const wall = (x: number, y: number) => !isFloorTile(this.b.tile(x, y)) && !isFloorTile(this.b.tile(x, y - 1)) && !isFloorTile(this.b.tile(x, y - 2));
     const faces = this.tiles.filter((t) => wall(t.x, t.y - 1));
     let hang = this.dice.chance(0.5);
@@ -270,11 +317,13 @@ export class Site {
       if (this.lamps.some((l) => Math.hypot(l.x - x, l.y - t.y) < 5)) continue;
       const beside = faces.some((f) => f.y === t.y && f.x === t.x - 1) && faces.some((f) => f.y === t.y && f.x === t.x + 1);
       if (!beside) continue;
-      this.b.torch(t.x, t.y - 1);
+      // In an unlit room there is one torch left, by the first bit of wall.
+      if (!dim || !this.lamps.length) this.b.torch(t.x, t.y - 1);
       this.lamps.push({ x, y: t.y });
       if (hanging && hang && faces.some((f) => f.y === t.y && f.x === t.x + 2)) this.b.hang(hanging, t.x + 2, t.y - 1);
       hang = !hang;
     }
+    if (dim) return;
     for (let i = 0; i < 5; i++) {
       const dark = (t: Spot) => Math.min(99, ...this.lamps.map((l) => Math.hypot(l.x - t.x - 0.5, l.y - t.y - 0.5)));
       const darkest = this.tiles.reduce((a, t) => (dark(t) > dark(a) ? t : a));
@@ -290,8 +339,26 @@ export class Site {
     }
   }
 
+  /** Puts whoever this den belongs to at the far end of it, side by side if there are two. */
+  master(types: readonly EnemyTypeId[]): boolean {
+    for (const type of types) {
+      const { radius } = ENEMIES[type];
+      let best: (Spot & { score: number }) | null = null;
+      for (const t of this.tiles) {
+        const [x, y] = [t.x + 0.5, t.y + 0.5];
+        if (!this.dry(x, y) || this.room2(x, y, 1.6) < 1.5 || this.taken.some((o) => Math.hypot(o.x - x, o.y - y) < o.r + radius + 0.5)) continue;
+        const score = Math.min(this.fromDoors(x, y), 9) - Math.hypot(x - this.hub.x, y - this.hub.y) * 0.5 + this.dice.between(0, 1);
+        if (!best || score > best.score) best = { x, y, score };
+      }
+      if (!best || this.fromDoors(best.x, best.y) < 4) return false;
+      this.claim(best.x, best.y, radius);
+      this.b.enemy(type, best.x, best.y, this.id, Math.PI / 2);
+    }
+    return true;
+  }
+
   /** Finds a foe somewhere to stand that suits it. wave: see EnemySpawn. */
-  foe(type: EnemyTypeId, wave = 0): void {
+  foe(type: EnemyTypeId, wave = 0, elite?: EliteId): void {
     const swims = type === 'sailor' && this.tiles.some((t) => !this.dry(t.x, t.y));
     let best: (Spot & { score: number }) | null = null;
     for (let i = 0; i < 40; i++) {
@@ -310,7 +377,7 @@ export class Site {
     const door = this.doors.length ? this.dice.pick(this.doors) : this.hub;
     // Some of those who can walk about do.
     const wander = !wave && (type === 'skeleton' || type === 'bandit') && this.dice.chance(0.45) ? this.beat(best) : null;
-    this.b.enemy(type, best.x, best.y, this.id, Math.atan2(door.y - best.y, door.x - best.x), { ...(wave ? { wave } : {}), ...(wander ? { beat: wander } : {}) });
+    this.b.enemy(type, best.x, best.y, this.id, Math.atan2(door.y - best.y, door.x - best.x), { ...(wave ? { wave } : {}), ...(elite ? { elite } : {}), ...(wander ? { beat: wander } : {}) });
   }
 
   /** Two or three places to walk between, some way apart. */

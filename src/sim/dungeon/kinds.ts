@@ -3,10 +3,11 @@ import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
 import type { Plan } from './layout';
 import type { Site } from './site';
-import { Tile } from './types';
+import { Tile, type RoomRole } from './types';
 
 export interface RoomKind extends Plan {
   name: string;
+  role?: RoomRole;
   floor: Tile;
   hanging: 'chains' | 'banner' | null;
   lamp?: 'lantern' | 'brazier';

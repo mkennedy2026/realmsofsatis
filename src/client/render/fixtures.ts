@@ -54,6 +54,8 @@ export class Fixtures {
   /** Called every frame for each set of spikes, so that they can be heard before they rise. */
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
   private readonly chests = new Map<number, Standing>();
+  /** The breath about each chest that is cursed. */
+  private readonly curses = new Map<number, Phaser.GameObjects.Image>();
   private readonly gates = new Map<number, Phaser.GameObjects.Image>();
   private readonly bars: Bars[] = [];
   /** All that was put up when the level was, and comes down with it. */
@@ -220,6 +222,8 @@ export class Fixtures {
       c.shadow.destroy();
     }
     this.chests.clear();
+    for (const glow of this.curses.values()) glow.destroy();
+    this.curses.clear();
   }
 
   /** Puts everything back as the given state has it. */
@@ -334,6 +338,7 @@ export class Fixtures {
       // A mimic breathes, now and then, for those who look.
       const breath = c.kind === 'mimic' ? Math.max(0, Math.sin(seconds * 1.7)) ** 6 * 0.055 : 0;
       image.setScale(SPRITE_SCALE * (1 + breath * 0.4), SPRITE_SCALE * (1 + breath));
+      if (c.kind === 'cursed') this.showCurse(c, seconds);
     }
     if (this.chests.size > state.chests.length) {
       for (const [id, view] of this.chests) {
@@ -377,11 +382,20 @@ export class Fixtures {
     this.drawWakes(shown, seconds);
   }
 
+  /** A cursed chest says so: dark wood, and a red breath about it until someone has been fool enough. */
+  private showCurse(c: Chest, seconds: number): void {
+    const { image } = this.chestView(c);
+    image.setTint(c.open ? 0x8a7078 : 0xb0687a);
+    let glow = this.curses.get(c.id);
+    if (!glow) this.curses.set(c.id, (glow = this.scene.add.image(image.x, image.y - 18, 'shine').setBlendMode(Phaser.BlendModes.ADD).setTint(0xb01c30).setScale(1.15, 0.9).setDepth(DEPTH.overlay - 6)));
+    glow.setAlpha(c.open ? 0 : 0.34 + 0.2 * Math.sin(seconds * 2.6));
+  }
+
   private drawShells(state: WorldState): void {
     const g = this.balls;
     g.clear();
     for (const s of state.shells) {
-      if (s.left > BALL_SEEN) continue;
+      if (s.body || s.left > BALL_SEEN) continue; // the dead burst where they lie
       const up = (s.left / BALL_SEEN) ** 1.2 * 520;
       const [x, y] = [s.x * TILE, s.y * TILE - up];
       g.lineStyle(9, 0xffb468, 0.14).lineBetween(x, y - 90, x, y);

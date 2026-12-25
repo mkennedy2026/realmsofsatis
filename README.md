@@ -16,7 +16,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 | Shield, and parry | Right click or left `Shift` |
 | Dodge roll | `Space` or `K` |
 | Drink a flask | `Q` |
-| Open a chest or door, take a thing, read a note | `E` or `F` |
+| Open a chest or door, take, buy or read a thing | `E` or `F` |
+| Choose a gift or a power | Click it, or `1` `2` `3` |
 | Inventory | `I` or `B` |
 | Map | `M` or `G`. On a touch screen, tap the map in the corner |
 | Pause | `P` or `Esc` |
@@ -29,8 +30,9 @@ keyboard and mouse.
 Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
 hall, put him down and take the stair below. Clearing a room gives back some health.
 
-The dungeon is put together anew for every game: seventeen rooms in different shapes. You
-do not have to see them all, but it pays to.
+The dungeon is put together anew for every run, with about twenty rooms in different shapes.
+You do not have to see them all, but it pays to. When you fall the run is over, but the
+coins you found come home with you.
 
 | Class | Strike | Hold to strike hard | In place of the shield | Heals with |
 | --- | --- | --- | --- | --- |
@@ -48,9 +50,10 @@ ward or a kick is ready again.
 - **Roll.** Nothing touches you in the middle of it.
 - **Flasks.** Three, on the middle difficulty. A hit while drinking stops you.
 - **Chests.** They stay shut while the room is guarded. Some hold a piece of the key,
-  some a choice of boons, and one is not a chest.
-- **Gates.** In three of the rooms, and in the captain's hall, iron bars drop behind you.
-  They lift when everyone inside is dead. The rest of them come when the first are nearly done for.
+  some a choice of gifts, and one is not a chest.
+- **Gates.** In three of the rooms, in the lesser boss's den and in the captain's hall, iron bars
+  drop behind you. They lift when everyone inside is dead. In the three, the rest of them come when
+  the first are nearly done for.
 - **Exploring.** The map shows what you have seen, and marks chests nobody has opened. Every
   room you find improves what the captain leaves behind, and finding them all is
   always worth a legendary.
@@ -68,7 +71,40 @@ ward or a kick is ready again.
   beside a thing compare it with what is in your hands.
 - **Water.** It slows you, and it may not be empty.
 
-What you will meet:
+### What makes each run different
+
+- **Powers.** There are 38. A room that locked behind you, a puzzle, a stronger foe or a cursed chest
+  leaves you a choice of three, yours until the run ends. Each hangs on something you
+  already do: a blow, a heavy blow, a parry (or a skill), a dodge, a kill. They come in four
+  families: fire, cold, blood and storm. Six pairs turn up only when you have a power of both
+  their families, and each class has three of its own. What you have makes more of the same
+  likelier, so a run can become something.
+- **Gifts.** Ten small, plain ones, from chests: more health, another flask, a harder blow.
+- **The key.** One piece is kept by a lesser boss, one is behind a puzzle, and one is in some other room.
+- **Puzzles.** Three of these four are in each dungeon. All can be done alone, and friends make them quicker.
+  *The Lamp Room*: have all four alight before the first goes out.
+  *The Bell Room*: the order is carved on a stone in another room, and a wrong bell wakes the dead.
+  *The Weighing Room*: something heavy on each plate at once. You weigh enough.
+  *The Spiked Floor*: the way across is shown for a moment, and then you have to remember it.
+- **A lesser boss.** The Warlord, the Bonecaller, or the Iron Twins.
+- **Stronger foes.** Two to a dungeon. Swift, stout, hungry, or warding the rest.
+- **Odd rooms.** Some are gilded, frenzied, unlit, hallowed or volatile. It is said as you walk in.
+- **Bargains.** A cursed chest pays well and costs you something for two rooms. Of two vaults
+  you may open one. A blood altar gives a power for a fifth of your health.
+- **The trader.** Coins spent there do not come home, but you may need the flask.
+- **A thief, or a spring.** Some dungeons have one where others have the altar.
+
+### The camp
+
+Coins buy more to choose from, not more strength: three classes, fourteen weapons and
+offhands, twenty-two powers and five comforts. Spend them on the title screen, or at the four
+trades by the road before you go in.
+
+All of it is kept in your browser, on that device. Clearing the browser's data deletes it, and some browsers
+do that by themselves after a while. **Save code**, in the camp, gives you a short text that
+holds everything. Keep it somewhere, and paste it in to get it all back, there or on another device.
+
+### What you will meet
 
 - **Skeleton**: brittle, but they spread out to get round you, and leap at anyone who backs away.
 - **Bandit**: circles you, darts in and out, throws a hatchet if you keep off, and runs to
@@ -78,8 +114,15 @@ What you will meet:
 - **Armored knight**: very hard to hurt from the front, unless with a heavy blow. He keeps to
   his post, and puts his shoulder down and charges if you shoot at him. Let him meet a wall.
 - **Drowned sailor**: follows you under the water, comes up beside you, and goes back when you leave it.
+- **The Bonecaller**: throws bones in a fan, raises the dead, goes to earth and comes up beside you.
+  What he raised falls with him.
+- **The Iron Twins**: two of them with long axes, hard to hurt from the front. When one falls
+  the other fights faster.
+- **The Warlord**: a war hammer whose slam cannot be parried, and a charge. Let him meet a wall too.
 - **The Flying Dutchman**: holds the Captain's Hall. The cutlass can be parried, the
   anchor cannot. Stand close when he whirls it, and step aside when he throws it.
+
+In the second half of a dungeon all but the bosses are tougher.
 
 ## Run it locally
 
@@ -102,9 +145,13 @@ src/
     combat.ts     swings, shields, armour, stagger
     player.ts     movement and actions for a player
     ai.ts         how each kind of foe fights
-    bosses.ts     the Dutchman and the Warlord
+    bosses.ts     the Dutchman, the Warlord and the Bonecaller
     senses.ts     what foes can see and reach
-    loot.ts       chests, boons, the key and the doors it opens
+    powers.ts     what each power does
+    offers.ts     what is put in front of someone to choose from
+    loot.ts       chests, coins, the key and the doors it opens
+    things.ts     altars, springs, the trader's wares, relics, the trades in the camp
+    puzzles.ts    lamps, plates, bells and the spiked floor
     items.ts      making items, checking them, and what holding them does to a class
     gear.ts       what foes leave behind, the bag, and changing what is in your hands
     traps.ts      spikes and swinging blades
@@ -112,12 +159,15 @@ src/
     nav.ts        path finding
     input.ts      checks every input before the rules see it
     dice.ts       chance that can be repeated from a seed
-    data/         classes, enemies, arms, names, boons, notes and difficulty levels
+    data/         classes, enemies, arms, names, boons (gifts and powers), perks, coins and
+                  prices, hazards (odd rooms, stronger foes, curses), notes, difficulty levels
     dungeon/      map format, a small map builder, the levels, and how one is generated:
                   shapes.ts (rooms), layout.ts (where they go), site.ts (furnishing),
-                  kinds.ts (what each room is), dutches.ts (the level itself)
+                  kinds.ts (rooms to fight in), special.ts (puzzles, the trader, vaults, dens),
+                  dutches.ts (the level itself)
+  meta/       what is kept between runs: coins, unlocks and the save code. Also no DOM
   net/        Session: the only thing the client talks to
-  client/     Phaser: drawing, lighting, HUD, input; the menu; sound
+  client/     Phaser: drawing, lighting, HUD, input; the menu and the camp; sound
 tools/art/    Blender scripts that model and render every figure and prop
 tests/        rules and stress tests
 ```
@@ -148,11 +198,19 @@ model it bare-handed in `tools/art/characters.py`, say what it carries in `CARRI
 
 **A new enemy or a boss.** Add an entry to `sim/data/enemies.ts` and place it in a
 room. A foe can have several attacks (`moves`), shaped as an arc, a slam, a charge, a whirl or a throw.
-One that chooses between them wants its own `style` in `sim/ai.ts`; see the Dutchman,
-and the Warlord of 1.1.0, who is still there but stands in no level.
+One that chooses between them wants its own `style` in `sim/ai.ts`; see the Dutchman and the
+Bonecaller. A lesser boss also needs a den in `LAIRS`, in `sim/dungeon/special.ts`.
+
+**A new power or gift.** Describe it in `sim/data/boons.ts` and give it its effect in
+`sim/powers.ts`, or in `take` in `sim/offers.ts` if it only changes a number once. A power is
+free from the start (`FREE_POWERS`) or has to be bought (`ROLL`), both in `meta/profile.ts`.
+
+**Something new to unlock.** Add it to the end of `ROLL` in `meta/profile.ts`. Save codes
+hold a list of numbers in that order, so nothing in it may ever be moved or taken out.
 
 **A new kind of room.** Add it to `sim/dungeon/kinds.ts`: its name, the shapes it may take,
-and a function that furnishes it. `npm test` builds two dozen dungeons and checks that everything in
+and a function that furnishes it. One that is more than a fight goes in `special.ts`, and a
+puzzle also needs its rules in `sim/puzzles.ts` and a way to be solved alone. `npm test` builds two dozen dungeons and checks that everything in
 them can be reached; `DUNGEONS=500 npx vitest run tests/generate.test.ts` checks more.
 
 **A new level.** Write a function that takes a seed and returns a map, like the one in
@@ -172,11 +230,13 @@ thing it carries on a sheet of its own with the same frames, cut where the figur
 A helmet or a cloak would be one more slot, one more layer in `client/render/actors.ts` and
 one more sheet for each.
 
-**A lobby, a shop, things kept between runs (not built yet).** An `Item` is plain data that
-says everything about itself, so it can be saved, sold, or carried from one run into the
-next. A game takes whatever a player brings (`addPlayer(id, class, brought)`), and
-`cleanItem` refuses anything the game could not have made. `startingGear` in
-`client/settings.ts` decides what is brought. Today that is always common.
+**Things kept between runs.** `meta/profile.ts` holds all of it and knows nothing of
+browsers, so a server could keep it instead; `client/progress.ts` puts it in the browser's
+storage. An `Item` is plain data that says everything about itself, so it can be saved, sold,
+or carried from one run into the next. A game takes whatever a player brings
+(`addPlayer(id, class, gear, unlocked)`), and `cleanItem` refuses anything the game could not
+have made. A save code can be made up by whoever takes the trouble. That is fine for playing alone,
+and it means that a server must not trust one.
 
 ## Rebuilding the art
 
@@ -193,6 +253,7 @@ python3 pack.py
 python3 render_portraits.py    # the title screen
 python3 render_arms.py         # weapons and offhands, for the menus and the floor
 python3 render_ironwork.py     # the bars that drop, and the bandits' hatchet
+python3 render_relics.py       # what the puzzles, the trader, the altar and the camp are made of
 ```
 
 The scripts that modelled what is new in 1.2.0 (the Dutchman, his anchor, the sailor,
@@ -202,7 +263,7 @@ would overwrite `props` with a set that lacks them.
 
 ## Not in this version
 
-Levels 2 to 5, online play, saving a game in progress, and a lobby or a shop.
+Levels 2 to 5, online play, and saving a game in progress.
 
 ## Credits
 

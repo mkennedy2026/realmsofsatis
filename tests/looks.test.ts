@@ -3,13 +3,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import type Phaser from 'phaser';
 import { describe, expect, it, vi } from 'vitest';
 import { ARMS_COLUMNS, ARMS_ROWS, armsPicture } from '../src/client/config';
-import { heldSheet, outfitSheets } from '../src/client/render/frames';
+import { frameName, heldSheet, outfitSheets, sheetWith, TRICK_SHEETS } from '../src/client/render/frames';
 import { Wardrobe } from '../src/client/render/wardrobe';
 import { BASES, BASE_IDS, choices, usable } from '../src/sim/data/arms';
+import { attackDuration, attackOf } from '../src/sim/combat';
 import { CLASS_IDS } from '../src/sim/data/classes';
+import { ENEMIES } from '../src/sim/data/enemies';
 import { LEVELS } from '../src/sim/dungeon/levels';
-import { outfit, plain } from '../src/sim/items';
+import { kitOf, outfit, plain } from '../src/sim/items';
+import { TAU } from '../src/sim/math';
+import type { EnemyState, EnemyTypeId, Entity, PlayerState } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
+import { arena } from './arena';
 
 interface Atlas {
   textures: { image: string; frames: { filename: string }[] }[];
@@ -63,6 +68,69 @@ describe('looks', () => {
         expect(list.length).toBeLessThan(poses.size * 0.9);
       }
     });
+  });
+});
+
+/** Turns someone round and round while they do something, and notes every picture that there is not. */
+function watch<T extends Entity>(who: T) {
+  const sheets = new Map<string, Set<string>>();
+  const lacking = new Set<string>();
+  const seen = new Set<string>();
+  const look = (as: Partial<T>, seconds = 1, walks = 0) => {
+    for (let k = 0; k < 16; k++) {
+      for (let t = 0; t < seconds; t += 0.02) {
+        const e = { ...who, ...as, facing: (k / 16) * TAU, actionTime: t, walked: walks * t };
+        const frame = frameName(e, t);
+        const sheet = sheetWith(e, frame);
+        if (!sheets.has(sheet)) sheets.set(sheet, new Set(names(read(sheet))));
+        if (!sheets.get(sheet)!.has(frame)) lacking.add(`${sheet} ${frame}`);
+        seen.add(`${sheet} ${frame.split('_')[0]}`);
+      }
+    }
+  };
+  return { look, lacking, seen };
+}
+
+describe('nobody is ever without a picture', () => {
+  const sheets = new Set<string>();
+
+  it.each(Object.keys(ENEMIES) as EnemyTypeId[])('%s, whatever it does', (type) => {
+    const [foe] = arena({ foes: [[type, 18, 9]], still: true }).foes;
+    const { look, lacking, seen } = watch<EnemyState>(foe);
+    look({ action: 'idle', moving: false }, 2);
+    look({ action: 'move', moving: true }, 1, 3);
+    for (const action of ['stagger', 'dead', 'sunk', 'rise', 'sink', 'vanish'] as const) look({ action, moving: false });
+    const { style, moves = [ENEMIES[type].attack] } = ENEMIES[type];
+    if (style === 'boss') look({ action: 'roar' });
+    if (style === 'captain' || style === 'caller') look({ action: 'call' });
+    // A thief never strikes a blow, and so has none drawn.
+    if (style !== 'thief') moves.forEach((_, move) => look({ action: 'attack', move }, attackDuration(attackOf({ ...foe, move })) + 0.1, 9));
+    expect([...lacking]).toEqual([]);
+    for (const s of seen) sheets.add(s.split(' ')[0]);
+  });
+
+  it('and every sheet that is loaded for their tricks is used', () => {
+    expect(TRICK_SHEETS.filter((s) => !sheets.has(s))).toEqual([]);
+  });
+
+  it.each(CLASS_IDS)('a %s, whatever they do', (classId) => {
+    const { me } = arena({ classId });
+    const { look, lacking } = watch<PlayerState>(me);
+    const kit = kitOf(me);
+    look({ action: 'idle', moving: false }, 2);
+    look({ action: 'move', moving: true }, 1, 3);
+    for (const action of ['stagger', 'dead'] as const) look({ action, moving: false });
+    look({ action: 'charge' }, kit.chargeTime + 0.1);
+    look({ action: 'roll' }, kit.roll.duration);
+    look({ action: 'drink' }, kit.flask.duration);
+    for (const heavy of [false, true]) for (const combo of [0, 1]) look({ action: 'attack', heavy, combo }, attackDuration(attackOf({ ...me, heavy })) + 0.1);
+    if (kit.skill) look({ action: 'skill' }, attackDuration(kit.skill));
+    else {
+      look({ action: 'block', moving: false }, 2);
+      look({ action: 'block', moving: true }, 1, 3);
+      for (const parried of [0.05, 0.2]) look({ parried });
+    }
+    expect([...lacking]).toEqual([]);
   });
 });
 

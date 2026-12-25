@@ -9,8 +9,9 @@ import type { DifficultyId } from '../sim/data/difficulty';
 import { LEVELS } from '../sim/dungeon/levels';
 import type { Dungeon } from '../sim/dungeon/types';
 import type { Vec } from '../sim/math';
-import { NO_INPUT, type Actor, type Bolt, type ClassId, type Gear, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
-import { Simulation, TICK } from '../sim/world';
+import type { Actor, Bolt, ClassId, Gear, PlayerId, PlayerInput, SimEvent, WorldState } from '../sim/types';
+import { begun } from '../sim/things';
+import { Simulation, TICK, type Unlocked } from '../sim/world';
 
 export interface Frame {
   events: SimEvent[];
@@ -23,13 +24,15 @@ export interface Session {
   readonly dungeon: Dungeon;
   readonly localId: PlayerId;
   readonly state: WorldState;
-  /** Advance by real time, in seconds. */
+  /** Advance by real time, in seconds. What is held stays held throughout; an answer or an order is heard once. */
   update(seconds: number, input: PlayerInput): Frame;
   /** Where to draw an actor right now, smoothed between ticks. */
   positionOf(actor: Actor): Vec;
   positionOfBolt(bolt: Bolt): Vec;
-  /** brought: what they come with, if not the usual for their class. */
-  restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>): void;
+  /** brought: what they come with, if not the usual for their class. unlocked: what they have earned outside, if not everything. */
+  restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): void;
+  /** Changes who the local player is, or what they come with. Only possible in the camp, before anyone has gone in. */
+  refit(classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): boolean;
 }
 
 export class LocalSession implements Session {
@@ -45,8 +48,9 @@ export class LocalSession implements Session {
     readonly level = 1,
     classId: ClassId = 'knight',
     brought?: Partial<Gear>,
+    unlocked?: Unlocked,
   ) {
-    this.restart('knight', classId, brought);
+    this.restart('knight', classId, brought, unlocked);
   }
 
   /** The map as the rules see it, for drawing lines of fire. */
@@ -58,7 +62,7 @@ export class LocalSession implements Session {
     return this.sim.state;
   }
 
-  restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>): void {
+  restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): void {
     const { build, name } = LEVELS[this.level - 1];
     if (!build) throw new Error(`${name} has not been built yet`);
     const seed = () => (Math.random() * 0x7fffffff) | 0;
@@ -66,9 +70,15 @@ export class LocalSession implements Session {
     if (this.trodden) this.dungeon = build(seed());
     this.trodden = false;
     this.sim = new Simulation(this.dungeon, seed(), difficulty, this.level);
-    this.sim.addPlayer(this.localId, classId, brought);
+    this.sim.addPlayer(this.localId, classId, brought, unlocked);
     this.previous.clear();
     this.behind = 0;
+  }
+
+  refit(classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): boolean {
+    if (begun(this.state)) return false;
+    this.sim.replacePlayer(this.localId, classId, brought, unlocked);
+    return true;
   }
 
   update(seconds: number, input: PlayerInput): Frame {
@@ -78,7 +88,8 @@ export class LocalSession implements Session {
     this.behind = Math.min(this.behind + seconds, 0.1);
     while (this.behind >= TICK) {
       for (const a of [...this.state.players, ...this.state.enemies]) this.previous.set(a.id, { x: a.x, y: a.y });
-      events.push(...this.sim.step({ [this.localId]: input ?? NO_INPUT }));
+      events.push(...this.sim.step({ [this.localId]: input }));
+      input = { ...input, choose: -1, order: null };
       this.behind -= TICK;
       this.trodden = true;
       consumed = true;

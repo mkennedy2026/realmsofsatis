@@ -235,7 +235,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       dodge: { pad: 'STEP', help: 'step out of the world, and back in further on' },
       drink: { pad: 'DRINK', help: 'drink a flask' },
     },
-    maxHp: 80,
+    maxHp: 90,
     maxStamina: 110,
     staminaRegen: 30,
     speed: 3.6,

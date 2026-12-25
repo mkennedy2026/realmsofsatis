@@ -29,7 +29,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   if (p.staminaDelay > 0) p.staminaDelay -= dt;
   else {
     const rate = p.action === 'block' ? 0.35 : 1;
-    p.stamina = Math.min(p.maxStamina, p.stamina + cls.staminaRegen * rate * dt);
+    p.stamina = Math.min(p.maxStamina, p.stamina + cls.staminaRegen * rate * (p.curse?.id === 'weary' ? 0.5 : 1) * dt);
   }
 
   p.dodgeBuffer = input.dodge && !p.dodgeHeld ? DODGE_BUFFER : Math.max(0, p.dodgeBuffer - dt);
@@ -45,6 +45,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
       return;
     }
     setAction(p, 'idle');
+    events.push({ type: 'rolled', actorId: p.id });
   }
 
   if (p.action === 'stagger') {
@@ -166,6 +167,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     my /= length;
   }
   const speed = p.action === 'attack' || p.action === 'skill' ? cls.speed * 0.35 : p.action === 'drink' || p.action === 'charge' ? cls.speed * 0.32 : p.action === 'block' ? cls.blockSpeed : cls.speed;
-  walk(p, map, mx * speed, my * speed, dt);
+  const pace = speed * (p.fury > 0 ? 1.18 : 1) * (p.curse?.id === 'leaden' ? 0.84 : 1);
+  walk(p, map, mx * pace, my * pace, dt);
   if (p.action === 'idle' || p.action === 'move') setAction(p, p.moving ? 'move' : 'idle');
 }

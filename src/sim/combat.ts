@@ -1,10 +1,11 @@
 /** Swing timing, hit detection, shields, armour and death. */
 import { knock, setAction, stagger } from './actor';
+import type { PowerId } from './data/boons';
 import type { AttackDef, SkillDef } from './data/classes';
 import { ENEMIES } from './data/enemies';
 import { kitOf } from './items';
-import { angleDiff, dist } from './math';
-import type { Actor, EnemyState, Entity, PlayerState, SimEvent } from './types';
+import { TAU, angleDiff, dist } from './math';
+import type { Actor, Element, EnemyState, Entity, How, PlayerState, SimEvent } from './types';
 
 /** Seconds for which someone who has been struck will follow whoever did it anywhere. */
 const GRUDGE = 6;
@@ -12,7 +13,9 @@ const GRUDGE = 6;
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
 export function attackOf(e: Entity): AttackDef {
-  return e.kind === 'player' ? kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'] : (ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack);
+  if (e.kind === 'enemy') return ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack;
+  const def = kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'];
+  return e.heavy && e.boons.includes('whirl') ? { ...def, arc: TAU } : def;
 }
 
 export function attackDuration(def: AttackDef): number {
@@ -86,19 +89,28 @@ export function inSwing(attacker: Actor, target: Actor, def: AttackDef): boolean
 /** A blow with nobody behind it: spikes, a blade, a cannonball. */
 export function hurt(target: Entity, damage: number, dir: number, push: number, events: SimEvent[]): void {
   knock(target, dir, push * (target.kind === 'enemy' ? (ENEMIES[target.type].heft ?? 1) : 1));
-  wound(target, damage * (target.kind === 'enemy' ? 1.5 : 1), -1, dir, false, events);
+  wound(target, damage * (target.kind === 'enemy' ? 1.5 : 1), -1, dir, false, events, { how: 'other' });
   if (target.kind === 'player' && target.hp > 0 && target.action === 'drink') setAction(target, 'idle');
 }
 
-function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[]): void {
-  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.85 : 1);
+/** What a power does to a foe: armour is no help against it, and it does not push. */
+export function harm(target: EnemyState, amount: number, by: number, element: Element, events: SimEvent[], dir = 0): void {
+  if (target.action === 'dead' || hidden(target)) return;
+  if (target.targetId === null && by >= 0) target.targetId = by;
+  target.grudge = GRUDGE;
+  wound(target, amount, by, dir, false, events, { how: 'power', element });
+}
+
+function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }): void {
+  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.85 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
+  else if (target.warded) amount *= 0.5;
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
-  events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored });
+  events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored, ...more });
   if (target.hp > 0) return;
   setAction(target, 'dead');
   target.moving = false;
-  events.push({ type: 'death', actorId: target.id, x: target.x, y: target.y, dir });
+  events.push({ type: 'death', actorId: target.id, by: sourceId, x: target.x, y: target.y, dir });
 }
 
 /** The shield met the blow just right: it costs nothing and the attacker is left reeling. */
@@ -119,10 +131,27 @@ export function skillNow(p: PlayerState): SkillDef | null {
   return skill && p.action === 'skill' && p.actionTime >= skill.windup && !p.struck.includes(-1) ? skill : null;
 }
 
+/** What the powers of whoever strikes make of a blow's damage. What else they do comes after it has landed: see powers.ts. */
+function empowered(damage: number, p: PlayerState, target: EnemyState, how: How, third: boolean): number {
+  const has = (id: PowerId) => p.boons.includes(id);
+  if (third && has('relentless')) damage *= 2;
+  if (how === 'heavy' && has('butcher')) damage += 8 * target.bleed;
+  if (how === 'heavy' && has('firstblood') && target.hp === target.maxHp) damage *= 2;
+  if (target.chill > 0 && has('frostbite')) damage *= 1.3;
+  if (p.fury > 0) damage *= 1.25;
+  if (p.roused > 0) {
+    damage *= 1.6;
+    p.roused = 0;
+  }
+  return damage;
+}
+
 /** Applies one landed blow. A bolt, a blast or a skill brings its own numbers and heading, and parrying it does not stagger the archer. */
-export function strike(attacker: Entity, target: Entity, events: SimEvent[], bolt?: { def: AttackDef; dir: number }): 'landed' | 'blocked' | 'parried' {
+export function strike(attacker: Entity, target: Entity, events: SimEvent[], bolt?: { def: AttackDef; dir: number; how?: How }, bonus = 0): 'landed' | 'blocked' | 'parried' {
   const def = bolt?.def ?? attackOf(attacker);
   const dir = bolt?.dir ?? Math.atan2(target.y - attacker.y, target.x - attacker.x);
+
+  const how: How = bolt ? (bolt.how ?? 'other') : attacker.kind === 'player' && !attacker.heavy ? 'strike' : 'heavy';
 
   if (target.kind === 'player') {
     const damage = def.damage * (attacker.kind === 'enemy' ? attacker.might : 1);
@@ -134,15 +163,15 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
         parry(attacker, target, dir, !!def.heavy, events, !bolt);
         return 'parried';
       }
-      target.stamina -= def.blockCost * cls.guard;
+      target.stamina -= def.blockCost * cls.guard * (target.boons.includes('iron') ? 0.67 : 1);
       target.staminaDelay = 0.7;
       const broken = target.stamina < 0;
-      events.push({ type: 'block', targetId: target.id, sourceId: attacker.id, x: target.x, y: target.y, broken });
+      events.push({ type: 'block', targetId: target.id, sourceId: attacker.id, x: target.x, y: target.y, broken, shot: bolt !== undefined });
       knock(target, dir, def.knockback * (broken ? 0.8 : 0.35));
       if (broken) {
         target.stamina = 0;
         stagger(target, 0.75);
-        wound(target, damage * 0.4, attacker.id, dir, false, events);
+        wound(target, damage * 0.4, attacker.id, dir, false, events, { how });
         if (target.hp <= 0) setAction(target, 'dead');
       } else if (attacker.kind === 'enemy' && !bolt) {
         attacker.poise += 10; // the blade jars against the shield
@@ -150,7 +179,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
       return 'blocked';
     }
     knock(target, dir, def.knockback);
-    wound(target, damage, attacker.id, dir, false, events);
+    wound(target, damage, attacker.id, dir, false, events, { how });
     if (target.hp <= 0) return 'landed';
     if (def.heavy) stagger(target, 0.35);
     else if (target.action === 'drink') setAction(target, 'idle'); // knocked from your lips
@@ -169,19 +198,23 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   target.grudge = GRUDGE;
   let damage = def.damage * (armored ? 1 - enemy.frontArmor * (1 - (def.crush ?? 0)) : 1);
   const kit = attacker.kind === 'player' ? kitOf(attacker) : null;
+  let third = false;
   if (attacker.kind === 'player' && kit) {
     if (target.action === 'stagger') damage *= 1 + kit.cruelty;
     if (target.hp === target.maxHp) damage *= 1 + kit.ambush;
     if (enemy.boss || enemy.frontArmor > 0) damage *= 1 + kit.bane;
     if (attacker.boons.includes('edge')) damage *= 1.2;
     if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.5;
+    if (how === 'strike') third = ++attacker.tally % 3 === 0;
+    if (how !== 'other' && how !== 'power') damage = empowered(damage, attacker, target, how, third);
+    if (bonus) damage *= bonus;
   }
-  wound(target, damage, attacker.id, dir, armored, events);
+  wound(target, damage, attacker.id, dir, armored, events, { how, ...(third ? { third } : {}) });
   if (target.hp <= 0) {
     if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 6 : 0));
     return 'landed';
   }
-  target.poise += def.poise;
+  target.poise += def.poise * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);
   if (target.poise >= enemy.poise && target.action !== 'roar') {
     target.poise = 0;
     stagger(target, enemy.stagger);

@@ -1,24 +1,33 @@
-/** The game's menus: title, pause, the inventory, the choice a chest offers, what is written on a scroll, the two endings, and the controls page. Ordinary HTML laid over the game. */
+/** The game's menus: title, pause, the inventory, the camp where coins are spent, the choice of a gift or a power, what is written on a scroll or a tablet, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
-import { BOONS, type BoonId } from '../../sim/data/boons';
-import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
+import { fromCode, has, buy, keep, kindOf as unlockKind, type Unlock } from '../../meta/profile';
+import { BASES, type BaseId } from '../../sim/data/arms';
+import { BOONS, boonNote, type BoonId } from '../../sim/data/boons';
+import { CLASSES } from '../../sim/data/classes';
+import { CURSES } from '../../sim/data/hazards';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
-import type { Item, Order } from '../../sim/types';
+import { isTouchDevice } from '../input/controls';
+import type { ClassId, Item, Order, PlayerState } from '../../sim/types';
 import { assetUrl } from '../assets';
+import { askToKeep, change, progress, replaceProgress } from '../progress';
 import { saveSettings, settings } from '../settings';
-import { bagPage, loadoutPicker, portrait } from './bag';
+import { SIGNS, signSvg } from '../signs';
+import { bagPage } from './bag';
+import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, type CampActions, type Tab } from './camp';
 import { el } from './el';
 import type { Pack } from './pack';
 
-export type MenuScreen = 'title' | 'pause' | 'bag' | 'boon' | 'note' | 'victory' | 'defeat';
+export type MenuScreen = 'title' | 'pause' | 'bag' | 'boon' | 'note' | 'tablet' | 'camp' | 'victory' | 'defeat';
 
 export interface MenuActions {
   play(): void;
-  /** Another class has been picked, and saved in the settings. */
+  /** Who goes down, or with what, or what they have unlocked is no longer what it was. It has all been saved. */
   picked(): void;
+  /** Coins have changed hands. */
+  bought(): void;
   resume(): void;
   /** Open the inventory. */
   bag(): void;
@@ -28,22 +37,35 @@ export interface MenuActions {
   leave(): void;
   volume(v: number): void;
   music(v: number): void;
-  /** One of the offered boons, by its place in the list. */
+  /** One of the offered boons, by its place in the list, or 3 to see others. */
   choose(index: number): void;
   /** Any click or key in the menu: a chance to start the sound. */
   touched(): void;
 }
 
-/** Fingers rather than a mouse. Some tablets call themselves computers, so ask about the pointer. */
-export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+type Page = 'main' | 'controls' | 'writings' | 'letter' | 'boons' | 'camp';
 
-type Page = 'main' | 'controls' | 'writings' | 'letter';
+/** What a run came to. */
+export interface Homecoming {
+  purse: number;
+  triumph: number;
+  /** All that was carried out, to pick something for the strongbox from, and what is in there already. */
+  things: Item[];
+  before: Item | null;
+}
 
 export class Menu {
   /** Names printed on this keyboard's keys, if the browser will say. */
   layout?: ReadonlyMap<string, string>;
-  /** What the chest holds, for the boon screen. */
+  /** What there is to choose from, for the boon screen, and how often others may be asked for. */
   offer: BoonId[] = [];
+  rerolls = 0;
+  /** Marks in order, for the tablet screen. */
+  order: number[] = [];
+  /** Whoever is playing. */
+  me: PlayerState | null = null;
+  /** For the two endings. */
+  home: Homecoming | null = null;
   /** The scroll or note in hand. */
   note: NoteId = 'carter';
   /** Everything read in this run, and how much there is to find. */
@@ -59,7 +81,9 @@ export class Menu {
   private screen: MenuScreen | null = null;
   private page: Page = 'main';
   private left = 0;
-  /** The thing being looked at in the inventory. */
+  private tab: Tab = 'class';
+  private camp = campState();
+  /** The thing being looked at in the inventory, or for the strongbox. */
   private picked: Item | null = null;
   private pickedAt = 0;
   private waiting: { action: ActionId; slot: 0 | 1 } | null = null;
@@ -86,17 +110,19 @@ export class Menu {
   }
 
   /** left: foes still standing, for the defeat screen. */
-  show(screen: MenuScreen, left = 0): void {
+  show(screen: MenuScreen, left = 0, tab: Tab = 'class'): void {
     this.screen = screen;
     this.page = 'main';
+    this.tab = tab;
+    this.camp = campState();
     this.left = left;
     this.waiting = null;
-    this.picked = this.pack?.bag.at(-1) ?? null; // what was picked up last
+    this.picked = screen === 'bag' ? (this.pack?.bag.at(-1) ?? null) : null; // what was picked up last
     this.root.hidden = false;
     this.root.className = screen;
     this.draw();
     clearTimeout(this.timer);
-    if (screen === 'victory' || screen === 'defeat' || screen === 'boon' || screen === 'note') {
+    if (screen === 'victory' || screen === 'defeat' || screen === 'boon' || screen === 'note' || screen === 'tablet') {
       // You may still be hammering the buttons when it appears.
       this.root.classList.add('late');
       this.timer = window.setTimeout(
@@ -104,7 +130,7 @@ export class Menu {
           this.root.classList.remove('late');
           if (screen !== 'boon') this.focusFirst(); // a stray Space must not choose for you
         },
-        screen === 'boon' || screen === 'note' ? 350 : 800,
+        screen === 'victory' || screen === 'defeat' ? 800 : 350,
       );
     } else this.focusFirst();
   }
@@ -118,6 +144,11 @@ export class Menu {
   /** A line of news on whatever page is up. */
   say(what: string): void {
     this.said = what;
+    if (this.screen) this.draw();
+  }
+
+  /** Something it shows has changed behind its back. */
+  refresh(): void {
     if (this.screen) this.draw();
   }
 
@@ -137,7 +168,7 @@ export class Menu {
 
   private draw(): void {
     const keep = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    const page = this.screen === 'bag' ? this.inventoryPage() : this.page === 'controls' ? this.controlsPage() : this.page === 'writings' ? this.writingsPage() : this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
+    const page = this.content();
     if (this.screen === 'title') {
       // The way in stays at the foot of the screen, however much there is to scroll above it.
       const at = this.root.querySelector('.scroll')?.scrollTop ?? 0;
@@ -148,10 +179,21 @@ export class Menu {
     if (keep) this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`)?.focus({ preventScroll: true });
   }
 
+  private content(): HTMLElement {
+    if (this.screen === 'bag') return this.inventoryPage();
+    if (this.screen === 'tablet') return this.tabletPage();
+    if (this.screen === 'camp' || this.page === 'camp') return this.campPage();
+    if (this.page === 'controls') return this.controlsPage();
+    if (this.page === 'writings') return this.writingsPage();
+    if (this.page === 'boons') return this.boonsPage();
+    return this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
+  }
+
   private go(page: Page): void {
     this.page = page;
     this.waiting = null;
     this.said = '';
+    this.camp = campState();
     this.draw();
     (this.root.querySelector('.scroll') ?? this.root).scrollTop = 0;
     this.focusFirst();
@@ -165,17 +207,22 @@ export class Menu {
     const controls = () => item(touch ? 'Sound' : 'Controls and sound', () => this.go('controls'));
 
     if (this.screen === 'title') {
-      page.append(el('h1', {}, 'Realms of Satis'), el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`));
+      page.append(
+        el('h1', {}, 'Realms of Satis'),
+        el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`),
+        el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => this.go('camp') }, `Camp: ${coins(progress.coins)}`),
+      );
       page.className = 'title';
       controls();
       page.append(
-        this.classes(),
-        el('div', { class: 'columns' }, this.loadout(), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
+        classPicker(this.camp, this.trade),
+        el('div', { class: 'columns' }, armsPicker(this.camp, this.trade), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
       );
     } else if (this.screen === 'pause') {
       page.append(el('h1', {}, 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
       item('Inventory', this.on.bag);
+      if (this.me?.boons.length) item(`Gifts and powers (${this.me.boons.length})`, () => this.go('boons'));
       if (this.read.length) item(`Writings (${this.read.length} of ${this.writings})`, () => this.go('writings'));
       controls();
       item('Start again', this.on.again);
@@ -183,16 +230,25 @@ export class Menu {
       page.append(list);
     } else if (this.screen === 'boon') {
       page.append(
-        el('h2', {}, 'Take one'),
-        el('p', {}, isTouchDevice() ? 'It is yours until this run ends.' : 'It is yours until this run ends. Click one, or press 1, 2 or 3.'),
+        el('h2', {}, this.offer.some((id) => BOONS[id].kind === 'power') ? 'Take a power' : 'Take a gift'),
+        el('p', {}, isTouchDevice() ? 'It is yours until this run ends.' : `It is yours until this run ends. Click one, or press ${this.offer.length > 1 ? `1 to ${this.offer.length}` : '1'}.`),
       );
       const boons = el('div', { class: 'boons' });
-      this.offer.forEach((id, i) =>
-        boons.append(el('button', { type: 'button', 'data-key': id, click: () => this.on.choose(i) }, el('strong', {}, BOONS[id].name), el('span', {}, BOONS[id].note))),
-      );
+      const skilled = isSkilled(this.me?.classId ?? settings.classId);
+      const mine = new Set(this.me?.boons.flatMap((id) => BOONS[id].family ?? []));
+      this.offer.forEach((id, i) => {
+        const { kind, family } = BOONS[id];
+        const kin = kind === 'gift' ? [] : [el('span', { class: 'kin' }, `${familyName(id)}${family && mine.has(family) ? ', like one you have' : ''}`)];
+        boons.append(el('button', { type: 'button', 'data-key': id, click: () => this.on.choose(i) }, el('strong', {}, ...(kind === 'gift' ? [] : [gem(id)]), BOONS[id].name), ...kin, el('span', {}, boonNote(id, skilled))));
+      });
       page.append(boons);
+      if (this.rerolls) {
+        list.append(el('button', { type: 'button', 'data-key': 'others', click: () => this.on.choose(3) }, isTouchDevice() ? `Roll the dice (${this.rerolls} left)` : `Roll the dice for others (${this.rerolls} left, press R)`));
+        page.append(list);
+      }
     } else {
       const won = this.screen === 'victory';
+      page.classList.add('wide');
       page.append(
         el('h1', {}, won ? `Level ${this.level.number} cleared` : 'You have fallen'),
         el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. ${CLASSES[settings.classId].name}, difficulty ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
@@ -201,7 +257,21 @@ export class Menu {
       page.append(el('p', {}, `Rooms found: ${found} of ${all}.${this.writings ? ` Writings found: ${this.read.length} of ${this.writings}.` : ''}`));
       const next = LEVELS[this.level.number];
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
+      if (this.home) {
+        const { purse, triumph, things, before } = this.home;
+        page.append(el('p', { class: 'purse' }, `You brought home ${coins(purse)}${triumph ? `, and ${triumph} more for the win` : ''}. You have ${coins(progress.coins)}.`));
+        if (has(progress, 'perk:strongbox') && things.length) {
+          page.append(
+            keepPage(things, this.picked, before, this.me?.classId ?? settings.classId, (thing) => {
+              this.picked = this.picked === thing ? null : thing;
+              change((p) => keep(p, this.picked ?? before));
+              this.draw();
+            }),
+          );
+        }
+      }
       item(won ? 'Play again' : 'Try again', this.on.again, true);
+      item('Spend coins at the camp', () => this.go('camp'));
       item('Leave to the title', this.on.leave);
       page.append(list);
     }
@@ -219,31 +289,112 @@ export class Menu {
     );
   }
 
-  /** Four to choose between, each as they would go down. */
-  private classes(): HTMLElement {
-    const group = el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' });
-    for (const id of CLASS_IDS) {
-      const choose = () => {
-        if (settings.classId === id) return;
-        settings.classId = id;
-        saveSettings();
-        this.draw();
+  /** What the pages that sell and choose things can ask for. */
+  private readonly trade: CampActions = {
+    tab: (tab) => {
+      this.tab = tab;
+      this.camp = campState();
+      this.draw();
+      (this.root.querySelector('.scroll') ?? this.root).scrollTop = 0;
+    },
+    eye: (what) => {
+      this.camp.eyed = this.camp.eyed === what ? null : what;
+      this.camp.said = '';
+      this.draw();
+    },
+    buy: (what) => this.buy(what),
+    choose: (id) => {
+      this.camp.eyed = null;
+      if (settings.classId === id) return this.draw();
+      settings.classId = id;
+      this.settle();
+    },
+    hold: (slot, id) => {
+      this.camp.eyed = null;
+      settings.loadouts[settings.classId][slot] = id;
+      this.settle();
+    },
+    bring: (on) => {
+      settings.brings = on;
+      this.settle();
+    },
+    copy: (from) => {
+      from.focus();
+      from.select();
+      const done = (well: boolean) => this.answer(well ? 'Copied.' : 'Your browser will not copy it by itself. The code is selected: copy it from there.');
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(from.value).then(() => done(true), () => done(document.execCommand('copy')));
+      else done(document.execCommand('copy'));
+    },
+    read: (code) => {
+      this.camp.found = fromCode(code);
+      this.answer(this.camp.found ? '' : 'That is not a whole code. Copy all of it, from SATIS1 to the last letter.');
+    },
+    accept: (yes) => {
+      const { found } = this.camp;
+      this.camp = campState();
+      if (yes && found) {
+        replaceProgress(found);
+        askToKeep();
+        this.on.bought();
         this.on.picked();
-      };
-      group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': id === 'knight' ? 'class-knight' : id, click: choose }, portrait(id, settings.loadouts[id]), CLASSES[id].name));
-    }
-    return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[settings.classId].note));
+      }
+      this.answer(yes ? 'Done. It is all yours again.' : 'Nothing has changed.');
+    },
+  };
+
+  /** Saves what was chosen, and lets it be seen. */
+  private settle(): void {
+    saveSettings();
+    this.draw();
+    this.on.picked();
   }
 
-  /** What to hold when you go down. */
-  private loadout(): HTMLElement {
-    const chosen = settings.loadouts[settings.classId];
-    return loadoutPicker(settings.classId, chosen, (slot, id) => {
-      chosen[slot] = id;
-      saveSettings();
-      this.draw();
-      this.on.picked();
-    });
+  private buy(what: Unlock): void {
+    if (!change((p) => buy(p, what))) return this.draw();
+    askToKeep();
+    const id = what.slice(what.indexOf(':') + 1);
+    // Whatever has just been bought is what you want to go down as, or with.
+    if (unlockKind(what) === 'class') settings.classId = id as ClassId;
+    else if (unlockKind(what) === 'arm') settings.loadouts[settings.classId][BASES[id as BaseId].slot] = id as BaseId;
+    this.camp.eyed = null;
+    this.on.bought();
+    this.settle();
+    this.answer(boughtLine(what));
+  }
+
+  /** A line of news at the foot of the camp's pages, or over the button on the title screen. */
+  private answer(line: string): void {
+    this.camp.said = line;
+    if (this.screen === 'title' && this.page === 'main') this.said = line;
+    this.draw();
+  }
+
+  private campPage(): HTMLElement {
+    const page = campPage(this.tab, this.camp, this.trade);
+    const out = this.screen === 'camp' ? this.on.resume : () => this.go('main');
+    page.append(el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: out }, this.screen === 'camp' ? 'Back to the road' : 'Back')));
+    return page;
+  }
+
+  /** The marks in the order they are carved. */
+  private tabletPage(): HTMLElement {
+    const marks = this.order.map((m, i) => el('li', {}, signSvg(m), el('span', {}, `${i + 1}. ${SIGNS[m].name.replace(/^the /, '')}`)));
+    return el(
+      'section',
+      {},
+      el('article', { class: 'slab' }, el('h2', {}, 'A stone tablet'), el('ol', { class: 'marks' }, ...marks)),
+      el('p', {}, 'Four marks, cut deep, one after another. The same marks are on the bells in the Bell Room.'),
+      el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'close', click: this.on.resume }, 'Leave it')),
+    );
+  }
+
+  /** What this run has given so far. */
+  private boonsPage(): HTMLElement {
+    const me = this.me!;
+    const page = el('section', { class: 'wide' }, el('h2', {}, 'Gifts and powers'), boonList(me.boons, me.classId));
+    if (me.curse) page.append(el('p', { class: 'short' }, `Cursed with ${CURSES[me.curse.id].name.toLowerCase()}: ${CURSES[me.curse.id].note}. It lifts after ${me.curse.rooms} more ${me.curse.rooms === 1 ? 'room' : 'rooms'} cleared.`));
+    page.append(el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: () => this.go('main') }, 'Back')));
+    return page;
   }
 
   private inventoryPage(): HTMLElement {
@@ -440,27 +591,30 @@ export class Menu {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || this.root.classList.contains('late')) return;
+    const { tagName } = (e.target as HTMLElement | null) ?? {};
+    if (tagName === 'TEXTAREA' && e.code !== 'Escape') return void e.stopPropagation(); // someone is typing
     this.on.touched();
-    const slider = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+    const slider = tagName === 'INPUT';
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;
       if (this.page === 'letter') this.go('writings');
       else if (this.page !== 'main') this.go('main');
       else if (this.screen === 'bag') this.closeBag();
-      else if (this.screen === 'pause' || this.screen === 'note') this.on.resume();
+      else if (this.screen === 'pause' || this.screen === 'note' || this.screen === 'tablet' || this.screen === 'camp') this.on.resume();
     } else if (settings.bindings.bag.includes(e.code) && this.page === 'main' && (this.screen === 'bag' || this.screen === 'pause')) {
       if (e.repeat) return;
       if (this.screen === 'bag') this.closeBag();
       else this.on.bag();
     } else if (this.screen === 'bag' && settings.bindings.use.includes(e.code)) {
       if (!e.repeat) this.equip();
-    } else if (this.screen === 'note' && settings.bindings.use.includes(e.code)) {
+    } else if ((this.screen === 'note' || this.screen === 'tablet') && settings.bindings.use.includes(e.code)) {
       if (e.repeat) return;
       this.on.resume(); // the key that picked it up puts it away
     } else if (e.code === 'KeyR' && this.page === 'main' && (this.screen === 'pause' || this.screen === 'victory' || this.screen === 'defeat')) this.on.again();
+    else if (this.screen === 'boon' && e.code === 'KeyR' && this.rerolls) this.on.choose(3);
     else if (this.screen === 'boon' && /^(Digit|Numpad)[1-3]$/.test(e.code) && this.offer[Number(e.code.slice(-1)) - 1]) this.on.choose(Number(e.code.slice(-1)) - 1);
     else if (/^Arrow/.test(e.code) && !(slider && /Left|Right/.test(e.code))) {
-      const all = [...this.root.querySelectorAll<HTMLElement>('button, input')];
+      const all = [...this.root.querySelectorAll<HTMLElement>('button, input, textarea, summary')];
       const at = all.indexOf(document.activeElement as HTMLElement);
       const step = /Down|Right/.test(e.code) ? 1 : -1;
       all[(at + step + all.length) % all.length]?.focus();

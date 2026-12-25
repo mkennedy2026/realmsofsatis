@@ -36,11 +36,13 @@ export interface EnemyDef {
    * lurker:   keeps to the water.
    * boss:     holds one room, picks between its attacks, and enrages at half health.
    * captain:  a boss who vanishes and appears behind you, with a ship's guns to call on.
+   * caller:   a boss who keeps away, throws bones, and has the dead do the rest.
+   * thief:    wants no part of it, and is gone if you are slow.
    */
-  style: 'rush' | 'pack' | 'lurker' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain';
+  style: 'rush' | 'pack' | 'lurker' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain' | 'caller' | 'thief';
   /** Another way of reaching someone who will not come near. */
   trick?: TrickDef;
-  /** Has a health bar of its own, and the way down opens when it falls. */
+  /** Has a health bar of its own, and never leaves its room. The way down opens when the one in the hall falls. */
   boss?: boolean;
   /** Waits under water if it starts there. */
   lurks?: boolean;
@@ -86,6 +88,15 @@ const ANCHOR_THROW: AttackDef = { windup: 0.75, active: 0.5, recovery: 1.1, dama
 export const CUT = 0;
 export const WHIRL = 1;
 export const THROW = 2;
+
+/** The bonecaller's sickle, and a handful of bones. */
+const SICKLE: AttackDef = { windup: 0.5, active: 0.14, recovery: 0.6, damage: 20, reach: 2, arc: 210 * deg, knockback: 8, poise: 0, blockCost: 34 };
+const BONES: AttackDef = { windup: 0.7, active: 0.08, recovery: 0.55, damage: 11, reach: 11, arc: 4 * deg, knockback: 3, poise: 0, blockCost: 14, ranged: 8.5 };
+/** Indexes into the bonecaller's moves. */
+export const REAP = 0;
+export const FLING = 1;
+
+const TWIN_SWEEP: AttackDef = { windup: 0.7, active: 0.16, recovery: 0.8, damage: 26, reach: 1.9, arc: 170 * deg, knockback: 7, poise: 0, blockCost: 48, heavy: true };
 
 /** Indexes into the warlord's moves. */
 export const SWEEP = 0;
@@ -215,10 +226,75 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     lurks: true,
     seaborn: true,
   },
+  thief: {
+    id: 'thief',
+    name: 'Thief',
+    maxHp: 80,
+    speed: 4.5,
+    radius: 0.32,
+    sight: 9,
+    attack: { windup: 0.36, active: 0.11, recovery: 0.34, damage: 8, reach: 1.35, arc: 100 * deg, knockback: 3.5, poise: 0, blockCost: 20 },
+    weapon: 'axe',
+    cooldown: [1, 2],
+    poise: 50,
+    stagger: 0.7,
+    parryStagger: 1.2,
+    lunge: 0,
+    creep: 0,
+    frontArmor: 0,
+    turnRate: 9,
+    style: 'thief',
+  },
+  twin: {
+    id: 'twin',
+    name: 'The Iron Twins',
+    maxHp: 340,
+    speed: 2.25,
+    radius: 0.44,
+    sight: 14,
+    attack: TWIN_SWEEP,
+    moves: [TWIN_SWEEP, { ...SHOULDER, damage: 24 }],
+    trick: { move: 1, from: 3, to: 7.5, odds: 0.45, wait: [4, 7] },
+    weapon: 'greatsword',
+    cooldown: [0.5, 1.1],
+    poise: 130,
+    stagger: 0.55,
+    parryStagger: 1.4,
+    lunge: 4,
+    creep: 1,
+    frontArmor: 0.3,
+    turnRate: 2.8,
+    style: 'heavy',
+    boss: true,
+    heft: 0.2,
+  },
+  bonecaller: {
+    id: 'bonecaller',
+    name: 'The Bonecaller',
+    maxHp: 560,
+    speed: 2.6,
+    radius: 0.42,
+    sight: 14,
+    attack: SICKLE,
+    moves: [SICKLE, BONES],
+    weapon: 'hook',
+    cooldown: [0.7, 1.3],
+    poise: 150,
+    stagger: 0.8,
+    parryStagger: 1.5,
+    lunge: 3.4,
+    creep: 0.8,
+    frontArmor: 0,
+    turnRate: 4,
+    style: 'caller',
+    boss: true,
+    seaborn: true,
+    heft: 0.25,
+  },
   dutchman: {
     id: 'dutchman',
     name: 'The Flying Dutchman',
-    maxHp: 620,
+    maxHp: 1400,
     speed: 2.7,
     radius: 0.46,
     sight: 14,
@@ -241,7 +317,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
   warlord: {
     id: 'warlord',
     name: 'The Warlord of Satis',
-    maxHp: 560,
+    maxHp: 900,
     speed: 2.1,
     radius: 0.52,
     sight: 14,

@@ -2,7 +2,7 @@
 import Phaser from 'phaser';
 import { hidden } from '../../sim/combat';
 import { regionsOf, type Regions } from '../../sim/dungeon/regions';
-import type { Barrier, Dungeon } from '../../sim/dungeon/types';
+import type { Barrier, Dungeon, Room } from '../../sim/dungeon/types';
 import { FRAGMENTS, explored } from '../../sim/loot';
 import type { WorldState } from '../../sim/types';
 
@@ -25,6 +25,39 @@ export interface Rect {
 }
 
 type Label = (size: number, color: string) => Phaser.GameObjects.Text;
+type Pen = Phaser.GameObjects.Graphics;
+
+const INK = 0x0c0908;
+const chest = (g: Pen, x: number, y: number, r: number): void => {
+  g.fillStyle(INK, 0.9).fillRect(x - r * 1.5, y - r * 1.3, r * 3, r * 2.6);
+  g.fillStyle(GOLD, 1).fillRect(x - r, y - r * 0.8, r * 2, r * 1.6);
+};
+/** A keyhole in a dark disc. */
+const keyhole = (g: Pen, x: number, y: number, r: number): void => {
+  g.fillStyle(INK, 1).fillCircle(x, y, r * 1.5).lineStyle(r * 0.35, GOLD, 1).strokeCircle(x, y, r * 1.5);
+  g.fillStyle(GOLD, 1).fillCircle(x, y - r * 0.3, r * 0.5).fillTriangle(x, y - r * 0.3, x - r * 0.5, y + r * 0.8, x + r * 0.5, y + r * 0.8);
+};
+/** Three coins in a heap. */
+const purse = (g: Pen, x: number, y: number, r: number): void => {
+  for (const [dx, dy] of [[-0.75, 0.5], [0.75, 0.5], [0, -0.55]]) g.fillStyle(INK, 1).fillCircle(x + dx * r, y + dy * r, r * 1.05).fillStyle(GOLD, 1).fillCircle(x + dx * r, y + dy * r, r * 0.72);
+};
+/** Four stones, three of them down. */
+const riddle = (g: Pen, x: number, y: number, r: number): void => {
+  g.fillStyle(INK, 1).fillRect(x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
+  for (const [i, [dx, dy]] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].entries()) g.fillStyle(0x9fc3cc, i < 3 ? 1 : 0.4).fillRect(x + dx * r * 0.68 - r * 0.5, y + dy * r * 0.68 - r * 0.5, r, r);
+};
+const skull = (g: Pen, x: number, y: number, r: number): void => {
+  g.fillStyle(INK, 1).fillCircle(x, y - r * 0.2, r * 1.65).fillRect(x - r, y + r * 0.5, r * 2, r * 1.3);
+  g.fillStyle(0xe0d3b6, 1).fillCircle(x, y - r * 0.25, r * 1.2).fillRect(x - r * 0.62, y + r * 0.5, r * 1.24, r * 0.9);
+  g.fillStyle(INK, 1).fillCircle(x - r * 0.48, y - r * 0.1, r * 0.36).fillCircle(x + r * 0.48, y - r * 0.1, r * 0.36).fillRect(x - r * 0.08, y + r * 0.85, r * 0.16, r * 0.55);
+};
+const danger = (g: Pen, x: number, y: number, r: number): void => {
+  g.fillStyle(0x6d3129, 1).fillRect(x - r * 1.4, y - r * 1.1, r * 2.8, r * 2.2).lineStyle(Math.max(1, r * 0.2), 0xa4977c, 1).strokeRect(x - r * 1.4, y - r * 1.1, r * 2.8, r * 2.2);
+};
+/** What the marks on the map mean. */
+const MEANINGS: [string, typeof chest][] = [['Chest', chest], ['Merchant', purse], ['Puzzle', riddle], ['Lair', skull], ['Foes left', danger], ["The captain's door", keyhole]];
+
+const middle = (r: Room): [number, number] => [(r.x0 + r.x1 + 1) / 2, (r.y0 + r.y1 + 1) / 2];
 
 export class Chart {
   private d!: Dungeon;
@@ -42,6 +75,7 @@ export class Chart {
   private readonly title: Phaser.GameObjects.Text;
   private readonly count: Phaser.GameObjects.Text;
   private readonly legend: Phaser.GameObjects.Text;
+  private readonly words: Phaser.GameObjects.Text[];
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -56,6 +90,7 @@ export class Chart {
     this.title = label(22, '#e3d7bd').setOrigin(0.5, 0).setDepth(53).setVisible(false);
     this.count = label(14, '#c9b27a').setOrigin(0.5, 0).setDepth(53).setAlign('center').setVisible(false);
     this.legend = label(13, '#a89d87').setOrigin(0.5, 1).setDepth(53).setAlign('center').setVisible(false);
+    this.words = MEANINGS.map(([word]) => label(13, '#c9bda3').setOrigin(0, 0.5).setDepth(53).setText(word).setVisible(false));
   }
 
   /** A clean sheet for a new game. */
@@ -117,6 +152,18 @@ export class Chart {
     return state.fragments >= FRAGMENTS || (gate.roomId !== undefined && state.rooms[gate.roomId].entered) ? gate : null;
   }
 
+  /** Rooms worth a mark of their own: those that have been found, or all of them for someone with a chart. */
+  private *sights(state: WorldState): Generator<{ room: Room; seen: boolean; draw: typeof chest }> {
+    const charted = state.players.some((p) => p.perks.includes('chart'));
+    for (const room of this.d.rooms) {
+      const { entered: seen, cleared } = state.rooms[room.id];
+      if (!seen && !charted) continue;
+      if (room.role === 'merchant') yield { room, seen, draw: purse };
+      else if (room.role === 'lair' && !cleared) yield { room, seen, draw: skull };
+      else if (this.d.puzzles.some((p) => p.roomId === room.id && !state.puzzles[p.id].solved)) yield { room, seen, draw: riddle };
+    }
+  }
+
   /** The part of the map you are in, drawn down from the given corner. Returns where it is, so that it can be tapped. */
   drawCorner(state: WorldState, me: { x: number; y: number }, right: number, top: number, u: number, visible: boolean): Rect {
     const s = 2.3 * u;
@@ -135,6 +182,11 @@ export class Chart {
     const spot = (x: number, y: number) => ({ x: area.x + (x - x0) * s, y: area.y + (y - y0) * s });
     const inside = (x: number, y: number) => x > x0 && x < x0 + ACROSS && y > y0 && y < y0 + DOWN;
     const g = this.marks;
+    for (const { room, draw } of this.sights(state)) {
+      const [x, y] = middle(room);
+      const at = spot(x, y);
+      if (inside(x, y)) draw(g, at.x, at.y, 2.5 * u);
+    }
     this.pinChests(state, g, 1.7 * u, spot, inside);
     for (const e of state.enemies) {
       if (e.action === 'dead' || hidden(e) || !state.rooms[e.roomId].entered || !inside(e.x, e.y)) continue;
@@ -145,7 +197,7 @@ export class Chart {
     if (gate) {
       // Held at the edge when it is further off, to say which way.
       const at = spot(Phaser.Math.Clamp((gate.x0 + gate.x1 + 1) / 2, x0 + 1.5, x0 + ACROSS - 1.5), Phaser.Math.Clamp(gate.y0 + 0.5, y0 + 1.5, y0 + DOWN - 1.5));
-      this.pinGate(g, at.x, at.y, 2.6 * u);
+      keyhole(g, at.x, at.y, 2.6 * u);
     }
     for (const p of state.players) {
       const at = spot(p.x, p.y);
@@ -154,26 +206,42 @@ export class Chart {
     return area;
   }
 
-  private pinChests(state: WorldState, g: Phaser.GameObjects.Graphics, r: number, spot: (x: number, y: number) => { x: number; y: number }, inside: (x: number, y: number) => boolean): void {
+  private pinChests(state: WorldState, g: Pen, r: number, spot: (x: number, y: number) => { x: number; y: number }, inside: (x: number, y: number) => boolean): void {
     for (const c of state.chests) {
       if (c.open || !state.rooms[c.roomId].entered || !inside(c.x, c.y)) continue;
       const at = spot(c.x, c.y);
-      g.fillStyle(0x0c0908, 0.9).fillRect(at.x - r * 1.5, at.y - r * 1.3, r * 3, r * 2.6);
-      g.fillStyle(GOLD, 1).fillRect(at.x - r, at.y - r * 0.8, r * 2, r * 1.6);
+      chest(g, at.x, at.y, r);
     }
   }
 
-  /** A keyhole in a dark disc. */
-  private pinGate(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number): void {
-    g.fillStyle(0x0c0908, 1).fillCircle(x, y, r * 1.5).lineStyle(r * 0.35, GOLD, 1).strokeCircle(x, y, r * 1.5);
-    g.fillStyle(GOLD, 1).fillCircle(x, y - r * 0.3, r * 0.5).fillTriangle(x, y - r * 0.3, x - r * 0.5, y + r * 0.8, x + r * 0.5, y + r * 0.8);
+  /** What each mark means, in as many rows as it takes, standing on the given line. Returns how tall it is. */
+  private explain(foot: number, u: number, room: number): number {
+    const [icon, gap, line] = [15 * u, 18 * u, 22 * u];
+    const rows: { width: number; words: number[] }[] = [];
+    this.words.forEach((t, i) => {
+      const w = icon + t.setFontSize(Math.round(13 * u)).width;
+      const row = rows.at(-1);
+      if (row && row.width + gap + w <= room) {
+        row.width += gap + w;
+        row.words.push(i);
+      } else rows.push({ width: w, words: [i] });
+    });
+    rows.forEach((row, r) => {
+      let x = (this.scene.scale.width - row.width) / 2;
+      const y = foot - (rows.length - r - 0.5) * line;
+      for (const i of row.words) {
+        MEANINGS[i][1](this.pins, x + 5 * u, y, 3 * u);
+        x += icon + this.words[i].setPosition(x + icon, y).width + gap;
+      }
+    });
+    return rows.length * line;
   }
 
   /** The whole of what has been found, over everything else. close: how to put it away again. */
   drawPage(state: WorldState, name: string, close: string, u: number, visible: boolean): void {
     this.sheet.clear();
     this.pins.clear();
-    for (const part of [this.whole, this.title, this.count, this.legend]) part.setVisible(visible);
+    for (const part of [this.whole, this.title, this.count, this.legend, ...this.words]) part.setVisible(visible);
     if (!visible) {
       for (const t of this.names) t.setVisible(false);
       return;
@@ -192,7 +260,8 @@ export class Chart {
       .setFontSize(Math.round(13 * u))
       .setPosition(width / 2, height - m)
       .setWordWrapWidth(width - 2 * m)
-      .setText(`Gold marks are chests nobody has opened. The keyhole is the captain's door. Red rooms still have foes in them.\n${close}`);
+      .setText(close);
+    const key = this.explain(height - m - this.legend.height - 6 * u, u, width - 2 * m);
 
     const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     const { of } = this.regions;
@@ -205,8 +274,9 @@ export class Chart {
     for (let i = 0; i < of.length; i++) if (this.found.has(of[i])) take(i % this.d.width, Math.floor(i / this.d.width));
     const gate = this.gate(state);
     if (gate) take((gate.x0 + gate.x1 + 1) / 2, gate.y0);
+    for (const { room } of this.sights(state)) take(...middle(room));
     if (!Number.isFinite(box.x0)) return;
-    const [top, bottom] = [m + 36 * u + this.count.height, height - m - this.legend.height - 8 * u];
+    const [top, bottom] = [m + 36 * u + this.count.height, height - m - this.legend.height - key - 14 * u];
     const s = Math.min((width - 2 * m) / (box.x1 - box.x0), (bottom - top) / (box.y1 - box.y0), 9 * u);
     const ox = width / 2 - ((box.x0 + box.x1) / 2) * s;
     const oy = (top + bottom) / 2 - ((box.y0 + box.y1) / 2) * s;
@@ -216,7 +286,7 @@ export class Chart {
     state.rooms.forEach((r, i) => {
       const t = (this.names[i] ??= this.label(11, '#efe5cf').setOrigin(0.5).setAlign('center').setDepth(53));
       const room = this.d.rooms[r.id];
-      const at = spot((room.x0 + room.x1 + 1) / 2, (room.y0 + room.y1 + 1) / 2);
+      const at = spot(...middle(room));
       t.setVisible(r.entered)
         .setFontSize(Math.round(Phaser.Math.Clamp(s * 2, 9 * u, 13 * u)))
         .setWordWrapWidth(Math.max(56 * u, (room.x1 - room.x0) * s))
@@ -225,10 +295,18 @@ export class Chart {
     });
     for (const t of this.names.slice(state.rooms.length)) t.setVisible(false);
     const g = this.pins;
+    for (const { room, seen, draw } of this.sights(state)) {
+      const at = spot(...middle(room));
+      // Over the name if it has one, or under it if there is a chest in the way.
+      const off = seen ? this.names[room.id].height / 2 + 9 * u : 0;
+      const shut = state.chests.filter((c) => c.roomId === room.id && !c.open).map((c) => spot(c.x, c.y));
+      const clear = (y: number) => Math.min(...shut.map((c) => Math.hypot(c.x - at.x, c.y - y)), Infinity);
+      draw(g, at.x, clear(at.y - off) >= Math.min(clear(at.y + off), 12 * u) ? at.y - off : at.y + off, 4.2 * u);
+    }
     this.pinChests(state, g, 3.2 * u, spot, () => true);
     if (gate) {
       const at = spot((gate.x0 + gate.x1 + 1) / 2, gate.y0 + 0.5);
-      this.pinGate(g, at.x, at.y, 5 * u);
+      keyhole(g, at.x, at.y, 5 * u);
     }
     for (const p of state.players) {
       const at = spot(p.x, p.y);
