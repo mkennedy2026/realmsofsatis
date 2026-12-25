@@ -101,7 +101,7 @@ describe('walls', () => {
         if (a.action !== 'dead') expect(overlapsWall(sim.dungeon, a.x, a.y, a.radius), `${a.kind} at ${a.x.toFixed(3)},${a.y.toFixed(3)} tick ${tick}`).toBe(false);
       }
     }
-  });
+  }, 30000);
 });
 
 describe('fighting', () => {

@@ -6,6 +6,7 @@
 import type Phaser from 'phaser';
 import { usable } from '../../sim/data/arms';
 import type { ClassId, Gear, PlayerState } from '../../sim/types';
+import { ASSETS, assetName } from '../assets';
 import { heldSheet, outfitSheets } from './frames';
 
 /** Milliseconds before asking again for something that would not come. */
@@ -73,7 +74,7 @@ export class Wardrobe {
       await new Promise<void>((resolve) => {
         cache.json.remove(key); // left behind if only its picture was lost
         load.once('complete', () => resolve());
-        load.setPath('assets/').multiatlas(key, `${key}.json`);
+        load.setPath(ASSETS).multiatlas(key, assetName(`${key}.json`));
         load.start();
       });
     }

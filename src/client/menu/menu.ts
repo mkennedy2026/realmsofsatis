@@ -7,6 +7,7 @@ import { NOTES, type NoteId } from '../../sim/data/notes';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import type { Item, Order } from '../../sim/types';
+import { assetUrl } from '../assets';
 import { saveSettings, settings } from '../settings';
 import { bagPage, loadoutPicker, portrait } from './bag';
 import { el } from './el';
@@ -66,6 +67,7 @@ export class Menu {
   private timer = 0;
 
   constructor(private readonly on: MenuActions) {
+    for (const name of ['portraits', 'arms']) this.root.style.setProperty(`--${name}`, assetUrl(`${name}.webp`));
     document.body.append(this.root);
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
     this.root.addEventListener('pointerup', () => this.on.touched());

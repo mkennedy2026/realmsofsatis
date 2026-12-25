@@ -307,7 +307,7 @@
 }
 #menu .face {
   aspect-ratio: 200 / 236;
-  background: url('/assets/portraits.webp'), url('/assets/portraits.webp'), url('/assets/portraits.webp');
+  background: var(--portraits), var(--portraits), var(--portraits);
   background-size: 400% 700%;
 }
 #menu .classes .face {
@@ -363,7 +363,7 @@
 #menu .icon {
   display: block;
   aspect-ratio: 1;
-  background: url('/assets/arms.webp') no-repeat;
+  background: var(--arms) no-repeat;
 }
 #menu .unseen {
   position: absolute;

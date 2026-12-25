@@ -161,7 +161,8 @@ next. A game takes whatever a player brings (`addPlayer(id, class, brought)`), a
 
 ## Rebuilding the art
 
-The rendered images are already in `public/assets`, so this is only needed if a
+The rendered images are already in `public/assets` (a build adds a mark to each name that
+changes with its contents, see `tools/stamp.ts`), so this is only needed if a
 model changes. It needs Python 3.11 or newer with `bpy` (Blender as a module),
 `numpy` and `Pillow`.
 

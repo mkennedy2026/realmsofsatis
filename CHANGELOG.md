@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 (2026-12-25)
+
+- Fixed: for a while after an update, someone who had played before could get old pictures
+  with the new game, such as stretched portraits on the title screen. Every picture now
+  gets a new name when it changes.
+
 ## 1.4.0 (2026-12-25)
 
 - Loadouts. Each class chooses one of three weapons and one of three things for the other

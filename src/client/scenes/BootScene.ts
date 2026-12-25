@@ -1,5 +1,6 @@
 /** Loads the art. A dropped download is tried again; the game never starts with pieces missing. */
 import Phaser from 'phaser';
+import { ASSETS, assetName } from '../assets';
 import { outfitSheets } from '../render/frames';
 import { settings, startingGear } from '../settings';
 
@@ -34,15 +35,15 @@ export class BootScene extends Phaser.Scene {
       bar.fillStyle(0x7d1a14).fillRect((width - w) / 2, height / 2, w * p, 6);
     });
 
-    this.load.setPath('assets/');
+    this.load.setPath(ASSETS);
     const wanted = new Set(this.missing());
     for (const key of ATLASES) {
       if (!wanted.has(key)) continue;
       this.cache.json.remove(key); // left behind if only its picture was lost
-      this.load.multiatlas(key, `${key}.json`);
+      this.load.multiatlas(key, assetName(`${key}.json`));
     }
-    for (const key of IMAGES) if (wanted.has(key)) this.load.image(key, `${key}.webp`);
-    for (const [key, frame] of Object.entries(SHEETS)) if (wanted.has(key)) this.load.spritesheet(key, `${key}.webp`, frame);
+    for (const key of IMAGES) if (wanted.has(key)) this.load.image(key, assetName(`${key}.webp`));
+    for (const [key, frame] of Object.entries(SHEETS)) if (wanted.has(key)) this.load.spritesheet(key, assetName(`${key}.webp`), frame);
   }
 
   create(): void {
