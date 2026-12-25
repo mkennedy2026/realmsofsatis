@@ -1,5 +1,7 @@
 /**
- * Paints the floors, water and walls once, into a handful of large textures.
+ * Paints the floors, water and walls into large textures, one square of the map at a time:
+ * what is on the screen, and a little beyond it. The rest of a level this size would not
+ * fit in a phone.
  *
  * Walls are a height field seen from the south: a cap raised off the ground, and
  * a stone face wherever open ground lies just below.
@@ -7,9 +9,15 @@
 import Phaser from 'phaser';
 import { type Dungeon, Tile, isFloor, isFloorTile, tileAt } from '../../sim/dungeon/types';
 import { ART_SCALE, DEPTH, TILE, WALL_H, WALL_LOW } from '../config';
+import { continueUntil, finish, near, type View, type Work } from './slices';
 
 const CHUNK = 16; // tiles
 const PX = CHUNK * TILE;
+/** How far beyond the screen a square is painted in good time, and how far off it is thrown away. */
+const SOON = 7 * TILE;
+const GONE = 22 * TILE;
+/** Milliseconds a frame may spend on squares that are not on the screen yet. */
+const SPARE = 2.5;
 
 export function isOpen(d: Dungeon, x: number, y: number): boolean {
   const t = tileAt(d, x, y);
@@ -28,44 +36,107 @@ export function wallHeight(d: Dungeon, x: number, y: number): number {
 /** The map as it looks before its secrets are found. */
 export const veiled = (d: Dungeon): Dungeon => (d.veiled ? { ...d, tiles: d.veiled } : d);
 
-export interface Ground {
+interface Square {
+  image: Phaser.GameObjects.Image | null;
+  work: Work | null;
+}
+
+export class Ground {
+  private readonly squares = new Map<string, Square>();
+  private readonly hidden: Dungeon;
+  /** The map as it is to be shown at present. */
+  private d: Dungeon;
+  private paint: (cx: number, cy: number) => Generator<void, HTMLCanvasElement | null>;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly whole: Dungeon,
+  ) {
+    this.d = this.hidden = veiled(whole);
+    this.paint = painter(scene, this.d);
+  }
+
   /** Shows or hides what lies behind the cracked walls. */
-  reveal(on: boolean): void;
+  reveal(on: boolean): void {
+    const next = on ? this.whole : this.hidden;
+    if (next === this.d) return;
+    const old = this.d;
+    this.d = next;
+    this.paint = painter(this.scene, next);
+    for (const key of [...this.squares.keys()]) {
+      const [cx, cy] = key.split('_').map(Number);
+      let same = true;
+      for (let ty = cy * CHUNK - 3; same && ty < (cy + 1) * CHUNK + 3; ty++) {
+        for (let tx = cx * CHUNK - 3; tx < (cx + 1) * CHUNK + 3; tx++) if (tileAt(next, tx, ty) !== tileAt(old, tx, ty)) same = false;
+      }
+      if (!same) this.drop(key);
+    }
+  }
+
+  /** Paints whatever is on the screen and is not there yet, and gets on with what soon will be. */
+  update(view: View): void {
+    const until = performance.now() + SPARE;
+    for (const key of [...this.squares.keys()]) if (!this.within(key, view, GONE)) this.drop(key);
+    const [x0, x1] = [view.x - SOON, view.x + view.width + SOON].map((v) => Math.floor(v / PX));
+    const [y0, y1] = [view.y - SOON, view.y + view.height + SOON].map((v) => Math.floor(v / PX));
+    for (let cy = Math.max(0, y0); cy <= y1 && cy * CHUNK < this.d.height; cy++) {
+      for (let cx = Math.max(0, x0); cx <= x1 && cx * CHUNK < this.d.width; cx++) {
+        const key = `${cx}_${cy}`;
+        let square = this.squares.get(key);
+        if (!square) {
+          square = { image: null, work: null };
+          square.work = this.lay(square, cx, cy);
+          this.squares.set(key, square);
+        }
+        if (!square.work) continue;
+        if (this.within(key, view, 0)) finish(square.work);
+        else if (performance.now() >= until || !continueUntil(square.work, until)) continue;
+        square.work = null;
+      }
+    }
+  }
+
+  private within(key: string, view: View, margin: number): boolean {
+    const [cx, cy] = key.split('_').map(Number);
+    return near(view, cx * PX, cy * PX, (cx + 1) * PX, (cy + 1) * PX, margin);
+  }
+
+  private *lay(square: Square, cx: number, cy: number): Work {
+    const canvas = yield* this.paint(cx, cy);
+    if (!canvas) return;
+    const key = `ground_${cx}_${cy}`;
+    if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+    this.scene.textures.addCanvas(key, canvas);
+    square.image = this.scene.add.image(cx * PX, cy * PX, key).setOrigin(0).setDepth(DEPTH.ground);
+  }
+
+  private drop(key: string): void {
+    const image = this.squares.get(key)?.image;
+    this.squares.delete(key);
+    if (!image) return;
+    image.destroy();
+    this.scene.textures.remove(`ground_${key}`);
+  }
+
+  destroy(): void {
+    for (const key of [...this.squares.keys()]) this.drop(key);
+  }
 }
 
-export function bakeGround(scene: Phaser.Scene, d: Dungeon): Ground {
-  const before = bakeLayer(scene, veiled(d), 'ground');
-  if (!d.veiled) return { reveal: () => {} };
-  // Only the chunks that a secret changes are painted a second time.
-  const after = bakeLayer(scene, d, 'opened', (cx, cy) => {
-    const old = veiled(d);
-    for (let ty = cy * CHUNK - 3; ty < (cy + 1) * CHUNK + 3; ty++) {
-      for (let tx = cx * CHUNK - 3; tx < (cx + 1) * CHUNK + 3; tx++) if (tileAt(d, tx, ty) !== tileAt(old, tx, ty)) return true;
-    }
-    return false;
-  });
-  const reveal = (on: boolean) => {
-    for (const [key, image] of after) {
-      image.setVisible(on);
-      before.get(key)?.setVisible(!on);
-    }
-  };
-  reveal(false);
-  return { reveal };
-}
-
-function bakeLayer(scene: Phaser.Scene, d: Dungeon, prefix: string, only?: (cx: number, cy: number) => boolean): Map<string, Phaser.GameObjects.Image> {
-  const images = new Map<string, Phaser.GameObjects.Image>();
+/** Gives back something that paints any square of the map, or finds nothing there to paint. */
+function painter(scene: Phaser.Scene, d: Dungeon): (cx: number, cy: number) => Generator<void, HTMLCanvasElement | null> {
   const source = (key: string) => scene.textures.get(key).getSourceImage() as HTMLImageElement;
   const face = source('wall_face');
-  const patterns = new Map<string, CanvasPattern>();
+  const patterns = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
 
   const pattern = (ctx: CanvasRenderingContext2D, key: string): CanvasPattern => {
-    let p = patterns.get(key);
+    let own = patterns.get(ctx);
+    if (!own) patterns.set(ctx, (own = new Map()));
+    let p = own.get(key);
     if (!p) {
       p = ctx.createPattern(source(key), 'repeat')!;
       p.setTransform(new DOMMatrix().scale(1 / ART_SCALE));
-      patterns.set(key, p);
+      own.set(key, p);
     }
     return p;
   };
@@ -190,13 +261,6 @@ function bakeLayer(scene: Phaser.Scene, d: Dungeon, prefix: string, only?: (cx: 
     ctx.restore();
   };
 
-  // Where the water lies, eight pixels to a tile, with its edge wandering so that it does not follow the grid.
-  const FINE = 8;
-  const pool = document.createElement('canvas');
-  pool.width = d.width * FINE;
-  pool.height = d.height * FINE;
-  const poolCtx = pool.getContext('2d')!;
-  const poolPixels = poolCtx.createImageData(pool.width, pool.height);
   // Walls beside water count as wet, so that it runs right up to them.
   const isWet = (tx: number, ty: number) => {
     const t = tileAt(d, tx, ty);
@@ -204,34 +268,41 @@ function bakeLayer(scene: Phaser.Scene, d: Dungeon, prefix: string, only?: (cx: 
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tileAt(d, tx + dx, ty + dy) === Tile.Water) return true;
     return false;
   };
-  const wet = Array.from(d.tiles, (_, i) => isWet(i % d.width, Math.floor(i / d.width)));
-  const anyWater = wet.includes(true);
   const wander = (a: number, b: number) => 0.2 * Math.sin(a * 2.3 + b * 1.1) + 0.13 * Math.sin(a * 5.1 - b * 3.7 + 1) + 0.07 * Math.sin(a * 11.3 + b * 9.1);
-  for (let py = 0; anyWater && py < pool.height; py++) {
-    for (let px = 0; px < pool.width; px++) {
-      const x = (px + 0.5) / FINE;
-      const y = (py + 0.5) / FINE;
-      const tx = Math.floor(x + wander(y, x));
-      const ty = Math.floor(y + wander(x + 7, y));
-      if (wet[ty * d.width + tx]) poolPixels.data.set([255, 255, 255, 255], (py * pool.width + px) * 4);
+  /** Where the water lies in one square and a tile around it, eight pixels to a tile, with its edge wandering so that it does not follow the grid. */
+  const FINE = 8;
+  const pool = document.createElement('canvas');
+  pool.width = pool.height = (CHUNK + 2) * FINE;
+  const poolCtx = pool.getContext('2d')!;
+  const fillPool = (x0: number, y0: number) => {
+    const pixels = poolCtx.createImageData(pool.width, pool.height);
+    for (let py = 0; py < pool.height; py++) {
+      for (let px = 0; px < pool.width; px++) {
+        const x = x0 - 1 + (px + 0.5) / FINE;
+        const y = y0 - 1 + (py + 0.5) / FINE;
+        if (isWet(Math.floor(x + wander(y, x)), Math.floor(y + wander(x + 7, y)))) pixels.data.set([255, 255, 255, 255], (py * pool.width + px) * 4);
+      }
     }
-  }
-  poolCtx.putImageData(poolPixels, 0, 0);
+    poolCtx.putImageData(pixels, 0, 0);
+  };
 
-  const water = (ctx: CanvasRenderingContext2D, x0: number, y0: number) => {
+  /** The water is worked out at a quarter of its size: it is all soft edges, and blurring is slow. */
+  const LESS = 4;
+  const water = function* (ctx: CanvasRenderingContext2D, x0: number, y0: number): Work {
     const span = CHUNK + 2;
     let here = false;
     for (let ty = y0 - 1; ty < y0 + span; ty++) for (let tx = x0 - 1; tx < x0 + span; tx++) here ||= tileAt(d, tx, ty) === Tile.Water;
-    if (!anyWater || !here) return;
+    if (!here) return;
+    fillPool(x0, y0);
     const layer = document.createElement('canvas');
-    layer.width = layer.height = span * TILE;
+    layer.width = layer.height = (span * TILE) / LESS;
     const l = layer.getContext('2d')!;
     const tint = (color: string, times: number, alpha: number) => {
       l.globalCompositeOperation = 'source-over';
       l.clearRect(0, 0, layer.width, layer.height);
       l.imageSmoothingQuality = 'high';
       for (let i = 0; i < times; i++) {
-        l.drawImage(pool, (x0 - 1) * FINE, (y0 - 1) * FINE, span * FINE, span * FINE, 0, 0, layer.width, layer.height);
+        l.drawImage(pool, 0, 0, layer.width, layer.height);
       }
       l.globalCompositeOperation = 'source-in';
       l.filter = 'none';
@@ -244,48 +315,47 @@ function bakeLayer(scene: Phaser.Scene, d: Dungeon, prefix: string, only?: (cx: 
         for (let tx = x0 - 1; tx < x0 + span - 1; tx++) if (tileAt(d, tx, ty) !== Tile.Wall) ctx.rect(tx * TILE, ty * TILE, TILE, TILE);
       }
       ctx.clip();
-      ctx.drawImage(layer, (x0 - 1) * TILE, (y0 - 1) * TILE);
+      ctx.drawImage(layer, (x0 - 1) * TILE, (y0 - 1) * TILE, span * TILE, span * TILE);
       ctx.restore();
     };
     // Damp stone round the edge, then the water, then the deeper middle of it.
-    l.filter = 'blur(9px)';
+    yield;
+    l.filter = `blur(${9 / LESS}px)`;
     tint('#04090b', 3, 0.5);
-    l.filter = 'blur(2px)';
+    yield;
+    l.filter = `blur(${2 / LESS}px)`;
     tint('#0d272b', 1, 0.7);
-    l.filter = 'blur(12px)';
+    yield;
+    l.filter = `blur(${12 / LESS}px)`;
     tint('#113238', 1, 0.42);
   };
 
-  for (let cy = 0; cy * CHUNK < d.height; cy++) {
-    for (let cx = 0; cx * CHUNK < d.width; cx++) {
-      if (only && !only(cx, cy)) continue;
-      const x0 = cx * CHUNK;
-      const y0 = cy * CHUNK;
-      let used = false;
-      for (let ty = y0; ty < y0 + CHUNK + 2 && !used; ty++) {
-        for (let tx = x0; tx < x0 + CHUNK; tx++) if (tileAt(d, tx, ty) !== Tile.Void) used = true;
-      }
-      if (!used) continue;
-
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = PX;
-      const ctx = canvas.getContext('2d')!;
-      ctx.translate(-x0 * TILE, -y0 * TILE);
-      patterns.clear();
-      // One extra tile all round, so shadows and raised caps meet across chunks.
-      for (let ty = y0 - 1; ty <= y0 + CHUNK; ty++) {
-        for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) floor(ctx, tx, ty);
-      }
-      nightfall(ctx, x0, y0);
-      water(ctx, x0, y0);
-      for (let ty = y0 - 1; ty <= y0 + CHUNK + 2; ty++) {
-        for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) wall(ctx, tx, ty);
-      }
-      const key = `${prefix}_${cx}_${cy}`;
-      if (scene.textures.exists(key)) scene.textures.remove(key);
-      scene.textures.addCanvas(key, canvas);
-      images.set(`${cx}_${cy}`, scene.add.image(x0 * TILE, y0 * TILE, key).setOrigin(0).setDepth(DEPTH.ground));
+  return function* (cx, cy) {
+    const x0 = cx * CHUNK;
+    const y0 = cy * CHUNK;
+    let used = false;
+    for (let ty = y0; ty < y0 + CHUNK + 2 && !used; ty++) {
+      for (let tx = x0; tx < x0 + CHUNK; tx++) if (tileAt(d, tx, ty) !== Tile.Void) used = true;
     }
-  }
-  return images;
+    if (!used) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = PX;
+    const ctx = canvas.getContext('2d')!;
+    ctx.translate(-x0 * TILE, -y0 * TILE);
+    // One extra tile all round, so shadows and raised caps meet from one square to the next.
+    for (let ty = y0 - 1; ty <= y0 + CHUNK; ty++) {
+      for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) floor(ctx, tx, ty);
+      if (ty % 2) yield;
+    }
+    nightfall(ctx, x0, y0);
+    yield;
+    yield* water(ctx, x0, y0);
+    yield;
+    for (let ty = y0 - 1; ty <= y0 + CHUNK + 2; ty++) {
+      for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) wall(ctx, tx, ty);
+      if (ty % 2) yield;
+    }
+    return canvas;
+  };
 }

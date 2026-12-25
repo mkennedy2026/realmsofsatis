@@ -118,7 +118,7 @@ describe('the wardrobe', () => {
 
   it('fetches what is picked up, if they could hold it', async () => {
     const { wardrobe, asked } = pretend();
-    const me = new Simulation(LEVELS[0].build!(), 5).addPlayer('a', 'knight');
+    const me = new Simulation(LEVELS[0].build!(1), 5).addPlayer('a', 'knight');
     await wardrobe.fetch('knight', me.gear);
     asked.length = 0;
     me.bag.push(...(['broadsword', 'longbow', 'tower', 'heater'] as const).map((id, i) => ({ ...plain(id), id: 900 + i })));
@@ -130,7 +130,7 @@ describe('the wardrobe', () => {
   it('does not ask again at once for what would not come', async () => {
     vi.useFakeTimers();
     const { wardrobe, asked } = pretend(['knight_tower']);
-    const me = new Simulation(LEVELS[0].build!(), 5).addPlayer('a', 'knight', { offhand: plain('tower') });
+    const me = new Simulation(LEVELS[0].build!(1), 5).addPlayer('a', 'knight', { offhand: plain('tower') });
     wardrobe.keepUp(me);
     await vi.advanceTimersByTimeAsync(5000);
     const before = asked.length;
@@ -144,7 +144,7 @@ describe('the wardrobe', () => {
 
   it('knows which hand passes in front', () => {
     const { wardrobe } = pretend();
-    const me = new Simulation(LEVELS[0].build!(), 5).addPlayer('a', 'knight');
+    const me = new Simulation(LEVELS[0].build!(1), 5).addPlayer('a', 'knight');
     expect(wardrobe.offhandInFront(me, 'idle_3_0')).toBe(true);
     expect(wardrobe.offhandInFront(me, 'idle_4_0')).toBe(false);
   });

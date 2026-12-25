@@ -402,6 +402,56 @@ def archer():
     )
 
 
+def leap():
+    """A skeleton's running jump: gathered, flung through the air with the blade overhead, and down on whoever is under it."""
+    ready = skeleton()["idle"][0]
+    up = P(ready, chest_yaw=-14, chest_pitch=-4, handR=(0.02, -0.26, 0.40), weapon_yaw=-6, weapon_pitch=142, handL=(0.36, 0.26, 0.10), head_pitch=-8)
+    return [
+        P(ready, drop=0.14, chest_pitch=24, handR=(0.04, -0.36, 0.02), weapon_yaw=-30, weapon_pitch=70, handL=(0.26, 0.30, -0.04), head_pitch=-26),
+        P(ready, drop=0.25, chest_pitch=34, chest_yaw=-20, handR=(-0.10, -0.40, 0.08), weapon_yaw=-34, weapon_pitch=104, handL=(0.30, 0.30, -0.02),
+          footL=(0.14, 0.13, 0), footR=(-0.22, -0.13, 0), toeR=26, head_pitch=-34),
+        P(up, footL=(0.26, 0.12, 0.16), footR=(-0.34, -0.12, 0.06), toeL=-12, toeR=44, drop=0.02, shift=0.06),
+        P(up, footL=(0.30, 0.12, 0.22), footR=(-0.24, -0.13, 0.20), toeL=-16, toeR=40, drop=0.02, shift=0.08, chest_pitch=6, weapon_pitch=128),
+        P(ready, chest_yaw=8, chest_pitch=22, handR=(0.42, -0.16, 0.16), weapon_yaw=0, weapon_pitch=34, handL=(0.12, 0.38, 0.04), footL=(0.36, 0.12, 0.08), footR=(-0.26, -0.13, 0.12),
+          drop=0.06, shift=0.09, head_pitch=-22),
+        P(ready, chest_yaw=16, chest_pitch=38, handR=(0.46, -0.04, -0.12), weapon_yaw=10, weapon_pitch=-24, handL=(0.04, 0.40, 0.02), footL=(0.36, 0.13, 0), footR=(-0.24, -0.14, 0),
+          toeR=30, drop=0.26, shift=0.10, head_pitch=-34),
+        P(ready, chest_yaw=8, chest_pitch=24, handR=(0.34, -0.12, -0.18), weapon_yaw=6, weapon_pitch=-14, footL=(0.22, 0.12, 0), footR=(-0.16, -0.12, 0), drop=0.13, shift=0.05, head_pitch=-22),
+    ]
+
+
+def hurl():
+    """A bandit throwing a hatchet overarm."""
+    ready = bandit()["idle"][0]
+    return [
+        P(ready, chest_yaw=-34, pelvis_yaw=-8, chest_pitch=4, handR=(0.04, -0.40, 0.22), weapon_yaw=-30, weapon_pitch=96, handL=(0.44, 0.10, 0.10), head_yaw=24),
+        P(ready, chest_yaw=-52, pelvis_yaw=-16, chest_pitch=-8, handR=(-0.16, -0.36, 0.36), weapon_yaw=-30, weapon_pitch=140, handL=(0.50, 0.06, 0.12), footL=(0.26, 0.13, 0),
+          footR=(-0.26, -0.15, 0), drop=0.11, head_yaw=38, shift=-0.04),
+        P(ready, chest_yaw=10, pelvis_yaw=6, chest_pitch=20, handR=(0.50, -0.14, 0.20), weapon_yaw=0, weapon_pitch=24, handL=(0.12, 0.36, 0.0), footL=(0.38, 0.13, 0),
+          footR=(-0.28, -0.15, 0), toeR=30, drop=0.13, shift=0.11, head_yaw=-8, wind=0.35),
+        P(ready, chest_yaw=32, pelvis_yaw=10, chest_pitch=30, handR=(0.42, 0.06, -0.10), weapon_yaw=26, weapon_pitch=-26, handL=(0.04, 0.38, 0.0), footL=(0.38, 0.13, 0),
+          footR=(-0.26, -0.15, 0), toeR=34, drop=0.16, shift=0.12, head_yaw=-24, wind=0.25),
+        P(ready, chest_yaw=12, chest_pitch=18, handR=(0.30, -0.10, -0.08), weapon_yaw=10, weapon_pitch=16, footL=(0.26, 0.13, 0), footR=(-0.18, -0.15, 0), drop=0.10, shift=0.05),
+    ]
+
+
+def shoulder():
+    """An armoured knight with his head down and his shoulder first, the greatsword trailing."""
+    ready = armored()["idle"][0]
+    low = P(ready, chest_yaw=34, chest_pitch=24, handR=(0.08, -0.34, -0.12), weapon_yaw=-134, weapon_pitch=14, drop=0.12, head_yaw=-26, head_pitch=-18)
+    run = walk(low, n=4, reach=0.38, lift=0.15, lean=12, drop=0.12, twist=6, bob=0.03, arm=0.0, wind=0.45, half=0.15)
+    return [
+        P(low, footL=(0.22, 0.15, 0), footR=(-0.26, -0.17, 0), drop=0.12, chest_pitch=16),
+        P(low, footL=(0.24, 0.15, 0), footR=(-0.34, -0.17, 0), drop=0.21, chest_pitch=30, shift=-0.05),
+        *run,
+        P(ready, chest_pitch=-5, chest_yaw=8, footL=(0.38, 0.15, 0), footR=(-0.18, -0.17, 0), drop=0.13, shift=-0.04, wind=0.25, weapon_yaw=52, weapon_pitch=26),
+        P(ready, footL=(0.26, 0.15, 0), drop=0.08),
+    ]
+
+
+# What a foe does when you will not come to it. Each has a sheet of its own (skeleton_trick), so that the first need not be rendered again.
+TRICKS = {"skeleton": leap, "bandit": hurl, "armored": shoulder}
+
 CLIPS = {"paladin": paladin, "mage": mage, "archer": archer, "crossbow": crossbow, "warlord": warlord, "knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored}
 # How many frames of each attack belong to wind-up / strike / recovery.
 ATTACK_PHASES = {"paladin": (2, 3, 2), "mage": (2, 2, 3), "archer": (2, 2, 3), "knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3), "crossbow": (2, 2, 3), "warlord": (3, 3, 3)}

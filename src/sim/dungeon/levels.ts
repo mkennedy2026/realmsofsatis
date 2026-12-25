@@ -6,7 +6,7 @@ export interface LevelDef {
   number: number;
   name: string;
   /** Null until it has been built. */
-  build: (() => Dungeon) | null;
+  build: ((seed: number) => Dungeon) | null;
 }
 
 export const LEVELS: LevelDef[] = [

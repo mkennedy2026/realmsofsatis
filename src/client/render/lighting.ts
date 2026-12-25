@@ -1,15 +1,21 @@
 /**
- * Torchlight. Each fixed light is worked out once, with walls and pillars casting
- * shadows. Every frame the lights are added together, flickering, into a small
- * picture of the whole map that is then multiplied over the world.
+ * Torchlight. Each fixed light is worked out once, the first time anyone comes near it,
+ * with walls and pillars casting shadows. Every frame the lights in view are added together,
+ * flickering, into a small picture of the screen that is then multiplied over the world.
  */
 import Phaser from 'phaser';
 import { type Dungeon, type LightSource, Tile, inSecret, tileAt } from '../../sim/dungeon/types';
 import { DEPTH, TILE, WALL_H } from '../config';
 import { isOpen, veiled, wallHeight } from './ground';
+import { continueUntil, finish, near, type View, type Work } from './slices';
 
 /** Light map pixels per world pixel. */
 const LM = 1 / 6;
+/** Light map pixels beyond the edge of the screen, for when it shakes. */
+const EDGE = 5;
+/** How far beyond its reach a light is worked out in good time, and how many milliseconds a frame that may take. */
+const SOON = 8 * TILE;
+const SPARE = 1.5;
 
 interface Kind {
   radius: number;
@@ -28,41 +34,72 @@ const KINDS: Record<LightSource['kind'], Kind> = {
 /** What can be seen where no flame reaches: dim and cold, never pitch black. */
 const AMBIENT = 0x3c3a46;
 
+interface Pillar {
+  x: number;
+  y: number;
+  r: number;
+}
+
+interface Lamp {
+  key: string;
+  /** World pixels. */
+  x: number;
+  y: number;
+  r: number;
+  flicker: number;
+  phase: number;
+  secret: boolean;
+  /** What is left to do before it can be shown. */
+  work: Work | null;
+}
+
 type Surface = { x: number; y: number; factor: number; shadowed: boolean } | null;
 
 export class Lighting {
-  private readonly rt: Phaser.GameObjects.RenderTexture;
-  private readonly lights: { key: string; x: number; y: number; flicker: number; phase: number; secret: boolean }[] = [];
+  private rt: Phaser.GameObjects.RenderTexture | null = null;
+  private readonly lights: Lamp[] = [];
   /** Whether the lights in secret rooms are to be seen. */
   revealed = false;
-  private readonly occluders: { x: number; y: number; r: number }[] = [];
+  private readonly occluders: Pillar[] = [];
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private dungeon: Dungeon,
+    dungeon: Dungeon,
   ) {
     for (const p of dungeon.props) {
       if (p.kind === 'pillar' || p.kind === 'mast') this.occluders.push({ x: p.x, y: p.y, r: 0.36 });
     }
+    const outside = veiled(dungeon);
     dungeon.lights.forEach((light, i) => {
-      // The known lights must not show that there is a room behind the wall.
+      const kind = KINDS[light.kind];
       const secret = inSecret(dungeon, light.x, light.y);
-      this.dungeon = secret ? dungeon : veiled(dungeon);
-      this.lights.push({ ...this.bake(light, i), secret });
+      const lamp: Lamp = { key: `light_${i}`, x: light.x * TILE, y: light.y * TILE, r: kind.radius * TILE, flicker: kind.flicker, phase: i * 2.399, secret, work: null };
+      // The known lights must not show that there is a room behind the wall.
+      lamp.work = this.bake(light, lamp.key, secret ? dungeon : outside);
+      this.lights.push(lamp);
     });
-    this.dungeon = dungeon;
     this.playerGlow('glow_player', 5.6, [196, 180, 160]);
     this.playerGlow('glow_spark', 3.2, [235, 130, 60]);
+  }
 
-    const w = Math.ceil(dungeon.width * TILE * LM);
-    const h = Math.ceil(dungeon.height * TILE * LM);
-    this.rt = scene.add.renderTexture(0, 0, w, h).setOrigin(0).setScale(1 / LM).setDepth(DEPTH.light);
+  destroy(): void {
+    this.rt?.destroy();
+    for (const l of this.lights) if (this.scene.textures.exists(l.key)) this.scene.textures.remove(l.key);
+  }
+
+  /** The picture of the light on the screen, made anew when the screen changes size. */
+  private sheet(view: View): Phaser.GameObjects.RenderTexture {
+    const w = Math.ceil(view.width * LM) + EDGE * 2 + 1;
+    const h = Math.ceil(view.height * LM) + EDGE * 2 + 1;
+    if (this.rt?.width === w && this.rt.height === h) return this.rt;
+    this.rt?.destroy();
+    this.rt = this.scene.add.renderTexture(0, 0, w, h).setOrigin(0).setScale(1 / LM).setDepth(DEPTH.light);
     this.rt.setBlendMode(Phaser.BlendModes.MULTIPLY);
+    return this.rt;
   }
 
   /** What is seen at a point of the screen, and where in the world it stands. */
-  private surface(px: number, py: number): Surface {
-    const d = this.dungeon;
+  private surface(d: Dungeon, px: number, py: number): Surface {
     const tx = Math.floor(px / TILE);
     const ty = Math.floor(py / TILE);
     // Raised walls further south are drawn over whatever is behind them.
@@ -82,7 +119,7 @@ export class Lighting {
     return { x: px / TILE, y: py / TILE, factor: 1, shadowed: true };
   }
 
-  private sees(ax: number, ay: number, bx: number, by: number): boolean {
+  private sees(d: Dungeon, ax: number, ay: number, bx: number, by: number): boolean {
     const dx = bx - ax;
     const dy = by - ay;
     let tx = Math.floor(ax);
@@ -96,7 +133,7 @@ export class Lighting {
     let mx = dx !== 0 ? (dx > 0 ? tx + 1 - ax : ax - tx) * ddx : Infinity;
     let my = dy !== 0 ? (dy > 0 ? ty + 1 - ay : ay - ty) * ddy : Infinity;
     for (let guard = 0; guard < 64; guard++) {
-      if (!isOpen(this.dungeon, tx, ty)) return false;
+      if (!isOpen(d, tx, ty)) return false;
       if (tx === ex && ty === ey) return true;
       if (mx < my) {
         mx += ddx;
@@ -109,12 +146,12 @@ export class Lighting {
     return false;
   }
 
-  private blockedByPillar(ax: number, ay: number, bx: number, by: number): number {
+  private blockedByPillar(pillars: Pillar[], ax: number, ay: number, bx: number, by: number): number {
     let light = 1;
     const dx = bx - ax;
     const dy = by - ay;
     const len2 = dx * dx + dy * dy;
-    for (const o of this.occluders) {
+    for (const o of pillars) {
       const t = ((o.x - ax) * dx + (o.y - ay) * dy) / len2;
       if (t <= 0 || t >= 1) continue;
       const gap = Math.hypot(ax + dx * t - o.x, ay + dy * t - o.y) - o.r;
@@ -125,9 +162,10 @@ export class Lighting {
     return light;
   }
 
-  private bake(light: LightSource, index: number): Omit<Lighting['lights'][number], 'secret'> {
+  private *bake(light: LightSource, key: string, dungeon: Dungeon): Work {
     const kind = KINDS[light.kind];
     const radius = kind.radius * TILE;
+    const pillars = this.occluders.filter((o) => Math.hypot(o.x - light.x, o.y - light.y) < kind.radius + 1);
     const size = Math.ceil(radius * 2 * LM);
     const left = light.x * TILE - radius;
     const top = light.y * TILE - radius;
@@ -143,21 +181,22 @@ export class Lighting {
       [0, 0.22],
     ];
     for (let j = 0; j < size; j++) {
+      if (j % 6 === 5) yield;
       for (let i = 0; i < size; i++) {
         const at = (j * size + i) * 4;
         img.data[at + 3] = 255;
         const px = left + (i + 0.5) / LM;
         const py = top + (j + 0.5) / LM;
-        const s = this.surface(px, py);
+        const s = this.surface(dungeon, px, py);
         if (!s) continue;
-        const d = Math.hypot(s.x - light.x, s.y - light.y) / kind.radius;
-        if (d >= 1) continue;
-        let v = Math.pow(1 - d * d, 2.1) * s.factor;
+        const off = Math.hypot(s.x - light.x, s.y - light.y) / kind.radius;
+        if (off >= 1) continue;
+        let v = Math.pow(1 - off * off, 2.1) * s.factor;
         if (s.shadowed) {
           let seen = 0;
-          for (const [ox, oy] of offsets) if (this.sees(light.x + ox, light.y + oy, s.x, s.y)) seen++;
+          for (const [ox, oy] of offsets) if (this.sees(dungeon, light.x + ox, light.y + oy, s.x, s.y)) seen++;
           v *= seen / offsets.length;
-          if (v > 0) v *= this.blockedByPillar(light.x, light.y, s.x, s.y);
+          if (v > 0) v *= this.blockedByPillar(pillars, light.x, light.y, s.x, s.y);
         }
         img.data[at] = Math.min(255, kind.color[0] * v);
         img.data[at + 1] = Math.min(255, kind.color[1] * v);
@@ -165,10 +204,8 @@ export class Lighting {
       }
     }
     ctx.putImageData(img, 0, 0);
-    const key = `light_${index}`;
     if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
     this.scene.textures.addCanvas(key, canvas);
-    return { key, x: light.x * TILE * LM, y: light.y * TILE * LM, flicker: kind.flicker, phase: index * 2.399 };
   }
 
   private playerGlow(key: string, radiusM: number, color: [number, number, number]): void {
@@ -198,18 +235,29 @@ export class Lighting {
   }
 
   /** sparks: fire on the move, in world pixels; size 1 lights as far as a small lamp. */
-  update(seconds: number, players: { x: number; y: number }[], sparks: { x: number; y: number; size: number }[] = []): void {
-    this.rt.clear();
-    this.rt.fill(AMBIENT, 1);
+  update(seconds: number, view: View, players: { x: number; y: number }[], sparks: { x: number; y: number; size: number }[] = []): void {
+    const until = performance.now() + SPARE;
+    const rt = this.sheet(view);
+    // Moved by whole pixels of its own, or the light would crawl over the floor as you walk.
+    const left = Math.floor(view.x * LM) - EDGE;
+    const top = Math.floor(view.y * LM) - EDGE;
+    rt.setPosition(left / LM, top / LM);
+    rt.clear();
+    rt.fill(AMBIENT, 1);
+    const add = (key: string, x: number, y: number, more: { alpha?: number; scale?: number }) => rt.stamp(key, undefined, x * LM - left, y * LM - top, { ...more, blendMode: Phaser.BlendModes.SCREEN });
     for (const l of this.lights) {
       if (l.secret && !this.revealed) continue;
-      const alpha = 1 - l.flicker * (0.5 + 0.5 * Lighting.flicker(seconds, l.phase));
-      this.rt.stamp(l.key, undefined, l.x, l.y, { alpha, blendMode: Phaser.BlendModes.SCREEN });
+      const [x0, y0, x1, y1] = [l.x - l.r, l.y - l.r, l.x + l.r, l.y + l.r];
+      const seen = near(view, x0, y0, x1, y1, EDGE / LM);
+      if (l.work) {
+        if (seen) finish(l.work);
+        else if (!near(view, x0, y0, x1, y1, SOON) || performance.now() >= until || !continueUntil(l.work, until)) continue;
+        l.work = null;
+      }
+      if (seen) add(l.key, l.x, l.y, { alpha: 1 - l.flicker * (0.5 + 0.5 * Lighting.flicker(seconds, l.phase)) });
     }
-    for (const p of players) {
-      this.rt.stamp('glow_player', undefined, p.x * LM, (p.y - TILE * 0.4) * LM, { blendMode: Phaser.BlendModes.SCREEN });
-    }
-    for (const s of sparks) this.rt.stamp('glow_spark', undefined, s.x * LM, (s.y - TILE * 0.3) * LM, { scale: s.size, blendMode: Phaser.BlendModes.SCREEN });
-    this.rt.render();
+    for (const p of players) add('glow_player', p.x, p.y - TILE * 0.4, {});
+    for (const s of sparks) add('glow_spark', s.x, s.y - TILE * 0.3, { scale: s.size });
+    rt.render();
   }
 }

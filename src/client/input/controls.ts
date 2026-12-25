@@ -47,6 +47,8 @@ export class Controls {
   choice = -1;
   /** What has been asked for in the inventory, oldest first, until the simulation has heard. */
   readonly orders: Order[] = [];
+  /** Where the corner of the map is on the screen. A tap on it opens the whole of it. */
+  mapArea: { x: number; y: number; w: number; h: number } | null = null;
   /** Whether there is something here to open, and so a button to press. */
   canUse = false;
   /** Pressed since the simulation last looked, however briefly. */
@@ -108,7 +110,7 @@ export class Controls {
   }
 
   private press(code: string, action: ActionId): void {
-    if (action === 'bag' || action === 'pause' || action === 'mute') return this.onMenuKey(action);
+    if (action === 'bag' || action === 'map' || action === 'pause' || action === 'mute') return this.onMenuKey(action);
     this.down.add(code);
     if ((PRESSES as string[]).includes(action)) this.latch[action as TouchName] = true;
   }
@@ -117,6 +119,8 @@ export class Controls {
     this.touch = true;
     this.mouseAim = false;
     const { width, height } = this.scene.scale;
+    const map = this.mapArea;
+    if (map && p.x > map.x && p.x < map.x + map.w && p.y > map.y && p.y < map.y + map.h) return this.onMenuKey('map');
     const buttons = touchButtons(width, height, this.unit());
     // The button whose middle is nearest, if the finger is on or just beside it.
     const hit = ([...PRESSES, 'bag'] as const).filter((name) => name !== 'use' || this.canUse).map((name) => ({ name, off: dist(p.x, p.y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];

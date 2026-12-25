@@ -163,3 +163,5 @@ export const SPOILS: Record<EnemyTypeId, SpoilsDef> = {
   warlord: { chance: 1, luck: 1, count: 2, least: 'rare' },
   dutchman: { chance: 1, luck: 1, count: 2, least: 'rare' },
 };
+/** What is in a chest of arms. */
+export const CHEST_OF_ARMS: SpoilsDef = { chance: 1, luck: 1.2, count: 2, least: 'uncommon' };

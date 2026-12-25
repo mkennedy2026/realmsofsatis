@@ -7,6 +7,7 @@ import type { BaseId, StatId, TraitId } from './data/arms';
 import type { BoonId } from './data/boons';
 import type { NoteId } from './data/notes';
 import type { DifficultyId } from './data/difficulty';
+import type { Barrier } from './dungeon/types';
 
 export type PlayerId = string;
 export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer';
@@ -85,9 +86,10 @@ export type Action =
   | 'roar'
   | 'stagger'
   | 'dead'
-  /** Lying in wait under water, and coming up out of it. */
+  /** Lying in wait, coming out of hiding, and going back under water. */
   | 'sunk'
   | 'rise'
+  | 'sink'
   /** The Dutchman: gone into the fog, and calling on his ship. */
   | 'vanish'
   | 'call';
@@ -169,7 +171,8 @@ export interface PlayerState extends Actor {
   dodgeBuffer: number;
 }
 
-export type AiMode = 'idle' | 'chase' | 'circle' | 'retreat' | 'return';
+/** startle: has just noticed you. hold: waits for you to come. flee: has had enough for the moment. */
+export type AiMode = 'idle' | 'startle' | 'chase' | 'circle' | 'retreat' | 'hold' | 'flee' | 'return';
 
 export interface EnemyState extends Actor {
   kind: 'enemy';
@@ -201,12 +204,25 @@ export interface EnemyState extends Actor {
   chill: number;
   /** A boss below half health. */
   enraged: boolean;
+  /** How fast it goes in the jump it is about to make, which depends on how far off you are. */
+  burst: number;
+  /** Seconds before it may use its other way of reaching you. */
+  trick: number;
+  /** Seconds for which it will follow whoever hurt it out of its own room. */
+  grudge: number;
+  /** It has run away once, and will not again. */
+  fled: boolean;
+  /** Hidden in a room that locks, it comes out with the first (1) or the second (2) half. 0 for everyone else. */
+  wave: number;
+  /** Where it walks while there is nobody about, and which point it is making for. */
+  beat: { x: number; y: number }[] | null;
+  leg: number;
 }
 
-/** A crossbow bolt in the air, or what an archer or a mage has let fly. */
+/** A crossbow bolt or a bandit's hatchet in the air, or what an archer or a mage has let fly. */
 export interface Bolt {
   id: number;
-  kind: 'bolt' | 'arrow' | 'ember';
+  kind: 'bolt' | 'axe' | 'arrow' | 'ember';
   /** The charged kind. */
   heavy: boolean;
   /** Whom it has already gone through. */
@@ -238,7 +254,8 @@ export interface Chest {
   x: number;
   y: number;
   roomId: number;
-  kind: 'fragment' | 'loot' | 'mimic';
+  /** loot: a boon. arms: something to hold. */
+  kind: 'fragment' | 'loot' | 'arms' | 'mimic';
   open: boolean;
 }
 
@@ -254,6 +271,10 @@ export interface RoomState {
   id: number;
   entered: boolean;
   cleared: boolean;
+  /** Its bars are down, until everyone in it is dead. */
+  locked: boolean;
+  /** The bars have been down before, and do not come down again. */
+  sprung: boolean;
 }
 
 export type Phase = 'playing' | 'victory' | 'defeat';
@@ -268,8 +289,9 @@ export interface WorldState {
   enemies: EnemyState[];
   bolts: Bolt[];
   shells: Shell[];
-  /** Which level of the dungeon this is, from 1. */
+  /** Which level of the dungeon this is, from 1, and the seed its map was made from. */
   level: number;
+  layout: number;
   chests: Chest[];
   /** What foes have left behind. */
   drops: Drop[];
@@ -310,6 +332,10 @@ export type SimEvent =
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }
   | { type: 'roomCleared'; roomId: number }
+  /** The bars come down, and go up again. */
+  | { type: 'locked' | 'unlocked'; roomId: number }
+  /** The last room anyone could find has been found. */
+  | { type: 'explored' }
   | { type: 'rise'; actorId: number; x: number; y: number }
   | { type: 'vanished'; actorId: number; x: number; y: number }
   | { type: 'appear'; actorId: number; x: number; y: number }
@@ -320,9 +346,9 @@ export type SimEvent =
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
   | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' }
-  /** A foe left something, someone picked something up, put it on, or threw it down. */
+  /** A foe or a chest left something, someone picked something up, put it on, or threw it down. */
   | { type: 'spoils' | 'taken' | 'equipped' | 'discarded'; actorId: number; item: Item; x: number; y: number }
-  | { type: 'barrierOpened'; id: number; kind: 'gate' | 'cracked'; x: number; y: number }
+  | { type: 'barrierOpened'; id: number; kind: Barrier['kind']; x: number; y: number }
   | { type: 'note'; actorId: number; id: NoteId; fresh: boolean }
   | { type: 'wallHit'; x: number; y: number }
   | { type: 'trap'; id: number; kind: 'spikes' | 'blade'; x: number; y: number }

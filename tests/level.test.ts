@@ -7,7 +7,7 @@ import { BOON_IDS, type BoonId } from '../src/sim/data/boons';
 import { CUT, ENEMIES, THROW, WHIRL } from '../src/sim/data/enemies';
 import { NOTES } from '../src/sim/data/notes';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
-import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
+import { buildKeep } from './keep';
 import { LEVELS } from '../src/sim/dungeon/levels';
 import { Tile, inSecret, tileAt } from '../src/sim/dungeon/types';
 import { FRAGMENTS, flaskHeal, inReach, rollCost, updateOpenings } from '../src/sim/loot';
@@ -16,7 +16,7 @@ import { bladeAt, spikesAt } from '../src/sim/traps';
 import { NO_INPUT, type Chest, type EnemyState, type PlayerInput, type PlayerState, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 
-const d = buildDutchesDungeon();
+const d = buildKeep();
 const room = (name: string) => d.rooms.find((r) => r.name.includes(name))!;
 const still = (aim = 0): PlayerInput => ({ ...NO_INPUT, aim });
 

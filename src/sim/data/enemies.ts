@@ -29,13 +29,17 @@ export interface EnemyDef {
   turnRate: number;
   /**
    * rush:     comes straight at you and swings.
+   * pack:     spreads out round you with the others of its kind.
    * skirmish: circles, darts in, strikes and backs away.
-   * heavy:    walks you down and hits very hard, slowly.
+   * heavy:    holds its post, and hits very hard, slowly.
    * archer:   keeps away and shoots.
+   * lurker:   keeps to the water.
    * boss:     holds one room, picks between its attacks, and enrages at half health.
    * captain:  a boss who vanishes and appears behind you, with a ship's guns to call on.
    */
-  style: 'rush' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain';
+  style: 'rush' | 'pack' | 'lurker' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain';
+  /** Another way of reaching someone who will not come near. */
+  trick?: TrickDef;
   /** Has a health bar of its own, and the way down opens when it falls. */
   boss?: boolean;
   /** Waits under water if it starts there. */
@@ -46,7 +50,27 @@ export interface EnemyDef {
   heft?: number;
 }
 
+export interface TrickDef {
+  /** Which of its moves. */
+  move: number;
+  /** How far off the target must be, metres. */
+  from: number;
+  to: number;
+  /** How likely, each time it thinks of it. Someone backing away makes it nearly certain. */
+  odds: number;
+  /** Seconds before it can do it again. */
+  wait: [number, number];
+  /** Only if something has hurt it lately. */
+  provoked?: boolean;
+}
+
 const deg = Math.PI / 180;
+
+/** A skeleton's running leap, a mimic's, a bandit's thrown hatchet, and an armoured knight putting his shoulder down. */
+const LEAP: AttackDef = { windup: 0.46, active: 0.44, recovery: 0.72, damage: 12, shape: 'charge', speed: 13.5, run: 1.4, pounce: true, reach: 0.3, arc: 0, knockback: 5, poise: 0, blockCost: 24 };
+const POUNCE: AttackDef = { ...LEAP, windup: 0.5, damage: 22, knockback: 6, blockCost: 32 };
+const HURL: AttackDef = { windup: 0.55, active: 0.08, recovery: 0.6, damage: 12, reach: 8, arc: 4 * deg, knockback: 3, poise: 0, blockCost: 14, ranged: 10.5 };
+const SHOULDER: AttackDef = { windup: 0.8, active: 0.85, recovery: 1, damage: 26, shape: 'charge', speed: 10.5, run: 0.8, reach: 0.2, arc: 0, knockback: 9, poise: 0, blockCost: 55, heavy: true, noParry: true };
 
 /** What a bolt does to a foe when a parry sends it back. */
 export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 45, reach: 0, arc: 0, knockback: 5, poise: 60, blockCost: 0 };
@@ -77,6 +101,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     radius: 0.3,
     sight: 7.5,
     attack: { windup: 0.42, active: 0.12, recovery: 0.5, damage: 10, reach: 1.3, arc: 90 * deg, knockback: 3, poise: 0, blockCost: 16 },
+    trick: { move: 1, from: 2.6, to: 4.8, odds: 0.3, wait: [3, 6] },
     weapon: 'sword',
     cooldown: [0.6, 1.3],
     poise: 45,
@@ -86,7 +111,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     creep: 0.4,
     frontArmor: 0,
     turnRate: 5,
-    style: 'rush',
+    style: 'pack',
   },
   bandit: {
     id: 'bandit',
@@ -96,6 +121,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     radius: 0.32,
     sight: 8.5,
     attack: { windup: 0.36, active: 0.11, recovery: 0.34, damage: 14, reach: 1.35, arc: 100 * deg, knockback: 3.5, poise: 0, blockCost: 20 },
+    trick: { move: 1, from: 3.4, to: 7.5, odds: 0.35, wait: [3.5, 7] },
     weapon: 'axe',
     cooldown: [0.9, 1.8],
     poise: 70,
@@ -134,6 +160,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     radius: 0.42,
     sight: 8,
     attack: { windup: 0.78, active: 0.16, recovery: 0.95, damage: 30, reach: 1.8, arc: 160 * deg, knockback: 7, poise: 0, blockCost: 55, heavy: true },
+    trick: { move: 1, from: 3, to: 7, odds: 0.8, wait: [4, 6.5], provoked: true },
     weapon: 'greatsword',
     cooldown: [0.7, 1.4],
     poise: 100,
@@ -153,6 +180,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     radius: 0.4,
     sight: 9,
     attack: { windup: 0.5, active: 0.14, recovery: 0.6, damage: 24, reach: 1.25, arc: 80 * deg, knockback: 5, poise: 0, blockCost: 30 },
+    trick: { move: 1, from: 2.2, to: 4.6, odds: 0.6, wait: [2, 3.5] },
     weapon: 'jaws',
     cooldown: [0.4, 1],
     poise: 90,
@@ -183,7 +211,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     creep: 0.5,
     frontArmor: 0,
     turnRate: 4,
-    style: 'rush',
+    style: 'lurker',
     lurks: true,
     seaborn: true,
   },
@@ -233,3 +261,6 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     heft: 0.12,
   },
 };
+
+// The second way each of them has of reaching you. The first is always `attack`.
+for (const [id, other] of [['skeleton', LEAP], ['mimic', POUNCE], ['bandit', HURL], ['armored', SHOULDER]] as const) ENEMIES[id].moves = [ENEMIES[id].attack, other];

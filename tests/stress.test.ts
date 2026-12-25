@@ -7,13 +7,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLASS_IDS } from '../src/sim/data/classes';
 import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
+import { buildKeep } from './keep';
 import { NO_INPUT, type PlayerInput } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
 import { broken } from './invariants';
 
 const GAMES = Number(process.env.STRESS_GAMES ?? 12);
-const level = buildDutchesDungeon();
+const level = buildKeep();
+/** A fresh dungeon for most games, and the one that never changes for the rest. */
+const levelFor = (seed: number) => (seed % 4 === 0 ? level : buildDutchesDungeon(seed));
 
 describe('stress', () => {
   it(`breaks no rule in ${GAMES} erratic games, with players joining, leaving and reloading`, { timeout: 3_600_000 }, () => {
@@ -21,7 +24,8 @@ describe('stress', () => {
     for (let seed = 1; seed <= GAMES; seed++) {
       let s = seed * 7919;
       const random = () => (s = (s * 48271) % 2147483647) / 2147483647;
-      let sim = new Simulation(level, seed, (['squire', 'knight', 'lord'] as const)[seed % 3]);
+      const map = levelFor(seed);
+      let sim = new Simulation(map, seed, (['squire', 'knight', 'lord'] as const)[seed % 3]);
       let joined = 0;
       const inputs: Record<string, PlayerInput> = {};
       const bots: Record<string, () => PlayerInput> = {};
@@ -38,7 +42,7 @@ describe('stress', () => {
         if (random() < 0.0004 && players.length > 1) sim.removePlayer(players[Math.floor(random() * players.length)].playerId);
         if (random() < 0.0003) {
           const saved = JSON.parse(JSON.stringify(sim.state));
-          sim = new Simulation(level, 0);
+          sim = new Simulation(map, 0);
           sim.restore(saved);
           for (const p of sim.state.players) bots[p.playerId] = makeBot(sim, p.playerId);
         }

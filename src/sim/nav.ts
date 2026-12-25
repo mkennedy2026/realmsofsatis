@@ -81,6 +81,13 @@ export class Nav {
     return f;
   }
 
+  /** Says of any point how many tiles' walk it is from here, or -1 if there is no way. */
+  steps(x: number, y: number): (x: number, y: number) => number {
+    this.survey();
+    const field = this.field(Math.floor(y) * this.w + Math.floor(x));
+    return (px, py) => field[Math.floor(py) * this.w + Math.floor(px)];
+  }
+
   /** Can a body walk the straight line without meeting a wall or a prop? */
   clearPath(ax: number, ay: number, bx: number, by: number, radius: number): boolean {
     const length = Math.hypot(bx - ax, by - ay);

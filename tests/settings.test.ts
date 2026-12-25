@@ -12,8 +12,8 @@ describe('key bindings', () => {
 
   it('take a key from whatever had it', () => {
     const b = copyBindings(DEFAULT_BINDINGS);
-    expect(bind(b, 'dodge', 0, 'KeyG')).toBeNull();
-    expect([actionFor(b, 'KeyG'), actionFor(b, 'Space')]).toEqual(['dodge', null]);
+    expect(bind(b, 'dodge', 0, 'KeyH')).toBeNull();
+    expect([actionFor(b, 'KeyH'), actionFor(b, 'Space')]).toEqual(['dodge', null]);
     expect(bind(b, 'attack', 1, 'KeyQ')).toBe('drink');
     expect(b.drink).toEqual([null, null]);
     expect(hint(b, 'drink')).toBe('no key');
@@ -38,6 +38,13 @@ describe('key bindings', () => {
     old.drink = ['KeyE', null];
     const upgraded = readBindings(old);
     expect([upgraded.drink, upgraded.use]).toEqual([['KeyE', null], ['KeyF', null]]);
+  });
+
+  it('leave M to whoever saved it for the sound before there was a map', () => {
+    const { map: _, ...old } = copyBindings(DEFAULT_BINDINGS);
+    old.mute = ['KeyM', null];
+    const upgraded = readBindings(old);
+    expect([upgraded.mute, upgraded.map]).toEqual([['KeyM', null], ['KeyG', null]]);
   });
 
   it('survive saving, and shrug off nonsense', () => {

@@ -4,7 +4,7 @@
  * A multiplayer server would run exactly this.
  */
 import { setAction, slideFromKnockback, stagger } from './actor';
-import { inRoom, updateEnemy, type AiContext } from './ai';
+import { updateEnemy } from './ai';
 import { CollisionMap } from './collision';
 import { attackOf, attackPhase, hurt, inSwing, skillNow, strike, untouchable } from './combat';
 import type { AttackDef } from './data/classes';
@@ -14,12 +14,13 @@ import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
 import { kitOf, outfit } from './items';
-import { flaskHeal, placeChests, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
-import { clamp, dist } from './math';
+import { distanceTo, explored, flaskHeal, placeChests, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
+import { inRoom, type AiContext } from './senses';
 import { runTraps } from './traps';
-import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, Slot, WorldState } from './types';
+import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, RoomState, SimEvent, Slot, WorldState } from './types';
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -29,12 +30,16 @@ const CLEAR_HEAL = 0.35;
 const REVIVE_HEALTH = 0.4;
 /** How near an ally must stand to share in a paladin's parry. */
 const BESIDE = 3;
+/** How far from every one of its doors someone must be before a room locks. */
+const CLEAR_OF_BARS = 1.7;
 /** What a cannonball does to whoever it lands on. */
 const SHELL_DAMAGE = 26;
 
 export class Simulation {
   readonly map: CollisionMap;
   private readonly nav: Nav;
+  /** The rooms that can lock. */
+  private readonly barred = new Set<number>();
   state: WorldState;
 
   constructor(
@@ -56,6 +61,7 @@ export class Simulation {
       bolts: [],
       shells: [],
       level,
+      layout: dungeon.seed,
       chests: [],
       drops: [],
       fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
@@ -65,8 +71,9 @@ export class Simulation {
       fragments: 0,
       read: [],
       exitOpen: false,
-      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false })),
+      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false })),
     };
+    for (const b of dungeon.barriers) if (b.kind === 'bars') this.barred.add(b.roomId!);
     for (const spawn of dungeon.enemySpawns) this.spawnEnemy(spawn);
     this.state.chests = placeChests(dungeon, this.state);
     updateOpenings(this.state, this.map);
@@ -95,7 +102,19 @@ export class Simulation {
       guns: 0,
       chill: 0,
       enraged: false,
+      trick: 0,
+      grudge: 0,
+      burst: 0,
+      fled: false,
+      wave: spawn.wave ?? 0,
+      beat: spawn.beat ?? null,
+      leg: 0,
     };
+    if (enemy.wave) {
+      // They come out one after another.
+      enemy.action = 'sunk';
+      enemy.think = 0.25 + 0.3 * this.state.enemies.filter((e) => e.roomId === spawn.roomId && e.wave === enemy.wave).length;
+    }
     if (def.lurks && this.map.inWater(spawn.x, spawn.y)) enemy.action = 'sunk';
     this.state.enemies.push(enemy);
     return enemy;
@@ -193,6 +212,7 @@ export class Simulation {
     const s = this.state;
     s.tick++;
 
+    const before = new Map(s.players.map((p) => [p.id, { x: p.x, y: p.y }]));
     const loot: LootContext = { state: s, map: this.map, events, wake: (chest) => this.wakeMimic(chest, events) };
     for (const p of s.players) {
       const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
@@ -208,7 +228,9 @@ export class Simulation {
       mindBag(p, input, s, events);
     }
 
-    const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt };
+    const drift = new Map<number, Vec>();
+    for (const p of s.players) drift.set(p.id, { x: (p.x - before.get(p.id)!.x) / dt, y: (p.y - before.get(p.id)!.y) / dt });
+    const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt, drift };
     for (const e of s.enemies) updateEnemy(e, ai);
 
     const everyone: Entity[] = [...s.players, ...s.enemies];
@@ -223,7 +245,8 @@ export class Simulation {
     for (const ev of [...events]) {
       if (ev.type !== 'death') continue;
       const foe = s.enemies.find((e) => e.id === ev.actorId);
-      if (foe) leaveSpoils(s, this.map, foe, events);
+      const { found, all } = explored(s, this.dungeon);
+      if (foe) leaveSpoils(s, this.map, foe, events, all > 3 ? found / all : 0);
     }
     this.updateRooms(events);
     return events;
@@ -382,7 +405,7 @@ export class Simulation {
       const owner = this.entity(b.ownerId);
       if (!owner) return false;
       const shot = owner.kind === 'player' && b.kind !== 'bolt' ? kitOf(owner)[b.heavy ? 'heavyAttack' : 'attack'] : null;
-      const def = shot ?? (b.fromPlayer ? RETURNED_BOLT : attackOf(owner));
+      const def = shot ?? (b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
       const burst = () => {
         if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot);
         return false;
@@ -430,7 +453,10 @@ export class Simulation {
       if (!room.entered && s.players.some((p) => p.action !== 'dead' && inRoom(rect, p.x, p.y, 0.3))) {
         room.entered = true;
         events.push({ type: 'roomEntered', roomId: room.id });
+        const { found, all } = explored(s, this.dungeon);
+        if (all > 3 && found === all && !this.dungeon.secretRooms.includes(room.id)) events.push({ type: 'explored' });
       }
+      if (this.barred.has(room.id)) this.mindBars(room, events);
       if (room.cleared || !room.entered) continue;
       const foes = s.enemies.filter((e) => e.roomId === room.id);
       if (foes.length === 0 || foes.some((e) => e.action !== 'dead')) continue;
@@ -457,6 +483,31 @@ export class Simulation {
       s.phase = 'victory';
       events.push({ type: 'victory' });
     }
+  }
+
+  /** Bars come down behind whoever walks well into a room that locks, and stay down while there is anyone to fight and anyone to fight them. */
+  private mindBars(room: RoomState, events: SimEvent[]): void {
+    const s = this.state;
+    const rect = this.dungeon.rooms[room.id];
+    const guests = s.players.filter((p) => p.action !== 'dead' && inRoom(rect, p.x, p.y));
+    const hosts = s.enemies.filter((e) => e.roomId === room.id && e.action !== 'dead');
+    if (room.locked) {
+      if (guests.length && hosts.some((e) => inRoom(rect, e.x, e.y, -0.5))) return;
+      room.locked = false;
+      // If everyone who was in there is dead, it can happen again to whoever comes for them.
+      room.sprung = guests.length > 0;
+      updateOpenings(s, this.map);
+      events.push({ type: 'unlocked', roomId: room.id });
+      return;
+    }
+    if (room.sprung || !hosts.length) return;
+    const doors = this.dungeon.barriers.filter((b) => b.kind === 'bars' && b.roomId === room.id);
+    if (!guests.some((p) => doors.every((b) => distanceTo(b, p.x, p.y) > CLEAR_OF_BARS))) return;
+    room.locked = true;
+    updateOpenings(s, this.map);
+    // Nobody is left standing in the doorway.
+    for (const a of [...s.players, ...s.enemies]) if (a.action !== 'dead') this.map.pushOut(a);
+    events.push({ type: 'locked', roomId: room.id });
   }
 
   private rally(): void {

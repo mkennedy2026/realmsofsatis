@@ -4,9 +4,10 @@
  */
 import type { NoteId } from '../data/notes';
 import type { EnemyTypeId } from '../types';
-import { type Barrier, type ChestSpot, type Dungeon, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
+import type { Outline } from './shapes';
+import { type Barrier, type ChestSpot, type Dungeon, type EnemySpawn, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
 
-const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
+export const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
   pillar: [{ dx: 0, dy: 0, r: 0.46 }],
   barrel: [{ dx: 0, dy: 0, r: 0.34 }],
   crate: [{ dx: 0, dy: 0, r: 0.42 }],
@@ -64,8 +65,9 @@ export class DungeonBuilder {
   private readonly d: Dungeon;
   private readonly secrets: (() => void)[] = [];
 
-  constructor(width: number, height: number) {
+  constructor(width: number, height: number, seed = 0) {
     this.d = {
+      seed,
       width,
       height,
       tiles: new Array<Tile>(width * height).fill(Tile.Void),
@@ -95,12 +97,22 @@ export class DungeonBuilder {
     }
   }
 
-  /** A named room: it announces itself, holds enemies and can be cleared. */
-  room(name: string, x0: number, y0: number, x1: number, y1: number, floor = Tile.Flagstone): number {
+  /** A named room: it announces itself, holds enemies and can be cleared. Without an outline it fills its rectangle. */
+  room(name: string, x0: number, y0: number, x1: number, y1: number, floor = Tile.Flagstone, shape?: Outline): number {
     const id = this.d.rooms.length;
     this.d.rooms.push({ id, name, x0, y0, x1, y1 } satisfies Room);
-    this.fill(x0, y0, x1, y1, floor);
+    if (!shape) this.fill(x0, y0, x1, y1, floor);
+    else for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (shape.floor[(y - y0) * shape.w + x - x0]) this.fill(x, y, x, y, floor);
     return id;
+  }
+
+  tile(x: number, y: number): Tile {
+    return x < 0 || y < 0 || x >= this.d.width || y >= this.d.height ? Tile.Void : this.d.tiles[y * this.d.width + x];
+  }
+
+  /** Floods one tile of floor. */
+  wet(x: number, y: number): void {
+    if (isFloorTile(this.tile(x, y))) this.d.tiles[y * this.d.width + x] = Tile.Water;
   }
 
   /** Floor with no name: corridors, doorways, alcoves. */
@@ -117,8 +129,8 @@ export class DungeonBuilder {
     }
   }
 
-  barrier(kind: Barrier['kind'], x0: number, y0: number, x1: number, y1: number): void {
-    this.d.barriers.push({ id: this.d.barriers.length, kind, x0, y0, x1, y1 });
+  barrier(kind: Barrier['kind'], x0: number, y0: number, x1: number, y1: number, roomId?: number): void {
+    this.d.barriers.push({ id: this.d.barriers.length, kind, x0, y0, x1, y1, roomId });
   }
 
   chest(x: number, y: number, roomId: number, use: ChestSpot['use'] = 'any'): void {
@@ -178,8 +190,8 @@ export class DungeonBuilder {
     this.d.lights.push(light);
   }
 
-  enemy(type: EnemyTypeId, x: number, y: number, roomId: number, facing = Math.PI / 2): void {
-    this.d.enemySpawns.push({ type, x, y, roomId, facing });
+  enemy(type: EnemyTypeId, x: number, y: number, roomId: number, facing = Math.PI / 2, more: Pick<EnemySpawn, 'beat' | 'wave'> = {}): void {
+    this.d.enemySpawns.push({ type, x, y, roomId, facing, ...more });
   }
 
   playerSpawn(x: number, y: number): void {

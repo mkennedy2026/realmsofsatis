@@ -4,6 +4,7 @@ import { attackOf } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import type { Entity, SimEvent, WorldState } from '../../sim/types';
 import { DEPTH, TILE } from '../config';
+import { dropsIn } from './actors';
 
 const MAX_SPLATS = 110;
 
@@ -23,7 +24,10 @@ export class Effects {
   private readonly lamps: { x: number; y: number; size: number; left: number; total: number }[] = [];
   private heading = 0;
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly inWater: (p: { x: number; y: number }) => boolean,
+  ) {
     const dot = (key: string, w: number, h: number) => {
       if (scene.textures.exists(key)) return;
       const canvas = document.createElement('canvas');
@@ -179,7 +183,13 @@ export class Effects {
       this.dust.explode(20, ev.x * TILE, ev.y * TILE);
       this.ring(ev.x * TILE, ev.y * TILE - 50, 190);
     } else if (ev.type === 'rise') {
-      this.water.explode(34, ev.x * TILE, ev.y * TILE);
+      if (this.inWater(ev)) this.water.explode(34, ev.x * TILE, ev.y * TILE);
+      else if (find(ev.actorId)?.kind === 'enemy' && !dropsIn(find(ev.actorId)!, false)) {
+        // Up through the flagstones.
+        this.dust.explode(22, ev.x * TILE, ev.y * TILE);
+        this.heading = -90;
+        this.chips.explode(14, ev.x * TILE, ev.y * TILE - 6);
+      }
     } else if (ev.type === 'vanished' || ev.type === 'appear') {
       this.fog.explode(ev.type === 'appear' ? 16 : 24, ev.x * TILE, ev.y * TILE);
     } else if (ev.type === 'chestOpened') {
@@ -247,6 +257,11 @@ export class Effects {
         this.splat(x + Math.cos(ev.dir) * 34, y + Math.sin(ev.dir) * 30, ev.dir + 0.7, 0.6, 0.85);
       }
     }
+  }
+
+  /** Someone or something heavy coming down. */
+  thud(x: number, y: number, dust = 12): void {
+    this.dust.explode(dust, x * TILE, y * TILE);
   }
 
   private steps(e?: Entity): boolean {

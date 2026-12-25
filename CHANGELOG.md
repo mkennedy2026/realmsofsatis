@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0 (2026-12-25)
+
+- Every game has its own dungeon. Dutches Dungeon is put together anew each time, at three
+  times the size: seventeen larger rooms, round, crossed, L-shaped, ringed or long, with the road at one
+  end and the captain's hall at the other. A game takes about three times as long.
+- The view is a little further out.
+- Three of the rooms, and the captain's hall, drop their gates behind you. They lift when
+  everyone inside is dead, and the second half of them come when the first are nearly done for.
+- Foes no longer all walk at you. Skeletons get round you and leap at whoever backs away.
+  Bandits throw hatchets, and run to their friends when hurt. Armoured knights keep to their post and
+  charge if they are shot at. The drowned follow you under the water and go back to it.
+  Crossbowmen keep moving. Some patrol, some have not noticed you yet, and most stay in their own room.
+- Reasons to look into every room, though you do not have to: there is something in each, and
+  each one found improves what the captain leaves. Finding all of them is always worth a legendary.
+- A map of what you have seen, on `M` or `G`, or by tapping the corner of the screen. Sound on
+  or off has moved to `N`.
+- Only what is near the screen is drawn, so the larger level runs as smoothly as the old one.
+- Fixed: on phones, the captain's health and the names of rooms were written across other things.
+
 ## 1.4.1 (2026-12-25)
 
 - Fixed: for a while after an update, someone who had played before could get old pictures

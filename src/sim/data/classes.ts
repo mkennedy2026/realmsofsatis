@@ -33,6 +33,10 @@ export interface AttackDef {
   turns?: number;
   ahead?: number;
   speed?: number;
+  /** Before a charge: how fast the attacker is already coming on while gathering himself for it. */
+  run?: number;
+  /** A charge that is a jump: as fast and far as it takes to land on the other, up to `speed`. */
+  pounce?: boolean;
   /** Too much for any shield to turn aside. */
   noParry?: boolean;
   /** How much of a foe's armour it ignores, 0..1. Maces and hammers. */

@@ -1,14 +1,17 @@
 /** What foes leave behind, picking it up, and changing what is in your hands. */
 import { setAction } from './actor';
 import type { CollisionMap } from './collision';
-import { BASES, SPOILS, usable } from './data/arms';
+import { BASES, CHEST_OF_ARMS, SPOILS, usable, type SpoilsDef } from './data/arms';
 import { DIFFICULTIES } from './data/difficulty';
+import { ENEMIES } from './data/enemies';
 import { kitOf, rollItem } from './items';
 import { dist, nextRandom } from './math';
-import type { Drop, EnemyState, Item, Order, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import type { Chest, Drop, EnemyState, Item, Order, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
 /** How many things a bag holds, besides what is in your hands. */
 export const BAG = 12;
+/** Luck added to what a boss leaves for having found the whole of a level. */
+const BOLD = 4;
 /** Orders remembered while the hands are busy: enough to turn out a whole bag. */
 const PATIENCE = 2 * BAG;
 
@@ -17,24 +20,34 @@ export function enter(state: WorldState, item: Item): Item {
   return { ...item, id: state.nextItem++ };
 }
 
-/** Rolls for what a fallen foe leaves, and lays it where it fell. Only things that someone here can use. */
-export function leaveSpoils(state: WorldState, map: CollisionMap, foe: EnemyState, events: SimEvent[]): void {
-  const { chance, luck, count = 1, least } = SPOILS[foe.type];
+/** Rolls for some things and lays them side by side. Only things that someone here can use. */
+function layOut(state: WorldState, map: CollisionMap, from: { id: number; x: number; y: number }, { chance, luck, count = 1, least }: SpoilsDef, events: SimEvent[]): void {
   const dice = { rng: state.fortune };
   if (nextRandom(dice) < chance && state.players.length) {
     const users = [...new Set(state.players.map((p) => p.classId))];
     // Deeper levels and harder games pay better.
     const better = luck + (state.level - 1) * 0.5 + DIFFICULTIES[state.difficulty].luck;
     for (let i = 0; i < count; i++) {
-      const item = enter(state, rollItem(users, better, dice, least));
-      const aside = i % 2 ? 0.7 : 0;
-      const clear = aside > 0 && map.clearShot(foe.x, foe.y, foe.x + aside, foe.y);
-      const drop: Drop = { item, x: foe.x + (clear ? aside : 0), y: foe.y };
+      const item = enter(state, rollItem(users, better, dice, i ? (least === 'legendary' ? 'rare' : least) : least));
+      const aside = i % 2 ? 0.7 : i ? -0.7 : 0;
+      const clear = aside !== 0 && map.clearShot(from.x, from.y, from.x + aside, from.y);
+      const drop: Drop = { item, x: from.x + (clear ? aside : 0), y: from.y };
       state.drops.push(drop);
-      events.push({ type: 'spoils', actorId: foe.id, ...drop });
+      events.push({ type: 'spoils', actorId: from.id, ...drop });
     }
   }
   state.fortune = dice.rng;
+}
+
+/** What a fallen foe leaves where it fell. A boss leaves better things the more of the level has been found. */
+export function leaveSpoils(state: WorldState, map: CollisionMap, foe: EnemyState, events: SimEvent[], found = 0): void {
+  const def = SPOILS[foe.type];
+  layOut(state, map, foe, ENEMIES[foe.type].boss ? { ...def, luck: def.luck + BOLD * found, ...(found >= 1 ? { count: 3, least: 'legendary' } : {}) } : def, events);
+}
+
+/** A chest of arms, tipped out in front of it. */
+export function lootChest(state: WorldState, map: CollisionMap, chest: Chest, events: SimEvent[]): void {
+  layOut(state, map, { id: -1, x: chest.x, y: chest.y + 0.75 }, CHEST_OF_ARMS, events);
 }
 
 /** The nearest thing lying within `reach`. */

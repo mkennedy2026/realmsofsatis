@@ -55,7 +55,7 @@ export class Sound {
   private ear = { x: 0, y: 0 };
   private nextDrip = 6;
 
-  constructor(private readonly dungeon: Dungeon) {}
+  constructor(public dungeon: Dungeon) {}
 
   /** Browsers only allow sound after a click or key press, so this is called from one. */
   unlock(): void {
@@ -257,7 +257,7 @@ export class Sound {
         this.play('roar', ev);
         break;
       case 'shot':
-        this.play(ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
+        this.play(ev.kind === 'axe' ? 'swingAxe' : ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
         break;
       case 'boltStopped':
         if (ev.kind !== 'ember') this.play('boltStopped', ev);
@@ -288,7 +288,8 @@ export class Sound {
         this.play({ bones: 'alertBones', man: 'alertMan', wood: 'mimicWake', armour: 'alertArmour' }[kind(find(ev.actorId))] as SoundName, find(ev.actorId), 0.9);
         break;
       case 'rise':
-        this.play('riseUp', ev);
+        if (tileAt(this.dungeon, Math.floor(ev.x), Math.floor(ev.y)) === Tile.Water) this.play('riseUp', ev);
+        else if (kind(find(ev.actorId)) === 'bones') this.play('dieBones', ev, 0.7, 0.8);
         break;
       case 'vanished':
         this.play('ghostGo', ev);
@@ -328,6 +329,15 @@ export class Sound {
         break;
       case 'barrierOpened':
         this.play(ev.kind === 'gate' ? 'gateOpen' : 'wallBreak', ev);
+        break;
+      case 'locked':
+        this.play('barsFall');
+        break;
+      case 'unlocked':
+        this.play('barsRise');
+        break;
+      case 'explored':
+        this.play('boon');
         break;
       case 'wallHit':
         this.play('wallHit', ev);
@@ -402,8 +412,8 @@ export class Sound {
   }
 
   private outdoors(p: { x: number; y: number }): boolean {
-    const t = tileAt(this.dungeon, Math.floor(p.x), Math.floor(p.y));
-    return p.y > 48.5 && (t === Tile.Earth || t === Tile.Forest);
+    // The road is always the first room. There is earth underfoot in some of the others too.
+    return p.y > this.dungeon.rooms[0].y0 - 1.5 && [Tile.Earth, Tile.Forest].includes(tileAt(this.dungeon, Math.floor(p.x), Math.floor(p.y)));
   }
 
   private footstep(a: Entity): void {

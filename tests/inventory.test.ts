@@ -14,7 +14,7 @@ let next = 1000;
 const made = (id: Parameters<typeof plain>[0]): Item => ({ ...forge(id, 'rare', dice), id: next++ });
 
 function knight(...bag: Item[]) {
-  const sim = new Simulation(LEVELS[0].build!(), 5);
+  const sim = new Simulation(LEVELS[0].build!(1), 5);
   const me = sim.addPlayer('a', 'knight');
   me.bag.push(...bag);
   return { sim, me };

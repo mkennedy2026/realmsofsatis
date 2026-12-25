@@ -95,9 +95,9 @@ def characters(only=()):
         frames = {}
         for key, (ox, oy, _, _) in index.items():
             im = Image.open(folder / f"{key}.png").convert("RGBA")
-            if folder.name in ("bandit", "crossbow"):
+            if folder.name.partition("_")[0] in ("bandit", "crossbow"):
                 im = shade(im, 1.12)
-            if folder.name in ("armored", "warlord"):
+            if folder.name.partition("_")[0] in ("armored", "warlord"):
                 im = shade(im, 1.1)
             frames[key] = (lift(im, 0.84), ox, oy)
         front = folder / "front.json"

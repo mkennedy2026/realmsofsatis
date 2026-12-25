@@ -11,7 +11,7 @@ import { FRAGMENTS } from '../src/sim/loot';
 import { Nav } from '../src/sim/nav';
 import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
-import { NO_INPUT, type EnemyState, type Item, type PlayerInput } from '../src/sim/types';
+import { NO_INPUT, type Chest, type EnemyState, type Item, type PlayerInput } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
 
 export interface Skill {
@@ -24,6 +24,8 @@ export interface Skill {
   heavy?: boolean;
   /** Picks up what foes leave and puts on what is better. */
   loot?: boolean;
+  /** Looks into every room before facing the boss, instead of only for the key. */
+  explore?: boolean;
 }
 
 /** A rough idea of how good something is, to compare two for the same hand. */
@@ -33,12 +35,15 @@ function merit(item: Item): number {
 }
 
 export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
-  const { late = 0, roll = true, drink = true, heavy = true, loot = true } = skill;
+  const { late = 0, roll = true, drink = true, heavy = true, loot = true, explore = false } = skill;
   const nav = new Nav(sim.map);
   /** When each foe's current attack was first seen, for slow reactions. */
   const noticed = new Map<number, number>();
   /** Ticks spent going after each thing on the floor, to give up on one that cannot be had. */
   const tried = new Map<number, number>();
+
+  /** The chest it is on its way to. */
+  let aim: Chest | undefined;
 
   return (): PlayerInput => {
     const me = sim.state.players.find((p) => p.playerId === playerId)!;
@@ -189,7 +194,12 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const engaged = foes.find((e) => e.targetId === me.id && gapTo(e) < 9);
     goal ??= engaged ?? null;
     if (!goal) {
-      const chest = state.fragments < FRAGMENTS ? state.chests.filter((c) => !c.open && c.kind !== 'mimic').sort((a, b) => b.y - a.y || a.x - b.x)[0] : undefined;
+      // The nearest chest it has not opened. It cannot tell from outside which of them holds a piece of the key.
+      const wanted = explore || state.fragments < FRAGMENTS ? state.chests.filter((c) => !c.open && (explore || c.kind !== 'mimic') && !sim.dungeon.secretRooms.includes(c.roomId)) : [];
+      const steps = nav.steps(me.x, me.y);
+      const far = (c: { x: number; y: number }) => (steps(c.x, c.y + 0.95) + 1 || 1e6) - (c === aim ? 6 : 0);
+      const chest = wanted.length ? wanted.reduce((a, b) => (far(b) < far(a) ? b : a)) : undefined;
+      aim = chest;
       const gate = barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id));
       const standing = (roomId: number) => state.enemies.filter((e) => e.roomId === roomId && e.action !== 'dead').sort((a, b) => gapTo(a) - gapTo(b))[0];
       const use = (x: number, y: number, reach: number) => {

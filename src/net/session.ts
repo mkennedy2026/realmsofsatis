@@ -19,6 +19,7 @@ export interface Frame {
 }
 
 export interface Session {
+  /** A new one each time a game starts. */
   readonly dungeon: Dungeon;
   readonly localId: PlayerId;
   readonly state: WorldState;
@@ -33,9 +34,11 @@ export interface Session {
 
 export class LocalSession implements Session {
   readonly localId: PlayerId = 'local';
-  readonly dungeon: Dungeon;
+  dungeon!: Dungeon;
   private sim!: Simulation;
   private behind = 0;
+  /** Whether anyone has set foot in this dungeon yet. */
+  private trodden = true;
   private readonly previous = new Map<number, Vec>();
 
   constructor(
@@ -43,9 +46,6 @@ export class LocalSession implements Session {
     classId: ClassId = 'knight',
     brought?: Partial<Gear>,
   ) {
-    const { build, name } = LEVELS[level - 1];
-    if (!build) throw new Error(`${name} has not been built yet`);
-    this.dungeon = build();
     this.restart('knight', classId, brought);
   }
 
@@ -59,7 +59,13 @@ export class LocalSession implements Session {
   }
 
   restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>): void {
-    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0, difficulty, this.level);
+    const { build, name } = LEVELS[this.level - 1];
+    if (!build) throw new Error(`${name} has not been built yet`);
+    const seed = () => (Math.random() * 0x7fffffff) | 0;
+    // One that has only been seen from outside will still do.
+    if (this.trodden) this.dungeon = build(seed());
+    this.trodden = false;
+    this.sim = new Simulation(this.dungeon, seed(), difficulty, this.level);
     this.sim.addPlayer(this.localId, classId, brought);
     this.previous.clear();
     this.behind = 0;
@@ -74,6 +80,7 @@ export class LocalSession implements Session {
       for (const a of [...this.state.players, ...this.state.enemies]) this.previous.set(a.id, { x: a.x, y: a.y });
       events.push(...this.sim.step({ [this.localId]: input ?? NO_INPUT }));
       this.behind -= TICK;
+      this.trodden = true;
       consumed = true;
     }
     return { events, consumed };

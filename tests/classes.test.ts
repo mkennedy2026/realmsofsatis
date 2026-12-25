@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { untouchable } from '../src/sim/combat';
 import { CLASSES, CLASS_IDS } from '../src/sim/data/classes';
 import { ENEMIES } from '../src/sim/data/enemies';
-import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
+import { buildKeep } from './keep';
 import { NO_INPUT, type ClassId, type EnemyState, type EnemyTypeId, type PlayerInput, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
 import { broken } from './invariants';
 
-const d = buildDutchesDungeon();
+const d = buildKeep();
 const EAST: PlayerInput = { ...NO_INPUT, aim: 0 };
 /** Open floor on the road, with nothing on it for eight metres to the east. */
 const SPOT = { x: 28, y: 55.4 };
@@ -22,7 +22,7 @@ function arena(classId: ClassId, foes: [EnemyTypeId, number, number?][] = []) {
   const placed = foes.map(([type, dx, dy = 0]) => {
     const e = all.find((o) => o.type === type && !taken.has(o))!;
     taken.add(e);
-    return Object.assign(e, { x: SPOT.x + dx, y: SPOT.y + dy, facing: Math.PI, hp: 500, maxHp: 500, action: 'idle' as const, cooldown: 1e9, homeX: SPOT.x + dx, homeY: SPOT.y + dy });
+    return Object.assign(e, { roomId: 0, x: SPOT.x + dx, y: SPOT.y + dy, facing: Math.PI, hp: 500, maxHp: 500, action: 'idle' as const, cooldown: 1e9, homeX: SPOT.x + dx, homeY: SPOT.y + dy });
   });
   sim.state.enemies = placed;
   sim.state.chests = [];
@@ -133,6 +133,7 @@ describe('the mage', () => {
 describe('the archer', () => {
   it('sends a full draw through armour and through everyone in line', () => {
     const { sim, foes } = arena('archer', [['armored', 3], ['skeleton', 5], ['skeleton', 7]]);
+    freeze(foes);
     const hits = of(run(sim, 2, charged('archer')), 'hit');
     expect(hits.map((h) => h.targetId)).toEqual(foes.map((e) => e.id));
     expect(new Set(hits.map((h) => h.damage))).toEqual(new Set([CLASSES.archer.heavyAttack.damage]));
@@ -192,6 +193,7 @@ describe('the paladin', () => {
 
   it('smites everyone around where the mace comes down', () => {
     const { sim, foes } = arena('paladin', [['skeleton', 1.3], ['skeleton', 1.5, 1], ['skeleton', 1.5, -1]]);
+    freeze(foes);
     run(sim, 1.8, charged('paladin'));
     expect(foes.every((e) => e.hp < 500)).toBe(true);
   });

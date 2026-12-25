@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { type Dungeon, type Prop, Tile, inSecret, isFloor, tileAt } from '../../sim/dungeon/types';
 import { DEPTH, SPRITE_SCALE, TILE } from '../config';
 import { Lighting } from './lighting';
+import { near, type View } from './slices';
 
 const FLAT = new Set(['bones', 'rubble', 'bedroll', 'ropecoil']);
 const HUNG = new Set(['banner', 'chains']);
@@ -16,11 +17,30 @@ interface Flame {
   phase: number;
 }
 
+type Drawn = Phaser.GameObjects.Image | Phaser.GameObjects.Sprite;
+
+/** Everything that stands on one patch of the map. Only what is near the screen is drawn or thought about. */
+interface Plot {
+  x: number;
+  y: number;
+  shown: boolean;
+  things: Drawn[];
+  tall: Drawn[];
+  flames: Flame[];
+  ripples: { image: Phaser.GameObjects.Image; phase: number }[];
+  mists: { image: Phaser.GameObjects.Image; x: number; phase: number }[];
+}
+
+const PLOT = 8 * TILE;
+/** How far the largest of them reaches beyond the plot its foot is on. */
+const OVERHANG = 5 * TILE;
+
 export interface Scenery {
-  /** Fades anything standing in front of the given point, then animates the fires. */
-  update(seconds: number, focus: { x: number; y: number }): void;
+  /** Shows what is near the screen, fades anything standing in front of the given point, and animates the fires. */
+  update(seconds: number, view: View, focus: { x: number; y: number }): void;
   /** Shows or hides whatever stands in a secret room. */
   reveal(on: boolean): void;
+  destroy(): void;
 }
 
 /** A soft round spot, used for glows and shadows. */
@@ -73,19 +93,32 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     scene.anims.create({ key: 'burn', frames: scene.anims.generateFrameNumbers('flame', { start: 0, end: 9 }), frameRate: 14, repeat: -1 });
   }
 
-  const tall: Phaser.GameObjects.Image[] = [];
-  const flames: Flame[] = [];
-  const secret: (Phaser.GameObjects.Image | Phaser.GameObjects.Sprite)[] = [];
-  const ripples: { image: Phaser.GameObjects.Image; phase: number }[] = [];
-  const mists: { image: Phaser.GameObjects.Image; x: number; phase: number }[] = [];
+  const plots = new Map<string, Plot>();
+  const secret: Drawn[] = [];
   const frames = scene.textures.get('props');
+  let fires = 0;
+
+  const plotAt = (x: number, y: number): Plot => {
+    const [cx, cy] = [Math.floor(x / PLOT), Math.floor(y / PLOT)];
+    const key = `${cx}_${cy}`;
+    let plot = plots.get(key);
+    if (!plot) plots.set(key, (plot = { x: cx * PLOT, y: cy * PLOT, shown: true, things: [], tall: [], flames: [], ripples: [], mists: [] }));
+    return plot;
+  };
+  /** Notes where something stands, so that it can be put away when nobody is near. */
+  const stand = <T extends Drawn>(thing: T): T => {
+    plotAt(thing.x, thing.y).things.push(thing);
+    return thing;
+  };
 
   const place = (frame: string, x: number, y: number, depth: number, scale = 1) =>
-    scene.add
-      .image(x, y, 'props', frame)
-      .setOrigin(0.5, 0.75)
-      .setScale(SPRITE_SCALE * scale)
-      .setDepth(depth);
+    stand(
+      scene.add
+        .image(x, y, 'props', frame)
+        .setOrigin(0.5, 0.75)
+        .setScale(SPRITE_SCALE * scale)
+        .setDepth(depth),
+    );
 
   const frameFor = (p: Prop) => {
     if (p.kind === 'pillar') return 'pillar';
@@ -94,11 +127,11 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
   };
 
   const fire = (x: number, y: number, depth: number, size: number) => {
-    const glow = scene.add.image(x, y - 34 * size, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(depth).setScale(size * 1.3);
-    const sprite = scene.add.sprite(x, y, 'flame').setOrigin(0.5, 0.94).setScale(size).setDepth(depth + 0.5);
-    sprite.play({ key: 'burn', startFrame: flames.length % 10 });
+    const glow = stand(scene.add.image(x, y - 34 * size, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(depth).setScale(size * 1.3));
+    const sprite = stand(scene.add.sprite(x, y, 'flame').setOrigin(0.5, 0.94).setScale(size).setDepth(depth + 0.5));
+    sprite.play({ key: 'burn', startFrame: fires % 10 });
     if (inSecret(d, x / TILE, y / TILE)) secret.push(glow, sprite);
-    flames.push({ sprite, glow, size, phase: flames.length * 1.93 });
+    plotAt(x, y).flames.push({ sprite, glow, size, phase: fires++ * 1.93 });
   };
 
   for (const p of d.props) {
@@ -106,9 +139,9 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     const y = p.y * TILE;
     const depth = FLAT.has(p.kind) ? DEPTH.flat : HUNG.has(p.kind) ? DEPTH.wallDecor : y;
     const image = place(frameFor(p), x, y, depth);
-    if (TALL.has(p.kind)) tall.push(image);
+    if (TALL.has(p.kind)) plotAt(x, y).tall.push(image);
     if (inSecret(d, p.x, p.y)) secret.push(image);
-    if (p.kind === 'lantern') scene.add.image(x + 16, y - 40, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 0.1).setScale(0.62).setAlpha(0.6);
+    if (p.kind === 'lantern') stand(scene.add.image(x + 16, y - 40, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 0.1).setScale(0.62).setAlpha(0.6));
     if (p.kind === 'brazier') {
       fire(x - 5, y - 33, y + 0.1, 0.42);
       fire(x + 6, y - 32, y + 0.2, 0.32);
@@ -150,7 +183,7 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
       const tree = place(frame, x, y, y, 0.85 + hash(tx, ty, 5) * 0.3);
       const tone = 150 + Math.floor(hash(tx, ty, 6) * 90);
       tree.setTint(Phaser.Display.Color.GetColor(tone, tone, tone));
-      tall.push(tree);
+      plotAt(x, y).tall.push(tree);
     }
   }
 
@@ -163,12 +196,12 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
       const x = (tx + 0.2 + hash(tx, ty, 7) * 0.6) * TILE;
       const y = (ty + 0.2 + hash(tx, ty, 8) * 0.6) * TILE;
       if (hash(tx, ty, 9) < 0.8) {
-        const image = scene.add.image(x, y, 'ripple').setDepth(DEPTH.decal + 1).setScale(0.6 + hash(tx, ty, 10) * 0.7, 0.5);
-        ripples.push({ image, phase: hash(tx, ty, 11) * 20 });
+        const image = stand(scene.add.image(x, y, 'ripple').setDepth(DEPTH.decal + 1).setScale(0.6 + hash(tx, ty, 10) * 0.7, 0.5));
+        plotAt(x, y).ripples.push({ image, phase: hash(tx, ty, 11) * 20 });
       }
       if (hash(tx, ty, 12) < 0.16) {
-        const image = scene.add.image(x, y - 20, 'mist').setDepth(DEPTH.light - 20).setScale(1.5 + hash(tx, ty, 13), 0.62);
-        mists.push({ image, x, phase: hash(tx, ty, 14) * 20 });
+        const image = stand(scene.add.image(x, y - 20, 'mist').setDepth(DEPTH.light - 20).setScale(1.5 + hash(tx, ty, 13), 0.62));
+        plotAt(x, y - 20).mists.push({ image, x, phase: hash(tx, ty, 14) * 20 });
       }
     }
   }
@@ -180,25 +213,39 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
 
   return {
     reveal,
-    update(seconds, focus) {
-      for (const image of tall) {
-        const w = (image.width * image.scaleX) / 2;
-        const h = image.height * image.scaleY;
-        // The frame is a generous virtual canvas, so test against the middle of it.
-        const hides =
-          image.depth > focus.y && Math.abs(focus.x - image.x) < w * 0.22 && focus.y > image.y - h * 0.5 && focus.y - image.y < 0;
-        const target = hides ? 0.42 : 1;
-        if (image.alpha !== target) image.setAlpha(Phaser.Math.Linear(image.alpha, target, 0.15));
-      }
-      for (const r of ripples) {
-        r.image.setAlpha(0.05 + 0.2 * Math.max(0, Math.sin(seconds * 0.9 + r.phase)) ** 2).setX(r.image.x + Math.sin(seconds * 0.7 + r.phase) * 0.05);
-      }
-      for (const m of mists) m.image.setX(m.x + Math.sin(seconds * 0.13 + m.phase) * 70).setAlpha(0.13 + 0.06 * Math.sin(seconds * 0.31 + m.phase * 2));
-      for (const f of flames) {
-        const w = Lighting.flicker(seconds, f.phase);
-        f.sprite.setScale(f.size * (1 + w * 0.05), f.size * (1 + w * 0.14));
-        f.glow.setAlpha(0.42 + w * 0.12);
+    destroy() {
+      for (const plot of plots.values()) for (const thing of plot.things) thing.destroy();
+      plots.clear();
+    },
+    update(seconds, view, focus) {
+      for (const plot of plots.values()) {
+        const shown = near(view, plot.x, plot.y, plot.x + PLOT, plot.y + PLOT, OVERHANG);
+        if (shown !== plot.shown) {
+          plot.shown = shown;
+          for (const thing of plot.things) thing[shown ? 'addToDisplayList' : 'removeFromDisplayList']();
+        }
+        if (shown) animate(plot, seconds, focus);
       }
     },
   };
+}
+
+function animate(plot: Plot, seconds: number, focus: { x: number; y: number }): void {
+  for (const image of plot.tall) {
+    const w = (image.width * image.scaleX) / 2;
+    const h = image.height * image.scaleY;
+    // The frame is a generous virtual canvas, so test against the middle of it.
+    const hides = image.depth > focus.y && Math.abs(focus.x - image.x) < w * 0.22 && focus.y > image.y - h * 0.5 && focus.y - image.y < 0;
+    const target = hides ? 0.42 : 1;
+    if (image.alpha !== target) image.setAlpha(Phaser.Math.Linear(image.alpha, target, 0.15));
+  }
+  for (const r of plot.ripples) {
+    r.image.setAlpha(0.05 + 0.2 * Math.max(0, Math.sin(seconds * 0.9 + r.phase)) ** 2).setX(r.image.x + Math.sin(seconds * 0.7 + r.phase) * 0.05);
+  }
+  for (const m of plot.mists) m.image.setX(m.x + Math.sin(seconds * 0.13 + m.phase) * 70).setAlpha(0.13 + 0.06 * Math.sin(seconds * 0.31 + m.phase * 2));
+  for (const f of plot.flames) {
+    const w = Lighting.flicker(seconds, f.phase);
+    f.sprite.setScale(f.size * (1 + w * 0.05), f.size * (1 + w * 0.14));
+    f.glow.setAlpha(0.42 + w * 0.12);
+  }
 }

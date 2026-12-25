@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { BASES, BASE_IDS, RARITIES, RARITY_IDS, SPOILS, TRAITS, USUAL, VARIES, choices, usable } from '../src/sim/data/arms';
 import { CLASSES, CLASS_IDS } from '../src/sim/data/classes';
 import { FIRSTS, SECONDS } from '../src/sim/data/names';
-import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
+import { buildKeep } from './keep';
 import { BAG } from '../src/sim/gear';
 import { cleanItem, forge, kitOf, outfit, plain, rollItem, rollRarity } from '../src/sim/items';
 import { NO_INPUT, type ClassId, type Item, type PlayerInput, type PlayerState, type Rarity, type SimEvent, type Slot } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { broken } from './invariants';
 
-const level = buildDutchesDungeon();
+const level = buildKeep();
 const dice = (rng = 1) => ({ rng });
 const holding = (classId: ClassId, weapon: Item, offhand = plain(USUAL[classId].offhand)) => kitOf({ classId, gear: { weapon, offhand } });
 const many = (n: number, rarity: Rarity) => {

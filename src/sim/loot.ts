@@ -2,7 +2,7 @@
 import type { CollisionMap } from './collision';
 import { CLASSES } from './data/classes';
 import { BOON_IDS, type BoonId } from './data/boons';
-import { dropNear, pickUp } from './gear';
+import { BAG, dropNear, lootChest, pickUp } from './gear';
 import { kitOf } from './items';
 import type { Barrier, ChestSpot, Dungeon, NoteSpot } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
@@ -10,8 +10,9 @@ import type { Chest, Drop, PlayerInput, PlayerState, SimEvent, WorldState } from
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
-/** Treasure chests among the ordinary spots; whatever is left over is a mimic. */
-const TREASURE = 2;
+/** Of the chests that hold no piece of the key, the share that are mimics, and the share of the rest that hold arms rather than a boon. */
+const MIMICS = 0.25;
+const ARMS = 0.5;
 const CHEST_RADIUS = 0.42;
 /** How far your hand reaches past the thing's own edge. */
 const REACH = 1.15;
@@ -33,22 +34,33 @@ function shuffled<T>(list: readonly T[], rng: { rng: number }): T[] {
   return out;
 }
 
-/** Decides what stands where this time: three fragments in three different rooms, two treasures and a mimic. */
+/** Decides what stands where this time: three fragments in three different rooms, and then treasure, arms and mimics. */
 export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
   const chests: Chest[] = [];
   const put = (at: ChestSpot, kind: Chest['kind']) => chests.push({ id: chests.length, x: at.x, y: at.y, roomId: at.roomId, kind, open: false });
-  const spots = shuffled(d.chestSpots.filter((s) => s.use === 'any'), rng);
+  const of = (use: ChestSpot['use']) => shuffled(d.chestSpots.filter((s) => s.use === use), rng);
+  const marked = of('key');
+  const spots = of('any');
   const rooms = new Set<number>();
-  const rest = spots.filter((s) => {
+  const rest = (marked.length ? marked : spots).filter((s) => {
     if (rooms.size >= FRAGMENTS || rooms.has(s.roomId)) return true;
     rooms.add(s.roomId);
     put(s, 'fragment');
     return false;
   });
-  rest.slice(0, TREASURE).forEach((s) => put(s, 'loot'));
-  rest.slice(TREASURE, TREASURE + 1).forEach((s) => put(s, 'mimic'));
-  for (const s of d.chestSpots) if (s.use === 'secret') put(s, 'loot');
+  if (marked.length) rest.push(...spots);
+  const mimics = rest.length ? Math.max(1, Math.floor(rest.length * MIMICS)) : 0;
+  const arms = Math.floor((rest.length - mimics) * ARMS * 0.9);
+  rest.forEach((s, i) => put(s, i < mimics ? 'mimic' : i < mimics + arms ? 'arms' : 'loot'));
+  // What is behind bars or behind a wall is always worth the trouble.
+  for (const use of ['prize', 'secret'] as const) of(use).forEach((s, i) => put(s, i % 2 ? 'arms' : 'loot'));
   return chests;
+}
+
+/** How many of the rooms anyone could find have been found. Secret ones are not counted, or they would not be secret. */
+export function explored(state: WorldState, d: Dungeon): { found: number; all: number } {
+  const known = state.rooms.filter((r) => !d.secretRooms.includes(r.id));
+  return { found: known.filter((r) => r.entered).length, all: known.length };
 }
 
 /** Tells the map which doors stand and where the chests are. Call it whenever either changes. */
@@ -56,25 +68,28 @@ export function updateOpenings(state: WorldState, map: CollisionMap): void {
   const { width, barriers } = map.dungeon;
   const closed: number[] = [];
   for (const b of barriers) {
-    if (state.opened.includes(b.id)) continue;
+    if (b.kind === 'bars' ? !state.rooms[b.roomId!].locked : state.opened.includes(b.id)) continue;
     for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) closed.push(y * width + x);
   }
   map.setOpenings(closed, state.chests.map((c) => ({ x: c.x, y: c.y, r: CHEST_RADIUS })));
 }
 
-function distanceTo(b: Barrier, x: number, y: number): number {
+export function distanceTo(b: Barrier, x: number, y: number): number {
   return dist(x, y, clamp(x, b.x0, b.x1 + 1), clamp(y, b.y0, b.y1 + 1));
 }
 
-/** What a player standing here would open, take or read. Whatever lies nearer than the chest comes first; a note gives way to everything. */
-export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | null {
+/**
+ * What a player standing here would open, take or read. Whatever lies nearer than the chest comes first; a note gives way
+ * to everything. With a full bag there is no taking anything, so then the chest comes first.
+ */
+export function inReach(state: WorldState, d: Dungeon, x: number, y: number, full = false): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | null {
   let chest: Chest | null = null;
   let best = REACH + CHEST_RADIUS;
   for (const c of state.chests) {
     const gap = dist(x, y, c.x, c.y);
     if (!c.open && gap < best) [chest, best] = [c, gap];
   }
-  const drop = dropNear(state, x, y, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
+  const drop = full && chest ? null : dropNear(state, x, y, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
   if (drop) return { drop };
   if (chest) return { chest };
   const gate = d.barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id) && distanceTo(b, x, y) < REACH + 0.2);
@@ -123,7 +138,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   }
   if (!pressed || p.offer) return;
 
-  const found = inReach(state, map.dungeon, p.x, p.y);
+  const found = inReach(state, map.dungeon, p.x, p.y, p.bag.length >= BAG);
   if (!found) return;
   if ('note' in found) {
     const { id } = found.note;
@@ -152,6 +167,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
     events.push({ type: 'fragment', count: state.fragments });
     return;
   }
+  if (chest.kind === 'arms') return lootChest(state, map, chest, events);
   p.offer = shuffled(BOON_IDS.filter((id) => !p.boons.includes(id) && (id !== 'timing' || CLASSES[p.classId].shieldArc > 0)), state).slice(0, 3);
   if (p.offer.length) events.push({ type: 'offer', actorId: p.id, options: p.offer });
   else p.offer = null;

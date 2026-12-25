@@ -5,17 +5,20 @@ import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import { kitOf } from '../../sim/items';
+import type { Dungeon } from '../../sim/dungeon/types';
+import { RISE_TIME } from '../../sim/ai';
 import type { Bolt, EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
 import { Sound, type Mood } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
 import { saveSettings, settings, startingGear } from '../settings';
 import { Controls } from '../input/controls';
-import { ActorView, headHeight } from '../render/actors';
+import { ActorView, dropsIn, headHeight } from '../render/actors';
 import { Effects } from '../render/effects';
 import { Fixtures, type Shown } from '../render/fixtures';
-import { bakeGround, type Ground } from '../render/ground';
+import { Ground } from '../render/ground';
 import { Lighting } from '../render/lighting';
 import { type Scenery, addScenery, makeSpot } from '../render/scenery';
+import { near, type View } from '../render/slices';
 import { Wardrobe } from '../render/wardrobe';
 
 export class DungeonScene extends Phaser.Scene {
@@ -27,6 +30,8 @@ export class DungeonScene extends Phaser.Scene {
   started = false;
   paused = false;
   private readonly views = new Map<number, ActorView>();
+  /** The level that is up. */
+  private built: Dungeon | null = null;
   private ground!: Ground;
   private fixtures!: Fixtures;
   private lighting!: Lighting;
@@ -44,19 +49,14 @@ export class DungeonScene extends Phaser.Scene {
 
   create(): void {
     this.session = new LocalSession(1, settings.classId, startingGear(settings.classId));
-    const dungeon = this.session.dungeon;
-    this.ground = bakeGround(this, dungeon);
     makeSpot(this, 'shadow', 64, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0)');
-    this.scenery = addScenery(this, dungeon);
-    this.fixtures = new Fixtures(this, dungeon);
-    this.lighting = new Lighting(this, dungeon);
-    this.effects = new Effects(this);
+    this.audio = new Sound(this.session.dungeon);
+    this.build(this.session.dungeon);
+    this.effects = new Effects(this, (p) => this.fixtures.inWater(p));
     this.telegraphs = this.add.graphics().setDepth(DEPTH.decal + 5);
     this.trails = this.add.graphics().setDepth(DEPTH.light - 5);
     this.bars = this.add.graphics().setDepth(DEPTH.health);
     this.controls = new Controls(this, () => this.unit());
-    this.audio = new Sound(dungeon);
-    this.fixtures.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.audio.sleep(true));
     this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.audio.sleep(false));
     this.resetViews();
@@ -65,6 +65,19 @@ export class DungeonScene extends Phaser.Scene {
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
     this.centreOnPlayer();
     this.scene.launch('hud');
+  }
+
+  /** Puts a level up, in place of the last if there was one. */
+  private build(dungeon: Dungeon): void {
+    if (this.built === dungeon) return;
+    if (this.built) for (const part of [this.ground, this.scenery, this.fixtures, this.lighting]) part.destroy();
+    this.built = dungeon;
+    this.ground = new Ground(this, dungeon);
+    this.scenery = addScenery(this, dungeon);
+    this.fixtures = new Fixtures(this, dungeon);
+    this.fixtures.onWarn = (id, on, where) => this.audio.warn(id, on, where);
+    this.lighting = new Lighting(this, dungeon);
+    this.audio.dungeon = dungeon;
   }
 
   /** Size of one interface unit in canvas pixels. */
@@ -107,6 +120,7 @@ export class DungeonScene extends Phaser.Scene {
     this.started = true;
     this.audio.unlock();
     this.session.restart(settings.difficulty, settings.classId, startingGear(settings.classId));
+    this.build(this.session.dungeon);
     this.effects.clear();
     this.resetViews();
     this.centreOnPlayer();
@@ -128,14 +142,14 @@ export class DungeonScene extends Phaser.Scene {
   private resetViews(): void {
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
-    const { players, enemies } = this.session.state;
-    for (const e of [...players, ...enemies]) this.viewOf(e);
+    for (const image of this.hatchets.values()) image.destroy();
+    this.hatchets.clear();
     this.fixtures.viewer = this.me().classId;
     this.fixtures.reset(this.session.state);
     this.showSecret();
   }
 
-  /** Someone's picture, made the first time it is wanted: foes can appear in the middle of a game. */
+  /** Someone's picture, made the first time they come near the screen. */
   private viewOf(e: Entity): ActorView {
     let view = this.views.get(e.id);
     if (!view) this.views.set(e.id, (view = new ActorView(this, e, e.kind === 'player' && e.playerId === this.session.localId, this.wardrobe)));
@@ -158,10 +172,16 @@ export class DungeonScene extends Phaser.Scene {
     return hunted ? 'fight' : 'explore';
   }
 
-  /** About 11.5 m from top to bottom on a wide screen, and never much less than 10 m across. */
+  /** What is on the screen, in world pixels. */
+  private onScreen(): View {
+    const { width, height, zoom } = this.cameras.main;
+    return { x: this.view.x - width / zoom / 2, y: this.view.y - height / zoom / 2, width: width / zoom, height: height / zoom };
+  }
+
+  /** About 13.5 m from top to bottom on a wide screen, and never much less than 11 m across. */
   private fit(): void {
     const { width, height } = this.scale;
-    const zoom = Math.min(Math.max(height / (11.4 * TILE), width / (21 * TILE)), width / (9.6 * TILE));
+    const zoom = Math.min(Math.max(height / (13.6 * TILE), width / (25 * TILE)), width / (11.4 * TILE));
     this.cameras.main.setZoom(zoom);
   }
 
@@ -188,6 +208,10 @@ export class DungeonScene extends Phaser.Scene {
       this.controls.consumed();
     }
 
+    const at = this.session.positionOf(me);
+    this.follow(at.x * TILE, at.y * TILE, dt);
+    const view = this.onScreen();
+    this.ground.update(view);
     const { players, enemies } = this.session.state;
     for (const p of players) this.wardrobe.keepUp(p);
     this.telegraphs.clear();
@@ -196,19 +220,29 @@ export class DungeonScene extends Phaser.Scene {
     const shown: Shown[] = [];
     for (const e of [...players, ...enemies] as Entity[]) {
       const pos = this.session.positionOf(e);
-      shown.push({ e, x: pos.x * TILE, y: pos.y * TILE });
+      const [x, y] = [pos.x * TILE, pos.y * TILE];
+      if (!near(view, x, y, x, y, 3 * TILE)) {
+        this.views.get(e.id)?.hide();
+        continue;
+      }
+      shown.push({ e, x, y });
       this.viewOf(e).update(e, pos, this.seconds, this.paused ? 0 : dt, this.fixtures.inWater(pos));
       if (e.action === 'dead' || hidden(e)) continue;
       this.drawSwing(e, pos.x * TILE, pos.y * TILE);
       this.effects.watch(e);
-      if (e.kind === 'enemy' && !ENEMIES[e.type].boss && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
+      if (e.kind === 'enemy' && !ENEMIES[e.type].boss && e.action !== 'rise' && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
     }
 
-    this.fixtures.update(this.session.state, this.seconds, shown);
+    this.fixtures.update(this.session.state, this.seconds, this.paused ? 0 : dt, shown);
     for (const s of this.session.state.shells) this.drawFall(s.x * TILE, s.y * TILE, s.r * TILE, 1 - s.left / s.total);
 
+    this.gatherHatchets();
     for (const b of this.session.state.bolts) {
       const pos = this.session.positionOfBolt(b);
+      if (b.kind === 'axe') {
+        this.drawHatchet(b, pos.x * TILE, pos.y * TILE);
+        continue;
+      }
       if (b.kind === 'ember') {
         this.drawEmber(b, pos.x * TILE, pos.y * TILE);
         continue;
@@ -226,16 +260,38 @@ export class DungeonScene extends Phaser.Scene {
       g.lineStyle(4, 0xe6e0d2, 1).lineBetween(x + ux * 7, y + uy * 7 - h, x + ux * 12, y + uy * 12 - h);
     }
 
-    const at = this.session.positionOf(me);
-    this.follow(at.x * TILE, at.y * TILE, dt);
     this.audio.update(dt, at, [...players, ...enemies], !this.started || this.paused, this.mood());
-    this.scenery.update(this.seconds, { x: at.x * TILE, y: at.y * TILE });
+    this.scenery.update(this.seconds, view, { x: at.x * TILE, y: at.y * TILE });
     const lit = players.map((p) => {
       const q = this.session.positionOf(p);
       return { x: q.x * TILE, y: q.y * TILE };
     });
     const embers = this.session.state.bolts.filter((b) => b.kind === 'ember').map((b) => ({ x: b.x * TILE, y: b.y * TILE, size: b.heavy ? 1.1 : 0.7 }));
-    this.lighting.update(this.seconds, lit, [...embers, ...this.effects.flashes(dt)]);
+    this.lighting.update(this.seconds, view, lit, [...embers, ...this.effects.flashes(dt)]);
+  }
+
+  private readonly hatchets = new Map<number, Phaser.GameObjects.Image>();
+
+  /** Takes away those that have hit something. */
+  private gatherHatchets(): void {
+    for (const [id, image] of this.hatchets) {
+      if (this.session.state.bolts.some((b) => b.id === id)) continue;
+      image.destroy();
+      this.hatchets.delete(id);
+    }
+  }
+
+  /** End over end, with its shadow running along the floor below it. */
+  private drawHatchet(b: Bolt, x: number, y: number): void {
+    let image = this.hatchets.get(b.id);
+    if (!image) this.hatchets.set(b.id, (image = this.add.image(x, y, 'ironwork', 2).setScale(1.15).setDepth(DEPTH.light + 1)));
+    const way = b.vx < 0 ? -1 : 1;
+    image.setPosition(x, y - 36).setFlipX(way < 0).setRotation(way * this.seconds * 21);
+    this.telegraphs.fillStyle(0x000000, 0.35).fillEllipse(x, y, 22, 10);
+    // A glint behind it, so that it can be seen coming in the dark.
+    const speed = Math.hypot(b.vx, b.vy);
+    const [ux, uy] = [b.vx / speed, b.vy / speed];
+    for (const [far, alpha] of [[26, 0.3], [48, 0.16], [72, 0.08]]) this.trails.lineStyle(3, 0xd8cdb4, alpha).lineBetween(x, y - 36, x - ux * far, y - 36 - uy * far);
   }
 
   /** A coal with a ragged tail, and the light it throws on the floor. */
@@ -333,7 +389,7 @@ export class DungeonScene extends Phaser.Scene {
         if (phase !== 'windup') return;
         const [ux, uy] = [Math.cos(e.facing), Math.sin(e.facing)];
         const wide = (e.radius + def.reach + 0.1) * TILE;
-        const long = def.speed! * def.active * TILE;
+        const long = (def.pounce ? e.burst : def.speed!) * def.active * TILE;
         const corner = (along: number, side: number) => new Phaser.Math.Vector2(x + ux * along - uy * wide * side, y + uy * along + ux * wide * side);
         g.fillStyle(0x8c1108, 0.12).fillPoints([corner(0, 1), corner(long, 1), corner(long, -1), corner(0, -1)], true);
         g.fillStyle(0xb0200f, 0.1 + 0.2 * strength).fillPoints([corner(0, 1), corner(long * strength, 1), corner(long * strength, -1), corner(0, -1)], true);
@@ -410,6 +466,23 @@ export class DungeonScene extends Phaser.Scene {
       this.fixtures.open(ev.id);
       this.showSecret();
       this.cameras.main.shake(ev.kind === 'gate' ? 1600 : 320, ev.kind === 'gate' ? 0.0016 : 0.008);
+    } else if (ev.type === 'locked') {
+      // The clang comes when they reach the floor.
+      this.time.delayedCall(220, () => {
+        for (const b of this.session.dungeon.barriers) {
+          if (b.kind !== 'bars' || b.roomId !== ev.roomId) continue;
+          for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) this.effects.thud(x + 0.5, y + 0.5, 6);
+        }
+        this.cameras.main.shake(260, 0.006);
+      });
+    } else if (ev.type === 'rise') {
+      const who = this.session.state.enemies.find((e) => e.id === ev.actorId)!;
+      if (dropsIn(who, this.fixtures.inWater(ev))) {
+        this.time.delayedCall(RISE_TIME * 980, () => {
+          this.effects.thud(ev.x, ev.y);
+          this.audio.play('stepHeavy', ev, 1.6);
+        });
+      }
     } else if (ev.type === 'broadside') {
       this.cameras.main.shake(500, 0.004);
     } else if (ev.type === 'mimic') {

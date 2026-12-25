@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { anchorAt, attackOf } from '../../sim/combat';
 import { RARITY_IDS } from '../../sim/data/arms';
 import { NOTES, type NoteId } from '../../sim/data/notes';
-import { type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
+import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
 import { TAU } from '../../sim/math';
 import { bladeAt, spikesAt } from '../../sim/traps';
 import type { Chest, ClassId, Drop, Entity, WorldState } from '../../sim/types';
@@ -28,6 +28,20 @@ interface Standing {
   shadow: Phaser.GameObjects.Image;
 }
 
+/** What falls across one doorway of a room that locks. */
+interface Bars {
+  roomId: number;
+  images: Phaser.GameObjects.Image[];
+  /** 0 when up out of sight, 1 when down. */
+  down: number;
+  falling: number;
+  y: number[];
+}
+/** Seconds the bars take to come down, and to be hauled up; and how far up they go, in pixels. */
+const FALL = 0.24;
+const HAUL = 1.3;
+const HUNG = 104;
+
 /** Something on the floor: its picture, the light it catches, and the shaft that marks the better sorts from across a room. */
 interface Lying {
   parts: Phaser.GameObjects.Image[];
@@ -41,6 +55,9 @@ export class Fixtures {
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
   private readonly chests = new Map<number, Standing>();
   private readonly gates = new Map<number, Phaser.GameObjects.Image>();
+  private readonly bars: Bars[] = [];
+  /** All that was put up when the level was, and comes down with it. */
+  private readonly fixed: Phaser.GameObjects.GameObject[] = [];
   private readonly cracks: Phaser.GameObjects.Graphics;
   private readonly hatch: Phaser.GameObjects.Image | null = null;
   private readonly hatchGlow: Phaser.GameObjects.Image | null = null;
@@ -63,25 +80,28 @@ export class Fixtures {
     for (const b of d.barriers) {
       if (b.kind === 'gate') this.gates.set(b.id, this.prop('gate0', ((b.x0 + b.x1 + 1) / 2) * TILE, (b.y1 + 0.62) * TILE));
     }
-    this.cracks = scene.add.graphics().setDepth(DEPTH.wallDecor);
+    for (const b of d.barriers) if (b.kind === 'bars') this.hangBars(b);
+    this.cracks = this.fix(scene.add.graphics().setDepth(DEPTH.wallDecor));
     this.drawCracks();
 
     if (d.exit) {
       const [x, y] = [d.exit.x * TILE, d.exit.y * TILE];
       this.hatch = this.prop('hatch0', x, y).setDepth(DEPTH.flat);
-      this.hatchGlow = scene.add
-        .image(x, y - 4, 'mist')
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setTint(0x4f9aa0)
-        .setDepth(DEPTH.overlay - 5)
-        .setScale(0.8, 0.5)
-        .setVisible(false);
+      this.hatchGlow = this.fix(
+        scene.add
+          .image(x, y - 4, 'mist')
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0x4f9aa0)
+          .setDepth(DEPTH.overlay - 5)
+          .setScale(0.8, 0.5)
+          .setVisible(false),
+      );
     }
 
     for (const n of d.notes) {
       const [x, y] = [n.x * TILE, n.y * TILE];
-      const image = scene.add.image(x, y, 'writings', `${NOTES[n.id].look}0`).setOrigin(0.5, FEET).setScale(SPRITE_SCALE * 1.15).setDepth(DEPTH.flat + 1);
-      const glint = scene.add.image(x, y - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe6b0).setScale(0.7, 0.5).setDepth(DEPTH.overlay - 6);
+      const image = this.fix(scene.add.image(x, y, 'writings', `${NOTES[n.id].look}0`).setOrigin(0.5, FEET).setScale(SPRITE_SCALE * 1.15).setDepth(DEPTH.flat + 1));
+      const glint = this.fix(scene.add.image(x, y - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe6b0).setScale(0.7, 0.5).setDepth(DEPTH.overlay - 6));
       this.notes.push({ id: n.id, image, glint, secret: inSecret(d, n.x, n.y) });
     }
 
@@ -97,22 +117,73 @@ export class Fixtures {
       }
       const [x, y] = [((t.x0 + t.x1) / 2) * TILE, t.y0 * TILE];
       // The groove it has worn in the floor says where not to stand.
-      scene.add.rectangle(x, y, (t.x1 - t.x0 + 0.9) * TILE, 5, 0x050403, 0.55).setDepth(DEPTH.decal);
-      const image = scene.add
-        .image(x, y - PIVOT * RISE * TILE, 'props', 'blade3')
+      this.fix(scene.add.rectangle(x, y, (t.x1 - t.x0 + 0.9) * TILE, 5, 0x050403, 0.55).setDepth(DEPTH.decal));
+      const image = this.prop('blade3', x, y - PIVOT * RISE * TILE)
         .setOrigin(0.5, (512 * FEET - PIVOT * RISE * ART_PPM) / 512)
-        .setScale(SPRITE_SCALE)
         .setDepth(y + 1);
-      const shadow = scene.add.image(x, y, 'shadow').setDisplaySize(62, 18).setDepth(DEPTH.decal + 1);
+      const shadow = this.fix(scene.add.image(x, y, 'shadow').setDisplaySize(62, 18).setDepth(DEPTH.decal + 1));
       this.blades.set(t.id, { image, shadow });
     }
 
-    this.balls = scene.add.graphics().setDepth(DEPTH.overlay - 2);
-    this.chain = scene.add.graphics();
+    this.balls = this.fix(scene.add.graphics().setDepth(DEPTH.overlay - 2));
+    this.chain = this.fix(scene.add.graphics());
+  }
+
+  private fix<T extends Phaser.GameObjects.GameObject>(thing: T): T {
+    this.fixed.push(thing);
+    return thing;
   }
 
   private prop(frame: string, x: number, y: number): Phaser.GameObjects.Image {
-    return this.scene.add.image(x, y, 'props', frame).setOrigin(0.5, FEET).setScale(SPRITE_SCALE).setDepth(y);
+    return this.fix(this.scene.add.image(x, y, 'props', frame).setOrigin(0.5, FEET).setScale(SPRITE_SCALE).setDepth(y));
+  }
+
+  /** Takes the whole lot down, for another level to be put up. */
+  destroy(): void {
+    this.clear();
+    for (const id of [...this.drops.keys()]) this.lift(id);
+    for (const view of this.anchors.values()) {
+      view.image.destroy();
+      view.shadow.destroy();
+    }
+    for (const thing of this.fixed) {
+      this.scene.tweens.killTweensOf(thing);
+      thing.destroy();
+    }
+  }
+
+  private hangBars(b: Barrier): void {
+    const across = b.x1 > b.x0;
+    const bars: Bars = { roomId: b.roomId!, images: [], down: 0, falling: 0, y: [] };
+    for (let ty = b.y0; ty <= b.y1; ty++) {
+      for (let tx = b.x0; tx <= b.x1; tx++) {
+        const [x, y] = [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
+        // The slot they drop into is there for anyone who looks where they are going.
+        this.fix(this.scene.add.rectangle(x, y, across ? TILE : 7, across ? 7 : TILE, 0x050403, 0.7).setDepth(DEPTH.decal));
+        for (let i = 0; i < 4; i++) {
+          const off = (i - 1.5) * 14;
+          this.fix(this.scene.add.ellipse(x + (across ? off : 0), y + (across ? 0 : off), 6, 5, 0x000000, 0.9).setStrokeStyle(1, 0x5d5346, 0.55).setDepth(DEPTH.decal));
+        }
+        bars.images.push(this.fix(this.scene.add.image(x, y, 'ironwork', across ? 0 : 1).setOrigin(0.5, FEET).setScale(SPRITE_SCALE).setDepth(y).setVisible(false)));
+        bars.y.push(y);
+      }
+    }
+    this.bars.push(bars);
+  }
+
+  private moveBars(state: WorldState, dt: number): void {
+    for (const b of this.bars) {
+      const locked = state.rooms[b.roomId].locked;
+      if (b.down === (locked ? 1 : 0)) continue;
+      if (locked) {
+        b.falling += dt / FALL;
+        b.down = Math.min(1, b.falling ** 2);
+      } else {
+        b.falling = 0;
+        b.down = Math.max(0, b.down - dt / HAUL);
+      }
+      b.images.forEach((image, i) => image.setVisible(b.down > 0).setY(b.y[i] - (1 - b.down) * HUNG).setAlpha(Math.min(1, b.down * 1.8)));
+    }
   }
 
   private drawCracks(): void {
@@ -143,13 +214,21 @@ export class Fixtures {
     }
   }
 
-  /** Puts everything back as the given state has it. */
-  reset(state: WorldState): void {
+  private clear(): void {
     for (const c of this.chests.values()) {
       c.image.destroy();
       c.shadow.destroy();
     }
     this.chests.clear();
+  }
+
+  /** Puts everything back as the given state has it. */
+  reset(state: WorldState): void {
+    this.clear();
+    for (const b of this.bars) {
+      b.down = b.falling = 0;
+      for (const image of b.images) image.setVisible(false);
+    }
     for (const [id, gate] of this.gates) {
       this.scene.tweens.killTweensOf(gate);
       const b = this.d.barriers[id];
@@ -216,7 +295,7 @@ export class Fixtures {
   open(id: number): void {
     const gate = this.gates.get(id);
     if (!gate) {
-      this.cracks.setVisible(false);
+      if (this.d.barriers[id].kind === 'cracked') this.cracks.setVisible(false);
       return;
     }
     const y = gate.y;
@@ -238,7 +317,7 @@ export class Fixtures {
     if (!view) {
       const [x, y] = [c.x * TILE, c.y * TILE];
       view = {
-        image: this.prop('chest0', x, y + 8),
+        image: this.scene.add.image(x, y + 8, 'props', 'chest0').setOrigin(0.5, FEET).setScale(SPRITE_SCALE).setDepth(y + 8),
         shadow: this.scene.add.image(x, y + 6, 'shadow').setDisplaySize(76, 34).setDepth(y - 1),
       };
       this.chests.set(c.id, view);
@@ -246,7 +325,8 @@ export class Fixtures {
     return view;
   }
 
-  update(state: WorldState, seconds: number, shown: Shown[]): void {
+  update(state: WorldState, seconds: number, dt: number, shown: Shown[]): void {
+    this.moveBars(state, dt);
     for (const c of state.chests) {
       const { image } = this.chestView(c);
       const frame = c.kind === 'fragment' ? (c.open ? 'chest1' : 'chest0') : c.open ? 'chest3' : 'chest2';

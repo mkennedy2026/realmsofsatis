@@ -49,6 +49,8 @@ export class Menu {
   /** Everything read in this run, and how much there is to find. */
   read: readonly NoteId[] = [];
   writings = 0;
+  /** How much of the level has been seen. */
+  rooms = { found: 0, all: 0 };
   /** What you hold and carry, for the inventory. */
   pack: Pack | null = null;
   /** The level being played. */
@@ -195,7 +197,8 @@ export class Menu {
         el('h1', {}, won ? `Level ${this.level.number} cleared` : 'You have fallen'),
         el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. ${CLASSES[settings.classId].name}, difficulty ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
       );
-      if (this.writings) page.append(el('p', {}, `Writings found: ${this.read.length} of ${this.writings}.`));
+      const { found, all } = this.rooms;
+      page.append(el('p', {}, `Rooms found: ${found} of ${all}.${this.writings ? ` Writings found: ${this.read.length} of ${this.writings}.` : ''}`));
       const next = LEVELS[this.level.number];
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       item(won ? 'Play again' : 'Try again', this.on.again, true);

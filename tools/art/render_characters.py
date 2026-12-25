@@ -2,7 +2,7 @@
 Render every clip of every character to trimmed frames.
 
     python3 render_characters.py [name ...]       a name may be narrowed: knight:idle,walk
-                                                  or be one layer: knight_broadsword
+                                                  or be one layer: knight_broadsword, skeleton_trick
 
 It takes hours of processor time. To share it out, start one for each layer, with
 THREADS=1, as many at once as there are cores.
@@ -176,12 +176,13 @@ def render_character(layer, only=None):
     folder.mkdir(parents=True, exist_ok=True)
     index_path = folder / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
-    clips = animations.CLIPS[name]()
+    trick = base == "trick"
+    clips = {"trick": animations.TRICKS[name]()} if trick else animations.CLIPS[name]()
     for clip, poses in clips.items():
         if only and clip not in only:
             continue
         kit.reset(samples=SAMPLES)
-        if name in arms.CARRIES:
+        if trick or name in arms.CARRIES:
             # Three times as fast, and at the size of a sprite nobody can tell.
             bpy.context.scene.cycles.denoising_quality = "FAST"
             bpy.context.scene.cycles.denoising_prefilter = "NONE"
@@ -194,8 +195,8 @@ def render_character(layer, only=None):
         rig = characters.CAST[name]()
         dirs = 8 if clip == "death" else DIRS
         table = None
-        if name in arms.CARRIES:
-            if base:
+        if trick or name in arms.CARRIES:
+            if base and not trick:
                 cut_out(rig, arms.hold(rig, base))
             table = Snug(rig, dirs, animations.SCALE[name])
         else:

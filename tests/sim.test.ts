@@ -4,7 +4,7 @@ import { strike } from '../src/sim/combat';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import type { DifficultyId } from '../src/sim/data/difficulty';
 import { CHARGE, ENEMIES, SLAM, SWEEP } from '../src/sim/data/enemies';
-import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
+import { buildKeep } from './keep';
 import { regionsOf } from '../src/sim/dungeon/regions';
 import { isFloorTile, type Dungeon } from '../src/sim/dungeon/types';
 import { Nav } from '../src/sim/nav';
@@ -37,7 +37,7 @@ function tap(input: PlayerInput): () => PlayerInput {
 }
 
 describe('Dutches Dungeon', () => {
-  const d = buildDutchesDungeon();
+  const d = buildKeep();
   const map = new CollisionMap(d); // every door open
   const nav = new Nav(map);
   const start = d.playerSpawns[0];
@@ -86,7 +86,7 @@ describe('walls', () => {
   });
 
   it('are never entered by anyone during a long, chaotic fight', () => {
-    const sim = new Simulation(buildDutchesDungeon(), 7);
+    const sim = new Simulation(buildKeep(), 7);
     const p = sim.addPlayer('p1');
     const bot = makeBot(sim, 'p1');
     let seed = 3;
@@ -439,7 +439,7 @@ describe('fighting', () => {
         return new CollisionMap(b.build()).clearShot(6, 10, 14, 10);
       };
       expect([shootOver(null), shootOver('table'), shootOver('pillar')]).toEqual([true, true, false]);
-      expect(new CollisionMap(buildDutchesDungeon()).clearShot(31, 40, 12, 36)).toBe(false);
+      expect(new CollisionMap(buildKeep()).clearShot(31, 40, 12, 36)).toBe(false);
     });
 
     it('backs away when you close in, and can still be caught', () => {
@@ -610,7 +610,7 @@ describe('fighting', () => {
 
 describe('ready for multiplayer', () => {
   it('runs four players at once', () => {
-    const sim = new Simulation(buildDutchesDungeon(), 5);
+    const sim = new Simulation(buildKeep(), 5);
     for (const id of ['a', 'b', 'c', 'd']) sim.addPlayer(id);
     for (let i = 0; i < 120; i++) {
       sim.step({ a: { ...still(), moveY: -1 }, b: { ...still(), moveX: 1 }, c: still(), d: { ...still(), moveX: -1 } });
@@ -624,13 +624,13 @@ describe('ready for multiplayer', () => {
 
   it('gives the same result from the same seed and inputs, even after a save and load', () => {
     const play = (restoreAt: number) => {
-      let sim = new Simulation(buildDutchesDungeon(), 11);
+      let sim = new Simulation(buildKeep(), 11);
       sim.addPlayer('p1');
       let bot = makeBot(sim, 'p1');
       for (let tick = 0; tick < 60 * 25; tick++) {
         if (tick === restoreAt) {
           const saved = JSON.parse(JSON.stringify(sim.state));
-          sim = new Simulation(buildDutchesDungeon(), 999);
+          sim = new Simulation(buildKeep(), 999);
           sim.restore(saved);
           bot = makeBot(sim, 'p1');
         }
@@ -647,7 +647,7 @@ describe('balance', () => {
     const results: string[] = [];
     let won = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const sim = new Simulation(buildDutchesDungeon(), seed);
+      const sim = new Simulation(buildKeep(), seed);
       const p = sim.addPlayer('p1');
       const bot = makeBot(sim, 'p1');
       let tick = 0;

@@ -18,8 +18,9 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 | Drink a flask | `Q` |
 | Open a chest or door, take a thing, read a note | `E` or `F` |
 | Inventory | `I` or `B` |
+| Map | `M` or `G`. On a touch screen, tap the map in the corner |
 | Pause | `P` or `Esc` |
-| Sound on or off | `M` |
+| Sound on or off | `N` |
 
 Every key can be changed under Controls and sound in the menu. On a touch screen there is a
 thumb stick and buttons: enough to try the game, but it is designed for
@@ -27,6 +28,9 @@ keyboard and mouse.
 
 Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
 hall, put him down and take the stair below. Clearing a room gives back some health.
+
+The dungeon is put together anew for every game: seventeen rooms in different shapes. You
+do not have to see them all, but it pays to.
 
 | Class | Strike | Hold to strike hard | In place of the shield | Heals with |
 | --- | --- | --- | --- | --- |
@@ -45,6 +49,11 @@ ward or a kick is ready again.
 - **Flasks.** Three, on the middle difficulty. A hit while drinking stops you.
 - **Chests.** They stay shut while the room is guarded. Some hold a piece of the key,
   some a choice of boons, and one is not a chest.
+- **Gates.** In three of the rooms, and in the captain's hall, iron bars drop behind you.
+  They lift when everyone inside is dead. The rest of them come when the first are nearly done for.
+- **Exploring.** The map shows what you have seen, and marks chests nobody has opened. Every
+  room you find improves what the captain leaves behind, and finding them all is
+  always worth a legendary.
 - **Traps.** Spikes rattle before they rise. Blades can be rolled under. Both hurt foes.
 - **Scrolls and notes.** Nine of them, with the story of the place and some advice. The
   pause menu keeps what you have read.
@@ -61,12 +70,14 @@ ward or a kick is ready again.
 
 What you will meet:
 
-- **Skeleton**: slow and brittle, dangerous in numbers.
-- **Bandit**: quick, circles you, darts in and out.
-- **Crossbowman**: keeps his distance. Pillars and shields stop his bolts, and a
-  parry sends them back.
-- **Armored knight**: very hard to hurt from the front, unless with a heavy blow.
-- **Drowned sailor**: rises out of the water and drags you in with a boathook.
+- **Skeleton**: brittle, but they spread out to get round you, and leap at anyone who backs away.
+- **Bandit**: circles you, darts in and out, throws a hatchet if you keep off, and runs to
+  his friends when he is badly hurt.
+- **Crossbowman**: keeps his distance and does not stand still. Pillars and shields stop his
+  bolts, and a parry sends them back.
+- **Armored knight**: very hard to hurt from the front, unless with a heavy blow. He keeps to
+  his post, and puts his shoulder down and charges if you shoot at him. Let him meet a wall.
+- **Drowned sailor**: follows you under the water, comes up beside you, and goes back when you leave it.
 - **The Flying Dutchman**: holds the Captain's Hall. The cutlass can be parried, the
   anchor cannot. Stand close when he whirls it, and step aside when he throws it.
 
@@ -90,7 +101,9 @@ src/
     world.ts      Simulation: takes everyone's input, advances one tick, returns events
     combat.ts     swings, shields, armour, stagger
     player.ts     movement and actions for a player
-    ai.ts         enemy behaviour (rush, skirmish, heavy, archer, boss, captain)
+    ai.ts         how each kind of foe fights
+    bosses.ts     the Dutchman and the Warlord
+    senses.ts     what foes can see and reach
     loot.ts       chests, boons, the key and the doors it opens
     items.ts      making items, checking them, and what holding them does to a class
     gear.ts       what foes leave behind, the bag, and changing what is in your hands
@@ -98,8 +111,11 @@ src/
     collision.ts  walls and furniture
     nav.ts        path finding
     input.ts      checks every input before the rules see it
+    dice.ts       chance that can be repeated from a seed
     data/         classes, enemies, arms, names, boons, notes and difficulty levels
-    dungeon/      map format, a small map builder, and the levels
+    dungeon/      map format, a small map builder, the levels, and how one is generated:
+                  shapes.ts (rooms), layout.ts (where they go), site.ts (furnishing),
+                  kinds.ts (what each room is), dutches.ts (the level itself)
   net/        Session: the only thing the client talks to
   client/     Phaser: drawing, lighting, HUD, input; the menu; sound
 tools/art/    Blender scripts that model and render every figure and prop
@@ -135,9 +151,12 @@ room. A foe can have several attacks (`moves`), shaped as an arc, a slam, a char
 One that chooses between them wants its own `style` in `sim/ai.ts`; see the Dutchman,
 and the Warlord of 1.1.0, who is still there but stands in no level.
 
-**A new level.** Write a function like the one in `sim/dungeon/dutches.ts`, which makes
-the map with a handful of calls (`room`, `carve`, `prop`, `water`, `chest`, `note`,
-`spikes`, `enemy`), and name it in `sim/dungeon/levels.ts`.
+**A new kind of room.** Add it to `sim/dungeon/kinds.ts`: its name, the shapes it may take,
+and a function that furnishes it. `npm test` builds two dozen dungeons and checks that everything in
+them can be reached; `DUNGEONS=500 npx vitest run tests/generate.test.ts` checks more.
+
+**A new level.** Write a function that takes a seed and returns a map, like the one in
+`sim/dungeon/dutches.ts`, and name it in `sim/dungeon/levels.ts`.
 
 **A new weapon, shield, focus or quiver.** Add it to `BASES` in `sim/data/arms.ts` and model
 it in `tools/art/arms.py`: in `BUILD`, in the same place in the order, in `CARRIES`, and in
@@ -173,6 +192,7 @@ python3 render_characters.py   # every character and all they carry; hours on a 
 python3 pack.py
 python3 render_portraits.py    # the title screen
 python3 render_arms.py         # weapons and offhands, for the menus and the floor
+python3 render_ironwork.py     # the bars that drop, and the bandits' hatchet
 ```
 
 The scripts that modelled what is new in 1.2.0 (the Dutchman, his anchor, the sailor,
@@ -182,8 +202,7 @@ would overwrite `props` with a set that lacks them.
 
 ## Not in this version
 
-Levels 2 to 5, online play, saving a game in progress, a lobby or a shop, and
-generated dungeons.
+Levels 2 to 5, online play, saving a game in progress, and a lobby or a shop.
 
 ## Credits
 

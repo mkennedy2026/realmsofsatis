@@ -6,6 +6,9 @@ import { kitOf } from './items';
 import { angleDiff, dist } from './math';
 import type { Actor, EnemyState, Entity, PlayerState, SimEvent } from './types';
 
+/** Seconds for which someone who has been struck will follow whoever did it anywhere. */
+const GRUDGE = 6;
+
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
 export function attackOf(e: Entity): AttackDef {
@@ -163,6 +166,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     target.targetId = attacker.id;
     target.unseen = 0;
   }
+  target.grudge = GRUDGE;
   let damage = def.damage * (armored ? 1 - enemy.frontArmor * (1 - (def.crush ?? 0)) : 1);
   const kit = attacker.kind === 'player' ? kitOf(attacker) : null;
   if (attacker.kind === 'player' && kit) {

@@ -1,11 +1,13 @@
 /** One actor on screen: its animated figure and the shadow at its feet. */
 import Phaser from 'phaser';
-import { FADE_TIME, RISE_TIME } from '../../sim/ai';
+import { RISE_TIME, SINK_TIME } from '../../sim/ai';
+import { FADE_TIME } from '../../sim/bosses';
+import { attackOf, attackPhase } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { dist } from '../../sim/math';
 import type { Entity, PlayerState, Slot } from '../../sim/types';
 import { RISE, SPRITE_SCALE, TILE } from '../config';
-import { frameName, heldSheet, sheetOf } from './frames';
+import { frameName, heldSheet, sheetOf, sheetWith } from './frames';
 import type { Wardrobe } from './wardrobe';
 
 /** Rough height of each figure in metres, for placing health bars. */
@@ -17,6 +19,26 @@ export function headHeight(e: Entity): number {
 
 /** Pixels of leg that wading hides. */
 const WADE = 9;
+/** How high a leap goes, and from how high up an ambush drops, in pixels. */
+const LEAP = 34;
+const ROOF = 260;
+/** How far into coming out of hiding the living let go of the ceiling. */
+const LETS_GO = 0.45;
+
+/** The dead climb out of the ground. The living wait overhead. */
+export const dropsIn = (e: Entity, inWater: boolean): boolean => e.kind === 'enemy' && !inWater && e.type !== 'skeleton' && e.type !== 'sailor';
+
+/** How far off the ground someone is, in pixels. */
+function height(e: Entity, inWater: boolean): number {
+  if (e.kind !== 'enemy') return 0;
+  if (e.action === 'rise' && dropsIn(e, inWater)) {
+    const t = Math.max(0, Math.min(1, e.actionTime / RISE_TIME) - LETS_GO) / (1 - LETS_GO);
+    return ROOF * (1 - t * t);
+  }
+  if (e.action !== 'attack' || (e.type !== 'skeleton' && e.type !== 'mimic') || attackOf(e).shape !== 'charge') return 0;
+  const { phase, progress } = attackPhase(attackOf(e), e.actionTime);
+  return phase === 'active' ? Math.sin(progress * Math.PI) * LEAP : 0;
+}
 
 export class ActorView {
   private readonly sprite: Phaser.GameObjects.Sprite;
@@ -33,6 +55,7 @@ export class ActorView {
   /** Whether some of it is hidden under water at the moment. */
   private wet = false;
   private flash = 0;
+  private away = false;
   private lastFrame = '';
 
   constructor(
@@ -59,23 +82,38 @@ export class ActorView {
     this.flash = 0.09;
   }
 
+  /** Off the screen altogether, and not worth another thought. */
+  hide(): void {
+    if (this.away) return;
+    this.away = true;
+    for (const part of [...this.layers, this.shadow, this.aura, this.ring]) part?.setVisible(false);
+  }
+
   update(e: Entity, pos: { x: number; y: number }, seconds: number, dt: number, inWater = false): void {
+    if (this.away) {
+      this.away = false;
+      this.shadow.setVisible(true);
+      this.aura?.setVisible(true);
+    }
     const x = pos.x * TILE;
     const y = pos.y * TILE;
+    const up = height(e, inWater);
     const frame = frameName(e, seconds);
     if (frame !== this.lastFrame) {
-      this.sprite.setFrame(frame);
+      const sheet = sheetWith(e, frame);
+      if (this.sprite.texture.key === sheet) this.sprite.setFrame(frame);
+      else this.sprite.setTexture(sheet, frame);
       this.lastFrame = frame;
     }
     const dead = e.action === 'dead';
     // Bodies lie flat: the living walk over them.
     const stepping = e.kind === 'player' && e.action === 'roll' && CLASSES[e.classId].roll.step === true;
     this.solid = stepping ? 0.12 : e.action === 'vanish' ? Math.max(0, 1 - e.actionTime / FADE_TIME) : Math.min(1, this.solid + dt * (e.kind === 'player' ? 9 : 5));
-    const under = e.action === 'sunk' ? 1 : e.action === 'rise' ? 1 - Math.min(1, e.actionTime / RISE_TIME) ** 0.7 : 0;
+    const under = e.action === 'sunk' ? 1 : e.action === 'rise' && !dropsIn(e, inWater) ? 1 - Math.min(1, e.actionTime / RISE_TIME) ** 0.7 : e.action === 'sink' ? Math.min(1, e.actionTime / SINK_TIME) : 0;
     // Water hides the feet: draw the figure lower, and cut off what is below the surface.
     const sink = Math.round(under * HEIGHT[sheetOf(e)] * RISE * TILE + (inWater && !dead && e.action !== 'roll' ? WADE : 0));
     const depth = dead ? y - TILE : y;
-    for (const l of this.layers) l.setPosition(x, y + sink).setDepth(depth).setAlpha(this.solid).setVisible(e.action !== 'sunk' && this.solid > 0);
+    for (const l of this.layers) l.setPosition(x, y + sink - up).setDepth(depth).setAlpha(this.solid * (up > LEAP ? Math.min(1, ((ROOF - up) / ROOF) * 3) : 1)).setVisible(e.action !== 'sunk' && this.solid > 0);
     if (e.kind === 'player') this.arm(e, frame, depth);
     if (sink || this.wet) {
       // Afresh each time: Phaser trims what it was told to the frame of the moment, and would trim that again for the next.
@@ -86,7 +124,9 @@ export class ActorView {
       this.wet = sink > 0;
     }
     this.shadow.setPosition(x, y + 2).setDepth(dead ? y - TILE - 1 : y - 1);
-    this.shadow.setAlpha(dead ? Math.max(0, 0.6 - e.actionTime) : 0.8 * this.solid * (1 - under));
+    // The higher they are the fainter it is, but it is there before they are.
+    const overhead = up > LEAP ? 0.25 + 0.75 * Math.min(1, e.actionTime / RISE_TIME) : 1 - up / 100;
+    this.shadow.setAlpha(dead ? Math.max(0, 0.6 - e.actionTime) : 0.8 * this.solid * (1 - under) * overhead);
     this.aura
       ?.setPosition(x, y - 44)
       .setDepth(y - 0.4)

@@ -84,13 +84,19 @@ export interface EnemySpawn {
   y: number;
   roomId: number;
   facing: number;
+  /** In a room that locks: hidden until then, and comes out with the first (1) or the second (2) half. */
+  wave?: number;
+  /** Where it walks to and fro while it has nothing better to do. */
+  beat?: { x: number; y: number }[];
 }
 
 /** Closes a passage until something opens it: a tile rectangle, inclusive. */
 export interface Barrier {
   id: number;
-  /** gate: needs the whole key. cracked: falls to a heavy blow. */
-  kind: 'gate' | 'cracked';
+  /** gate: needs the whole key. cracked: falls to a heavy blow. bars: stand open until their room locks. */
+  kind: 'gate' | 'cracked' | 'bars';
+  /** bars: the room they lock. gate: the room it is reached from. */
+  roomId?: number;
   x0: number;
   y0: number;
   x1: number;
@@ -102,8 +108,12 @@ export interface ChestSpot {
   x: number;
   y: number;
   roomId: number;
-  /** A secret spot always holds treasure, and never a key fragment or a mimic. */
-  use: 'any' | 'secret';
+  /**
+   * key:    a piece of the key.
+   * secret, prize: treasure, never a mimic.
+   * any:    whatever is left. If no spot is marked for the key, its pieces lie in these.
+   */
+  use: 'any' | 'key' | 'prize' | 'secret';
 }
 
 /** Hurts anyone in it, friend or foe, on a steady beat. Tile rectangle, inclusive. */
@@ -127,6 +137,8 @@ export interface NoteSpot {
 }
 
 export interface Dungeon {
+  /** Building the same level from the same seed gives this same map. */
+  seed: number;
   width: number;
   height: number;
   /** Row major, width * height. */
