@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0 (2026-12-25)
+
+- Loadouts. Each class chooses one of three weapons and one of three things for the other
+  hand on the title screen: shields for the knight and the paladin, a focus for the mage,
+  a quiver for the archer.
+- Weight. Heavier things make you walk and dodge slower, spend more stamina and get it
+  back later. Lighter things do the opposite.
+- Foes sometimes leave a weapon or an offhand where they fall. Its stats, its weight and
+  its name are rolled for it alone, and it is common, uncommon, rare or legendary.
+  Everything above common has something special about it.
+- An inventory, on `I` or `B`: twelve places, each thing set against what is in your
+  hands, to equip or to drop.
+- What you equip is what you see: every weapon, shield, focus and quiver is drawn on your
+  character in every move, on the title screen and in the inventory.
+- Fixed: anyone walking through water lost slivers of their picture at the edges.
+- The way into the dungeon is one large button at the foot of the title screen. The sound
+  sliders have moved to the controls page.
+
 ## 1.3.0 (2026-12-25)
 
 - Three new classes, chosen on the title screen: the paladin (mace, shield, and a

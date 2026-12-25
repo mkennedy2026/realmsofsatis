@@ -1,4 +1,7 @@
 /** Numbers shared by everything that draws. The simulation works in metres. */
+import { BASE_IDS, type BaseId } from '../sim/data/arms';
+import type { ClassId, Rarity } from '../sim/types';
+
 export const TILE = 56;
 /** Art is rendered this much denser than the world grid (see tools/art). */
 export const ART_SCALE = 1.34;
@@ -7,6 +10,14 @@ export const SPRITE_SCALE = 1 / ART_SCALE;
 /** How tall walls are drawn, and the low lip left where a wall would hide the floor. */
 export const WALL_H = 72;
 export const WALL_LOW = 14;
+
+/** arms.webp has a picture for each of BASES, in order, and then one of the paladin's heater, which is painted another way. */
+export const ARMS_COLUMNS = 7;
+export const ARMS_ROWS = Math.ceil((BASE_IDS.length + 1) / ARMS_COLUMNS);
+/** Which of them shows this to someone of this class. */
+export const armsPicture = (base: BaseId, classId: ClassId): number => (base === 'heater' && classId === 'paladin' ? BASE_IDS.length : BASE_IDS.indexOf(base));
+/** Muted, as everything here is, and always beside the word itself. The menu's own copy is in menu.css. */
+export const RARITY_COLORS: Record<Rarity, number> = { common: 0xb9ad97, uncommon: 0x8aa873, rare: 0x7fa3c7, legendary: 0xd2964a };
 
 export const DEPTH = {
   ground: 0,

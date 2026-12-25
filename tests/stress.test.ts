@@ -48,7 +48,7 @@ describe('stress', () => {
           inputs[p.playerId] =
             random() < 0.6
               ? bots[p.playerId]()
-              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4, dodge: random() < 0.15, drink: random() < 0.1, use: random() < 0.3, choose: Math.floor(random() * 5) - 1 };
+              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4, dodge: random() < 0.15, drink: random() < 0.1, use: random() < 0.3, choose: Math.floor(random() * 5) - 1, order: random() < 0.5 ? null : { act: random() < 0.8 ? 'equip' : 'drop', item: Math.floor(random() * 30) } };
         }
         const problem = broken(sim, sim.step(inputs));
         if (problem) throw new Error(`seed ${seed}: ${problem}`);

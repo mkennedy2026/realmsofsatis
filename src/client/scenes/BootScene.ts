@@ -1,11 +1,12 @@
 /** Loads the art. A dropped download is tried again; the game never starts with pieces missing. */
 import Phaser from 'phaser';
-import { settings } from '../settings';
+import { outfitSheets } from '../render/frames';
+import { settings, startingGear } from '../settings';
 
-/** Of the classes, only the one last played: the others are fetched when they are picked (see DungeonScene.fetchClass). */
-const ATLASES = [settings.classId as string, 'skeleton', 'bandit', 'crossbow', 'armored', 'mimic', 'sailor', 'dutchman', 'anchor', 'props', 'writings'];
+/** Of the classes and their arms, only what was last played: the rest is fetched when it is picked (see Wardrobe). */
+const ATLASES = [...outfitSheets(settings.classId, startingGear(settings.classId)), 'skeleton', 'bandit', 'crossbow', 'armored', 'mimic', 'sailor', 'dutchman', 'anchor', 'props', 'writings'];
 const IMAGES = ['floor_flagstone', 'floor_planks', 'floor_earth', 'wall_cap', 'wall_face'];
-const SHEETS = { flame: { frameWidth: 56, frameHeight: 88 }, blood: { frameWidth: 128, frameHeight: 128 } };
+const SHEETS = { arms: { frameWidth: 128, frameHeight: 128 }, flame: { frameWidth: 56, frameHeight: 88 }, blood: { frameWidth: 128, frameHeight: 128 } };
 const TRIES = 4;
 
 export class BootScene extends Phaser.Scene {

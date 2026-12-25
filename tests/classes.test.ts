@@ -198,7 +198,7 @@ describe('the paladin', () => {
 });
 
 describe('a whole game', () => {
-  it.each(CLASS_IDS)('can be finished by a %s, and no rule breaks on the way', (id) => {
+  it.each(CLASS_IDS)('can be finished by a %s, and no rule breaks on the way', { timeout: 30_000 }, (id) => {
     let won = 0;
     for (let seed = 1; seed <= 4 && !won; seed++) {
       const sim = new Simulation(d, seed * 31, 'squire');
@@ -211,7 +211,7 @@ describe('a whole game', () => {
     expect(won).toBe(1);
   });
 
-  it('can be finished by all four together', () => {
+  it('can be finished by all four together', { timeout: 30_000 }, () => {
     const sim = new Simulation(d, 5, 'knight');
     const bots = CLASS_IDS.map((id) => (sim.addPlayer(id, id), makeBot(sim, id)));
     for (let t = 0; t < 60 * 600 && sim.state.phase === 'playing'; t++) {

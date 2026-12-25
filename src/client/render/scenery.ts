@@ -68,6 +68,7 @@ function makeRipple(scene: Phaser.Scene): void {
 
 export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
   makeSpot(scene, 'glow', 128, 'rgba(255,150,60,0.55)', 'rgba(255,110,30,0)');
+  makeSpot(scene, 'shine', 128, 'rgba(255,255,255,0.5)', 'rgba(255,255,255,0)'); // the same without a colour of its own
   if (!scene.anims.exists('burn')) {
     scene.anims.create({ key: 'burn', frames: scene.anims.generateFrameNumbers('flame', { start: 0, end: 9 }), frameRate: 14, repeat: -1 });
   }

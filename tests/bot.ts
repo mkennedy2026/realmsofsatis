@@ -3,13 +3,15 @@
  * out bugs that only show up over a whole game, and to judge difficulty.
  */
 import { attackOf, attackPhase, hidden } from '../src/sim/combat';
-import { CLASSES } from '../src/sim/data/classes';
+import { BASES, usable } from '../src/sim/data/arms';
 import { ENEMIES } from '../src/sim/data/enemies';
+import { BAG } from '../src/sim/gear';
+import { kitOf, statOf } from '../src/sim/items';
 import { FRAGMENTS } from '../src/sim/loot';
 import { Nav } from '../src/sim/nav';
 import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
-import { NO_INPUT, type EnemyState, type PlayerInput } from '../src/sim/types';
+import { NO_INPUT, type EnemyState, type Item, type PlayerInput } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
 
 export interface Skill {
@@ -20,18 +22,28 @@ export interface Skill {
   parry?: boolean;
   drink?: boolean;
   heavy?: boolean;
+  /** Picks up what foes leave and puts on what is better. */
+  loot?: boolean;
+}
+
+/** A rough idea of how good something is, to compare two for the same hand. */
+function merit(item: Item): number {
+  const stats = (['might', 'pace', 'guard', 'timing', 'ward', 'cold', 'recall'] as const).reduce((product, s) => product * statOf(item, s), 1);
+  return stats * (1 + 0.05 * item.traits.length) * (1 - 0.01 * (item.weight - BASES[item.base].weight));
 }
 
 export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
-  const { late = 0, roll = true, drink = true, heavy = true } = skill;
+  const { late = 0, roll = true, drink = true, heavy = true, loot = true } = skill;
   const nav = new Nav(sim.map);
   /** When each foe's current attack was first seen, for slow reactions. */
   const noticed = new Map<number, number>();
+  /** Ticks spent going after each thing on the floor, to give up on one that cannot be had. */
+  const tried = new Map<number, number>();
 
   return (): PlayerInput => {
     const me = sim.state.players.find((p) => p.playerId === playerId)!;
     const input: PlayerInput = { ...NO_INPUT, aim: me.facing };
-    const cls = CLASSES[me.classId];
+    const cls = kitOf(me);
     const { roll: rolling, chargeTime, parryWindow, parryWindowHeavy } = cls;
     const block = skill.block !== false && cls.shieldArc > 0;
     const parry = skill.parry === true && cls.shieldArc > 0;
@@ -40,6 +52,8 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const foes = state.enemies.filter((e) => e.action !== 'dead' && !hidden(e));
     if (me.action === 'dead') return input;
     if (me.offer) input.choose = 0;
+    const better = loot && me.bag.find((i) => usable(i.base, me.classId) && merit(i) > merit(me.gear[BASES[i.base].slot]) * 1.02);
+    if (better) input.order = { act: 'equip', item: better.id };
     const gapTo = (e: { x: number; y: number }) => dist(me.x, me.y, e.x, e.y);
     const go = (angle: number) => {
       input.moveX = Math.cos(angle);
@@ -184,6 +198,11 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         else travel(x, y);
         return input;
       };
+      const find = loot && me.bag.length < BAG && state.drops.filter((d) => gapTo(d) < 9 && (tried.get(d.item.id) ?? 0) < 600).sort((a, b) => gapTo(a) - gapTo(b))[0];
+      if (find) {
+        tried.set(find.item.id, (tried.get(find.item.id) ?? 0) + 1);
+        return use(find.x, find.y, 0.5);
+      }
       if (chest) {
         const guard = standing(chest.roomId);
         if (!guard) return use(chest.x, chest.y, 1.3);

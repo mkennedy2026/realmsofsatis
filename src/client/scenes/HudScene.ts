@@ -7,12 +7,16 @@ import { BOONS } from '../../sim/data/boons';
 import { ENEMIES } from '../../sim/data/enemies';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { NOTES as WRITINGS } from '../../sim/data/notes';
+import { BAG } from '../../sim/gear';
+import { kitOf } from '../../sim/items';
 import { FRAGMENTS, inReach } from '../../sim/loot';
 import type { SimEvent } from '../../sim/types';
 import { hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
 import { Menu, type MenuScreen } from '../menu/menu';
-import { settings } from '../settings';
+import { Pack, glance, kindOf } from '../menu/pack';
+import { RARITY_COLORS } from '../config';
+import { settings, startingGear } from '../settings';
 import type { DungeonScene } from './DungeonScene';
 
 const TITLE = 'Cinzel, "Trajan Pro", Georgia, serif';
@@ -28,6 +32,9 @@ const NOTES: Record<string, string> = {
   "The Smugglers' Hoard": 'Nobody has stood here in a hundred years.',
   "The Captain's Hall": 'The Flying Dutchman. His anchor cannot be parried.',
 };
+
+/** The colour of what the use key would do. */
+const USE = '#e3d7bd';
 
 type Screen = MenuScreen | 'none';
 
@@ -57,6 +64,11 @@ export class HudScene extends Phaser.Scene {
   private boons!: Phaser.GameObjects.Text;
   private useHint!: Phaser.GameObjects.Text;
   private keyLabel!: Phaser.GameObjects.Text;
+  private bagLabel!: Phaser.GameObjects.Text;
+  /** Under the name of something on the floor: what it is, against what you hold. */
+  private dropNote!: Phaser.GameObjects.Text;
+  /** Things picked up in this run. The first comes with a word on where it went. */
+  private taken = 0;
 
   constructor() {
     super('hud');
@@ -75,12 +87,14 @@ export class HudScene extends Phaser.Scene {
     this.drinkKey = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
     this.boons = text(12, '#c9b27a', BODY).setLineSpacing(2);
     this.keyLabel = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
-    this.useHint = text(15, '#e3d7bd', BODY).setOrigin(0.5);
+    this.bagLabel = text(12, '#a89d87', BODY).setOrigin(0, 0.5);
+    this.useHint = text(15, USE, BODY).setOrigin(0.5);
+    this.dropNote = text(13, '#c5b9a1', BODY).setOrigin(0.5, 0).setAlign('center');
     this.health = text(12, '#cbbfa6');
     this.foes = text(13, '#cbbfa6').setOrigin(1, 0);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setFontStyle('italic');
-    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
+    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'BAG'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
 
     this.world.events.on('sim', this.onSim, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.world.events.off('sim', this.onSim, this));
@@ -91,6 +105,11 @@ export class HudScene extends Phaser.Scene {
       again: () => void this.play(),
       picked: () => void this.showClass(),
       resume: () => this.resume(),
+      bag: () => this.openBag(),
+      packed: (orders) => {
+        this.resume();
+        this.world.controls.orders.push(...orders);
+      },
       leave: () => {
         this.world.leave();
         this.forget();
@@ -109,6 +128,7 @@ export class HudScene extends Phaser.Scene {
     });
     this.world.controls.onMenuKey = (action) => {
       if (action === 'pause') this.pause();
+      else if (action === 'bag') this.openBag();
       else if (action === 'mute') this.announce('', this.world.toggleSound() ? 'Sound on' : 'Sound off');
     };
     this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.pause());
@@ -120,20 +140,25 @@ export class HudScene extends Phaser.Scene {
     this.shownHp = 1;
     this.discovered.clear();
     this.flaskCount = 0;
+    this.taken = 0;
   }
 
-  /** Puts the class just picked behind the title screen, once its pictures are here. */
+  /** Puts the class and arms just picked behind the title screen, once their pictures are here. */
   private async showClass(): Promise<void> {
     const { classId } = settings;
-    const here = await this.world.fetchClass(classId);
-    if (here && this.screen === 'title' && settings.classId === classId) this.world.leave();
+    const gear = startingGear(classId);
+    const here = await this.world.wardrobe.fetch(classId, gear);
+    const { weapon, offhand } = startingGear(settings.classId);
+    const wanted = settings.classId === classId && weapon.base === gear.weapon.base && offhand.base === gear.offhand.base;
+    if (here && this.screen === 'title' && wanted) this.world.leave();
   }
 
   private async play(): Promise<void> {
     const { classId } = settings;
-    if (!this.world.textures.exists(classId)) {
+    const gear = startingGear(classId);
+    if (!this.world.wardrobe.ready(classId, gear)) {
       this.menu.wait(`Fetching the ${CLASSES[classId].name.toLowerCase()}`);
-      const here = await this.world.fetchClass(classId);
+      const here = await this.world.wardrobe.fetch(classId, gear);
       this.menu.wait('');
       if (!here) return this.menu.say('That did not download. Check your connection and try again.');
       if (this.screen === 'none') return; // pressed twice
@@ -147,6 +172,14 @@ export class HudScene extends Phaser.Scene {
     if (this.screen !== 'none') return;
     this.world.paused = true;
     this.show('pause');
+  }
+
+  private openBag(): void {
+    const me = this.world.me();
+    if ((this.screen !== 'none' && this.screen !== 'pause') || me.action === 'dead' || this.world.session.state.phase !== 'playing') return;
+    this.world.paused = true;
+    this.menu.pack = new Pack(me.classId, me);
+    this.show('bag');
   }
 
   private resume(): void {
@@ -167,7 +200,8 @@ export class HudScene extends Phaser.Scene {
       this.announce(`Key fragment ${ev.count} of ${FRAGMENTS}`, ev.count < FRAGMENTS ? '' : "The key is whole. The captain's door is north of the Bilge.");
     } else if (ev.type === 'denied' && ev.actorId === this.world.me().id) {
       const { fragments } = this.world.session.state;
-      this.announce('', ev.why === 'foes' ? 'It will not open while anything in this room still moves.' : `The lock has three sockets. You have ${fragments} of ${FRAGMENTS} fragments.`);
+      if (ev.why === 'bag') this.announce('', `Your bag is full. Drop something first${this.world.controls.touch ? '' : ` (${hint(settings.bindings, 'bag', this.menu.layout)})`}.`);
+      else this.announce('', ev.why === 'foes' ? 'It will not open while anything in this room still moves.' : `The lock has three sockets. You have ${fragments} of ${FRAGMENTS} fragments.`);
     } else if (ev.type === 'offer' && ev.actorId === this.world.me().id) {
       this.world.paused = true;
       this.menu.offer = ev.options;
@@ -178,6 +212,9 @@ export class HudScene extends Phaser.Scene {
       this.show('note');
     } else if (ev.type === 'boon' && ev.actorId === this.world.me().id) {
       this.announce('', `${BOONS[ev.id].name}. ${BOONS[ev.id].note}`);
+    } else if (ev.type === 'taken' && ev.actorId === this.world.me().id) {
+      const where = this.world.controls.touch ? 'Look in your bag to use it.' : `Press ${hint(settings.bindings, 'bag', this.menu.layout)} to look at it, or to use it.`;
+      this.announce('', `${ev.item.name}. ${kindOf(ev.item)}.${this.taken++ ? '' : ` ${where}`}`);
     } else if (ev.type === 'mimic') {
       this.announce('', 'That is not a chest.');
     } else if (ev.type === 'barrierOpened') {
@@ -244,7 +281,7 @@ export class HudScene extends Phaser.Scene {
       this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 23 * u, barW, 5 * u);
       this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 23 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
       // Under it, for a class with a skill in place of a shield: how soon it can be used again.
-      const { skill } = CLASSES[me.classId];
+      const { skill } = kitOf(me);
       if (skill) {
         const ready = 1 - me.skillRest / skill.rest;
         this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 31 * u, barW + 6 * u, 5 * u);
@@ -289,22 +326,39 @@ export class HudScene extends Phaser.Scene {
       g.lineStyle(1.5 * u, 0x6d6253, 1).strokeCircle(cx, cy, r + 3 * u);
       this.keyLabel.setFontSize(Math.round(13 * u)).setPosition(x + 36 * u, cy).setText(`Key ${state.fragments} of ${FRAGMENTS}`);
     }
+    const { controls } = this.world;
+    const below = y + (key ? 32 : 0) * u;
+    this.bagLabel
+      .setVisible(visible)
+      .setFontSize(Math.round(12 * u))
+      .setPosition(x, below + 8 * u)
+      .setText(`${controls.touch ? '' : `${hint(settings.bindings, 'bag', this.menu.layout)}   `}Bag ${me.bag.length} of ${BAG}`);
     this.boons
       .setVisible(visible)
       .setFontSize(Math.round(12 * u))
-      .setPosition(x, y + (key ? 32 : 0) * u)
+      .setPosition(x, below + 20 * u)
       .setText(me.boons.map((id) => BOONS[id].name).join('\n'));
 
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me.x, me.y) : null;
-    const { controls } = this.world;
     controls.canUse = usable !== null;
-    this.padLabels[4].setText(usable && 'note' in usable ? 'READ' : 'OPEN');
+    this.padLabels[4].setText(usable && 'note' in usable ? 'READ' : usable && 'drop' in usable ? 'TAKE' : 'OPEN');
     const { width, height } = this.scale;
+    const item = usable && 'drop' in usable ? usable.drop.item : null;
+    // On a touch screen the button says what to do, and only a thing on the floor needs naming.
+    const hintY = controls.touch ? touchButtons(width, height, u).use.y - 74 * u : height * 0.68;
+    this.dropNote
+      .setVisible(item !== null)
+      .setFontSize(Math.round(14 * u))
+      .setPosition(width / 2, hintY + 13 * u)
+      .setWordWrapWidth(width - 24 * u)
+      .setText(item ? glance(me.classId, me.gear, item) : '');
+    const keyed = controls.touch ? '' : `${hint(settings.bindings, 'use', this.menu.layout)}   `;
     this.useHint
-      .setVisible(usable !== null && !controls.touch)
+      .setVisible(usable !== null && (!controls.touch || item !== null))
+      .setColor(item ? `#${RARITY_COLORS[item.rarity].toString(16)}` : USE)
       .setFontSize(Math.round(17 * u))
-      .setPosition(width / 2, height * 0.68)
-      .setText(usable ? `${hint(settings.bindings, 'use', this.menu.layout)}   ${'gate' in usable ? 'Unlock the door' : 'note' in usable ? `Read ${WRITINGS[usable.note.id].look === 'scroll' ? 'the scroll' : 'the note'}` : 'Open the chest'}` : '');
+      .setPosition(width / 2, hintY)
+      .setText(usable ? `${keyed}${'drop' in usable ? usable.drop.item.name : 'gate' in usable ? 'Unlock the door' : 'note' in usable ? `Read ${WRITINGS[usable.note.id].look === 'scroll' ? 'the scroll' : 'the note'}` : 'Open the chest'}` : '');
   }
 
   private drawBoss(width: number, height: number, u: number, visible: boolean): void {
@@ -398,14 +452,14 @@ export class HudScene extends Phaser.Scene {
     const controls = this.world.controls;
     const { moves, skill } = CLASSES[this.world.me().classId];
     const tired = skill !== undefined && this.world.me().skillRest > 0;
-    (['attack', 'block', 'dodge', 'drink', 'use'] as const).forEach((name, i) => {
+    (['attack', 'block', 'dodge', 'drink', 'use', 'bag'] as const).forEach((name, i) => {
       if (name === 'use' && !controls.canUse) return void this.padLabels[i].setVisible(false);
       const b = buttons[name];
-      const on = controls.fingers[name] !== null;
+      const on = name !== 'bag' && controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);
       g.lineStyle(2 * u, 0x9a8c70, 0.8).strokeCircle(b.x, b.y, b.r);
       this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y).setAlpha(name === 'block' && tired ? 0.35 : 1);
-      if (name !== 'use') this.padLabels[i].setText(moves[name].pad);
+      if (name !== 'use' && name !== 'bag') this.padLabels[i].setText(moves[name].pad);
     });
     const stick = controls.stick;
     const ox = stick?.ox ?? 82 * u;

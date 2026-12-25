@@ -2,7 +2,8 @@
 Turn the rendered frames into what the game loads (public/assets).
 
     python3 pack.py             # everything
-    python3 pack.py knight      # only these characters
+    python3 pack.py knight      # only these characters, with all they can hold
+    python3 pack.py knight_maul # only one thing in one character's hands
     python3 pack.py writings    # only the scrolls and notes
 
 Sprites are packed into Phaser "multiatlas" files. Every frame of a sheet shares
@@ -42,8 +43,8 @@ def shade(im, factor):
     return Image.merge("RGBA", (r.point(lut), g.point(lut), b.point(lut), a))
 
 
-def pack(name, frames, quality=90):
-    """frames: {key: (image, offset_x, offset_y)} with offsets measured from the feet."""
+def pack(name, frames, quality=90, **more):
+    """frames: {key: (image, offset_x, offset_y)} with offsets measured from the feet. `more` goes into the json as it is."""
     order = sorted(frames, key=lambda k: (-frames[k][0].height, -frames[k][0].width, k))
     pages = []          # each: list of (key, x, y)
     x = y = shelf = 0
@@ -78,14 +79,17 @@ def pack(name, frames, quality=90):
         sheet.save(ASSETS / file, "WEBP", quality=quality, alpha_quality=100, method=5)
         textures.append({"image": file, "format": "RGBA8888", "size": {"w": PAGE, "h": height}, "scale": 1,
                          "frames": sorted(entries, key=lambda e: e["filename"])})
-    (ASSETS / f"{name}.json").write_text(json.dumps({"textures": textures}, separators=(",", ":")))
+    for left in ASSETS.glob(f"{name}-*.webp"):       # from when it took more pages
+        if left.name not in [t["image"] for t in textures]:
+            left.unlink()
+    (ASSETS / f"{name}.json").write_text(json.dumps({"textures": textures, **more}, separators=(",", ":")))
     size = sum((ASSETS / f"{name}-{i}.webp").stat().st_size for i in range(len(pages)))
     print(f"{name}: {len(frames)} frames, {len(pages)} page(s), {size / 1024:.0f} KB")
 
 
 def characters(only=()):
     for folder in sorted((OUT / "frames").iterdir()):
-        if only and folder.name not in only:
+        if only and folder.name not in only and folder.name.partition("_")[0] not in only:
             continue
         index = json.loads((folder / "index.json").read_text())
         frames = {}
@@ -96,7 +100,8 @@ def characters(only=()):
             if folder.name in ("armored", "warlord"):
                 im = shade(im, 1.1)
             frames[key] = (lift(im, 0.84), ox, oy)
-        pack(folder.name, frames)
+        front = folder / "front.json"
+        pack(folder.name, frames, **({"front": json.loads(front.read_text())} if front.exists() else {}))
 
 
 WRITINGS = ("scroll0", "note0")

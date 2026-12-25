@@ -185,6 +185,11 @@ export class Effects {
     } else if (ev.type === 'chestOpened') {
       this.dust.explode(8, ev.x * TILE, ev.y * TILE - 10);
       this.motes.explode(18, ev.x * TILE, ev.y * TILE - 24);
+    } else if (ev.type === 'spoils' || ev.type === 'discarded') {
+      this.dust.explode(5, ev.x * TILE, ev.y * TILE);
+      if (ev.type === 'spoils' && (ev.item.rarity === 'rare' || ev.item.rarity === 'legendary')) this.motes.explode(26, ev.x * TILE, ev.y * TILE - 16);
+    } else if (ev.type === 'taken') {
+      this.motes.explode(7, ev.x * TILE, ev.y * TILE - 6);
     } else if (ev.type === 'mimic') {
       this.dust.explode(18, ev.x * TILE, ev.y * TILE);
       this.chips.explode(12, ev.x * TILE, ev.y * TILE - 20);

@@ -1,6 +1,8 @@
 /** Things that must be true of the world after every single tick, whatever anyone does. */
 import { isFloor, type Dungeon } from '../src/sim/dungeon/types';
-import { CLASSES } from '../src/sim/data/classes';
+import { BASES, usable } from '../src/sim/data/arms';
+import { BAG } from '../src/sim/gear';
+import { cleanItem, kitOf } from '../src/sim/items';
 import { ENEMIES } from '../src/sim/data/enemies';
 import type { SimEvent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
@@ -39,9 +41,23 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
     if (!isFloor(sim.dungeon, Math.floor(b.x), Math.floor(b.y))) return `${at}: bolt inside a wall at ${b.x},${b.y}`;
   }
   for (const p of s.players) {
-    if (p.action === 'block' && CLASSES[p.classId].skill) return `${at}: a ${p.classId} is behind a shield`;
-    if (p.action === 'skill' && !CLASSES[p.classId].skill) return `${at}: a ${p.classId} has no skill to use`;
-    if (p.skillRest < 0 || p.skillRest > (CLASSES[p.classId].skill?.rest ?? 0)) return `${at}: ${p.playerId} rests for ${p.skillRest}`;
+    if (p.action === 'block' && kitOf(p).skill) return `${at}: a ${p.classId} is behind a shield`;
+    if (p.action === 'skill' && !kitOf(p).skill) return `${at}: a ${p.classId} has no skill to use`;
+    if (p.skillRest < 0 || p.skillRest > (kitOf(p).skill?.rest ?? 0)) return `${at}: ${p.playerId} rests for ${p.skillRest}`;
+  }
+  const items = [...s.drops.map((d) => d.item), ...s.players.flatMap((p) => [p.gear.weapon, p.gear.offhand, ...p.bag])];
+  if (new Set(items.map((i) => i.id)).size !== items.length) return `${at}: the same thing is in two places`;
+  if (items.some((i) => i.id < 1 || i.id >= s.nextItem)) return `${at}: an item was never given a number`;
+  if (s.tick % 60 === 0) for (const i of items) if (!cleanItem(i)) return `${at}: no forge made ${JSON.stringify(i)}`;
+  for (const d of s.drops) if (!isFloor(sim.dungeon, Math.floor(d.x), Math.floor(d.y))) return `${at}: ${d.item.name} lies in a wall`;
+  for (const p of s.players) {
+    if (p.bag.length > BAG) return `${at}: ${p.playerId} carries ${p.bag.length} things`;
+    for (const slot of ['weapon', 'offhand'] as const) {
+      const { base } = p.gear[slot];
+      if (BASES[base].slot !== slot || !usable(base, p.classId)) return `${at}: a ${p.classId} has a ${base} in the ${slot} hand`;
+    }
+    if (p.maxHp !== kitOf(p).maxHp + (p.boons.includes('heart') ? 30 : 0)) return `${at}: ${p.playerId} should not have ${p.maxHp} health`;
+    if (p.maxStamina !== kitOf(p).maxStamina + (p.boons.includes('lungs') ? 30 : 0)) return `${at}: ${p.playerId} should not have ${p.maxStamina} stamina`;
   }
   if (new Set(s.read).size !== s.read.length) return `${at}: a note was found twice`;
   if (s.bolts.length > 40) return `${at}: ${s.bolts.length} bolts in the air`;

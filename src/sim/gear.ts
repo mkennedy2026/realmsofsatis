@@ -1,0 +1,98 @@
+/** What foes leave behind, picking it up, and changing what is in your hands. */
+import { setAction } from './actor';
+import type { CollisionMap } from './collision';
+import { BASES, SPOILS, usable } from './data/arms';
+import { DIFFICULTIES } from './data/difficulty';
+import { kitOf, rollItem } from './items';
+import { dist, nextRandom } from './math';
+import type { Drop, EnemyState, Item, Order, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+
+/** How many things a bag holds, besides what is in your hands. */
+export const BAG = 12;
+/** Orders remembered while the hands are busy: enough to turn out a whole bag. */
+const PATIENCE = 2 * BAG;
+
+/** Gives an item its number in this game. */
+export function enter(state: WorldState, item: Item): Item {
+  return { ...item, id: state.nextItem++ };
+}
+
+/** Rolls for what a fallen foe leaves, and lays it where it fell. Only things that someone here can use. */
+export function leaveSpoils(state: WorldState, map: CollisionMap, foe: EnemyState, events: SimEvent[]): void {
+  const { chance, luck, count = 1, least } = SPOILS[foe.type];
+  const dice = { rng: state.fortune };
+  if (nextRandom(dice) < chance && state.players.length) {
+    const users = [...new Set(state.players.map((p) => p.classId))];
+    // Deeper levels and harder games pay better.
+    const better = luck + (state.level - 1) * 0.5 + DIFFICULTIES[state.difficulty].luck;
+    for (let i = 0; i < count; i++) {
+      const item = enter(state, rollItem(users, better, dice, least));
+      const aside = i % 2 ? 0.7 : 0;
+      const clear = aside > 0 && map.clearShot(foe.x, foe.y, foe.x + aside, foe.y);
+      const drop: Drop = { item, x: foe.x + (clear ? aside : 0), y: foe.y };
+      state.drops.push(drop);
+      events.push({ type: 'spoils', actorId: foe.id, ...drop });
+    }
+  }
+  state.fortune = dice.rng;
+}
+
+/** The nearest thing lying within `reach`. */
+export function dropNear(state: WorldState, x: number, y: number, reach: number): Drop | null {
+  let near: Drop | null = null;
+  for (const d of state.drops) {
+    const gap = dist(x, y, d.x, d.y);
+    if (gap < reach) [near, reach] = [d, gap];
+  }
+  return near;
+}
+
+export function pickUp(p: PlayerState, drop: Drop, state: WorldState, events: SimEvent[]): void {
+  if (p.bag.length >= BAG) {
+    events.push({ type: 'denied', actorId: p.id, why: 'bag' });
+    return;
+  }
+  state.drops = state.drops.filter((d) => d !== drop);
+  p.bag.push(drop.item);
+  events.push({ type: 'taken', actorId: p.id, ...drop });
+}
+
+/** Puts an item in the hand it is made for. What was there goes into the bag. */
+function equip(p: PlayerState, item: Item): void {
+  const { slot } = BASES[item.base];
+  const before = kitOf(p);
+  p.bag = p.bag.map((i) => (i === item ? p.gear[slot] : i));
+  p.gear = { ...p.gear, [slot]: item };
+  const after = kitOf(p);
+  // Whatever the boons have added stays added. More health is room for more, not healing.
+  p.maxHp += after.maxHp - before.maxHp;
+  p.hp = Math.min(p.hp, p.maxHp);
+  p.maxStamina += after.maxStamina - before.maxStamina;
+  p.stamina = Math.min(p.stamina, p.maxStamina);
+  p.skillRest = Math.min(p.skillRest, after.skill?.rest ?? 0);
+}
+
+const same = (a: Order, b: Order) => a.act === b.act && a.item === b.item;
+/** What is in their hands counts: by the time an order is carried out it may be in the bag. */
+const owns = (p: PlayerState, id: number) => [p.gear.weapon, p.gear.offhand, ...p.bag].some((i) => i.id === id);
+
+/** The part of a player's input that is about their bag. A swing or a roll is finished first. */
+export function mindBag(p: PlayerState, input: PlayerInput, state: WorldState, events: SimEvent[]): void {
+  const { order } = input;
+  if (order && p.orders.length < PATIENCE && !p.orders.some((o) => same(o, order)) && owns(p, order.item)) p.orders.push(order);
+  if (!p.orders.length || (p.action !== 'idle' && p.action !== 'move' && p.action !== 'block')) return;
+  for (const { act, item: id } of p.orders) {
+    const item = p.bag.find((i) => i.id === id);
+    if (!item) continue;
+    if (act === 'drop') {
+      p.bag = p.bag.filter((i) => i !== item);
+      state.drops.push({ item, x: p.x, y: p.y });
+      events.push({ type: 'discarded', actorId: p.id, item, x: p.x, y: p.y });
+    } else if (usable(item.base, p.classId)) {
+      setAction(p, 'idle'); // the shield comes down while you change hands
+      equip(p, item);
+      events.push({ type: 'equipped', actorId: p.id, item, x: p.x, y: p.y });
+    }
+  }
+  p.orders = [];
+}

@@ -4,10 +4,11 @@ import { LocalSession } from '../../net/session';
 import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
-import type { Bolt, ClassId, EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
+import { kitOf } from '../../sim/items';
+import type { Bolt, EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
 import { Sound, type Mood } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
-import { saveSettings, settings } from '../settings';
+import { saveSettings, settings, startingGear } from '../settings';
 import { Controls } from '../input/controls';
 import { ActorView, headHeight } from '../render/actors';
 import { Effects } from '../render/effects';
@@ -15,11 +16,13 @@ import { Fixtures, type Shown } from '../render/fixtures';
 import { bakeGround, type Ground } from '../render/ground';
 import { Lighting } from '../render/lighting';
 import { type Scenery, addScenery, makeSpot } from '../render/scenery';
+import { Wardrobe } from '../render/wardrobe';
 
 export class DungeonScene extends Phaser.Scene {
   session!: LocalSession;
   controls!: Controls;
   audio!: Sound;
+  readonly wardrobe = new Wardrobe(this);
   /** False while the title screen is up. */
   started = false;
   paused = false;
@@ -39,22 +42,8 @@ export class DungeonScene extends Phaser.Scene {
     super('dungeon');
   }
 
-  /** Gets a class's pictures if they are not here yet. False if they would not come. */
-  async fetchClass(id: ClassId, tries = 4): Promise<boolean> {
-    for (let i = 0; i < tries && !this.textures.exists(id); i++) {
-      if (i) await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** i));
-      await new Promise<void>((resolve) => {
-        this.cache.json.remove(id); // left behind if only its picture was lost
-        this.load.setPath('assets/').multiatlas(id, `${id}.json`);
-        this.load.once(Phaser.Loader.Events.COMPLETE, () => resolve());
-        this.load.start();
-      });
-    }
-    return this.textures.exists(id);
-  }
-
   create(): void {
-    this.session = new LocalSession(1, settings.classId);
+    this.session = new LocalSession(1, settings.classId, startingGear(settings.classId));
     const dungeon = this.session.dungeon;
     this.ground = bakeGround(this, dungeon);
     makeSpot(this, 'shadow', 64, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0)');
@@ -117,7 +106,7 @@ export class DungeonScene extends Phaser.Scene {
   restart(): void {
     this.started = true;
     this.audio.unlock();
-    this.session.restart(settings.difficulty, settings.classId);
+    this.session.restart(settings.difficulty, settings.classId, startingGear(settings.classId));
     this.effects.clear();
     this.resetViews();
     this.centreOnPlayer();
@@ -128,7 +117,7 @@ export class DungeonScene extends Phaser.Scene {
 
   /** How far away a foe can be and still be aimed at without a mouse. */
   private reach(me: PlayerState): number {
-    const { attack } = CLASSES[me.classId];
+    const { attack } = kitOf(me);
     return attack.ranged ? Math.min(8, attack.reach) : 0;
   }
 
@@ -141,6 +130,7 @@ export class DungeonScene extends Phaser.Scene {
     this.views.clear();
     const { players, enemies } = this.session.state;
     for (const e of [...players, ...enemies]) this.viewOf(e);
+    this.fixtures.viewer = this.me().classId;
     this.fixtures.reset(this.session.state);
     this.showSecret();
   }
@@ -148,7 +138,7 @@ export class DungeonScene extends Phaser.Scene {
   /** Someone's picture, made the first time it is wanted: foes can appear in the middle of a game. */
   private viewOf(e: Entity): ActorView {
     let view = this.views.get(e.id);
-    if (!view) this.views.set(e.id, (view = new ActorView(this, e, e.kind === 'player' && e.playerId === this.session.localId)));
+    if (!view) this.views.set(e.id, (view = new ActorView(this, e, e.kind === 'player' && e.playerId === this.session.localId, this.wardrobe)));
     return view;
   }
 
@@ -199,6 +189,7 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     const { players, enemies } = this.session.state;
+    for (const p of players) this.wardrobe.keepUp(p);
     this.telegraphs.clear();
     this.trails.clear();
     this.bars.clear();
@@ -353,7 +344,7 @@ export class DungeonScene extends Phaser.Scene {
       g.slice(x, y, reach, e.facing - half, e.facing + half, false);
       g.fillPath();
       // The rim turns pale for the moment in which raising the shield will parry.
-      const cls = CLASSES[this.me().classId];
+      const cls = kitOf(this.me());
       const window = (def.heavy ? cls.parryWindowHeavy : cls.parryWindow) * this.me().parryEase;
       const now = cls.shieldArc > 0 && (phase === 'active' || def.windup - e.actionTime <= window);
       if (now) g.lineStyle(3, 0xf3dfb0, 0.85);

@@ -3,6 +3,7 @@
  * send it to clients, and a client can save and restore it.
  */
 
+import type { BaseId, StatId, TraitId } from './data/arms';
 import type { BoonId } from './data/boons';
 import type { NoteId } from './data/notes';
 import type { DifficultyId } from './data/difficulty';
@@ -10,6 +11,41 @@ import type { DifficultyId } from './data/difficulty';
 export type PlayerId = string;
 export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer';
 export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'mimic' | 'sailor' | 'dutchman';
+
+export type Slot = 'weapon' | 'offhand';
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'legendary';
+
+/**
+ * One thing that can be held. It carries everything about itself and refers to nothing
+ * in the game it was found in, so it can be kept, sold, or taken into another run.
+ */
+export interface Item {
+  /** Unique within a game. Given out afresh when it is brought into one. */
+  id: number;
+  base: BaseId;
+  rarity: Rarity;
+  name: string;
+  weight: number;
+  /** How this one compares with an ordinary one of its make, where it differs: 1.1 is a tenth better. */
+  rolls: Partial<Record<StatId, number>>;
+  traits: { id: TraitId; value: number }[];
+}
+
+export type Gear = Record<Slot, Item>;
+
+/** Something lying on the floor for anyone to take. */
+export interface Drop {
+  item: Item;
+  x: number;
+  y: number;
+}
+
+/** What to do with something in the bag. */
+export interface Order {
+  act: 'equip' | 'drop';
+  /** The item's id. */
+  item: number;
+}
 
 /** What one player wants to do during one tick. This is all a client ever sends. */
 export interface PlayerInput {
@@ -26,13 +62,15 @@ export interface PlayerInput {
   dodge: boolean;
   /** Pressed. Drinks a healing flask. */
   drink: boolean;
-  /** Pressed. Opens the chest or door in front of you, or picks up a note. */
+  /** Pressed. Opens the chest or door in front of you, or picks up what lies there. */
   use: boolean;
   /** Which of the offered boons to take: 0, 1 or 2, or -1 for none yet. */
   choose: number;
+  /** Something to do with the bag, or null. Asking again for what is already done does nothing. */
+  order: Order | null;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1 };
+export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
 
 export type Action =
   | 'idle'
@@ -114,6 +152,11 @@ export interface PlayerState extends Actor {
   drunk: boolean;
   drinkHeld: boolean;
   useHeld: boolean;
+  /** What is in each hand, and in the bag. */
+  gear: Gear;
+  bag: Item[];
+  /** Asked for in the middle of something else; done as soon as the hands are free. */
+  orders: Order[];
   /** What the chests have given, for this run. */
   boons: BoonId[];
   /** Boons to choose between, while a chest is being decided on. */
@@ -228,6 +271,11 @@ export interface WorldState {
   /** Which level of the dungeon this is, from 1. */
   level: number;
   chests: Chest[];
+  /** What foes have left behind. */
+  drops: Drop[];
+  /** Seeds what they leave, apart from `rng` so that luck and tactics do not sway each other. */
+  fortune: number;
+  nextItem: number;
   /** Ids of the barriers that no longer stand. */
   opened: number[];
   /** One for each trap of the map, in the same order. */
@@ -271,7 +319,9 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' }
+  /** A foe left something, someone picked something up, put it on, or threw it down. */
+  | { type: 'spoils' | 'taken' | 'equipped' | 'discarded'; actorId: number; item: Item; x: number; y: number }
   | { type: 'barrierOpened'; id: number; kind: 'gate' | 'cracked'; x: number; y: number }
   | { type: 'note'; actorId: number; id: NoteId; fresh: boolean }
   | { type: 'wallHit'; x: number; y: number }

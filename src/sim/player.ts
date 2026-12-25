@@ -2,7 +2,7 @@
 import { setAction, walk } from './actor';
 import type { CollisionMap } from './collision';
 import { attackDuration, attackOf, attackPhase } from './combat';
-import { CLASSES } from './data/classes';
+import { kitOf } from './items';
 import { flaskHeal, rollCost } from './loot';
 import { clamp } from './math';
 import type { PlayerInput, PlayerState, SimEvent } from './types';
@@ -15,7 +15,7 @@ const DODGE_BUFFER = 0.18;
 
 /** needed: someone else is hurt whom this player's prayer would mend. */
 export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionMap, dt: number, events: SimEvent[], needed = false): void {
-  const cls = CLASSES[p.classId];
+  const cls = kitOf(p);
   p.actionTime += dt;
   if (p.action === 'dead') return;
 

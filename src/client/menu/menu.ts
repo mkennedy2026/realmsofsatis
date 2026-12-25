@@ -1,4 +1,4 @@
-/** The game's menus: title, pause, the choice a chest offers, what is written on a scroll, the two endings, and the controls page. Ordinary HTML laid over the game. */
+/** The game's menus: title, pause, the inventory, the choice a chest offers, what is written on a scroll, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
 import { BOONS, type BoonId } from '../../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
@@ -6,15 +6,23 @@ import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
+import type { Item, Order } from '../../sim/types';
 import { saveSettings, settings } from '../settings';
+import { bagPage, loadoutPicker, portrait } from './bag';
+import { el } from './el';
+import type { Pack } from './pack';
 
-export type MenuScreen = 'title' | 'pause' | 'boon' | 'note' | 'victory' | 'defeat';
+export type MenuScreen = 'title' | 'pause' | 'bag' | 'boon' | 'note' | 'victory' | 'defeat';
 
 export interface MenuActions {
   play(): void;
   /** Another class has been picked, and saved in the settings. */
   picked(): void;
   resume(): void;
+  /** Open the inventory. */
+  bag(): void;
+  /** Close it, and see to what was decided there. */
+  packed(orders: Order[]): void;
   again(): void;
   leave(): void;
   volume(v: number): void;
@@ -28,18 +36,7 @@ export interface MenuActions {
 /** Fingers rather than a mouse. Some tablets call themselves computers, so ask about the pointer. */
 export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
 
-type Child = Node | string;
 type Page = 'main' | 'controls' | 'writings' | 'letter';
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string | (() => void)> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (typeof value === 'function') node.addEventListener(key, value);
-    else node.setAttribute(key, value);
-  }
-  node.append(...children);
-  return node;
-}
 
 export class Menu {
   /** Names printed on this keyboard's keys, if the browser will say. */
@@ -51,12 +48,17 @@ export class Menu {
   /** Everything read in this run, and how much there is to find. */
   read: readonly NoteId[] = [];
   writings = 0;
+  /** What you hold and carry, for the inventory. */
+  pack: Pack | null = null;
   /** The level being played. */
   level = LEVELS[0];
   private readonly root = el('div', { id: 'menu', role: 'dialog', 'aria-modal': 'true', hidden: '' });
   private screen: MenuScreen | null = null;
   private page: Page = 'main';
   private left = 0;
+  /** The thing being looked at in the inventory. */
+  private picked: Item | null = null;
+  private pickedAt = 0;
   private waiting: { action: ActionId; slot: 0 | 1 } | null = null;
   private said = '';
   /** Shown in place of the button that starts the game, while something is on its way. */
@@ -85,6 +87,7 @@ export class Menu {
     this.page = 'main';
     this.left = left;
     this.waiting = null;
+    this.picked = this.pack?.bag.at(-1) ?? null; // what was picked up last
     this.root.hidden = false;
     this.root.className = screen;
     this.draw();
@@ -130,9 +133,14 @@ export class Menu {
 
   private draw(): void {
     const keep = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    this.root.replaceChildren(
-      this.page === 'controls' ? this.controlsPage() : this.page === 'writings' ? this.writingsPage() : this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage(),
-    );
+    const page = this.screen === 'bag' ? this.inventoryPage() : this.page === 'controls' ? this.controlsPage() : this.page === 'writings' ? this.writingsPage() : this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
+    if (this.screen === 'title') {
+      // The way in stays at the foot of the screen, however much there is to scroll above it.
+      const at = this.root.querySelector('.scroll')?.scrollTop ?? 0;
+      const scroll = el('div', { class: 'scroll' }, page);
+      this.root.replaceChildren(scroll, ...(this.page === 'main' ? [this.enter()] : []));
+      scroll.scrollTop = at;
+    } else this.root.replaceChildren(page);
     if (keep) this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`)?.focus({ preventScroll: true });
   }
 
@@ -141,7 +149,7 @@ export class Menu {
     this.waiting = null;
     this.said = '';
     this.draw();
-    this.root.scrollTop = 0;
+    (this.root.querySelector('.scroll') ?? this.root).scrollTop = 0;
     this.focusFirst();
   }
 
@@ -150,30 +158,25 @@ export class Menu {
     const list = el('div', { class: 'list' });
     const item = (text: string, act: () => void, main = false) => list.append(el('button', { type: 'button', click: act, 'data-key': text, ...(main ? { class: 'main' } : {}) }, text));
     const touch = isTouchDevice();
-    const start = (text: string, act: () => void) => {
-      item(this.waitingFor || text, () => !this.waitingFor && act(), true);
-      if (this.said) page.append(el('p', { class: 'said', role: 'status' }, this.said));
-    };
-    const controls = () => !touch && item('Controls', () => this.go('controls'));
+    const controls = () => item(touch ? 'Sound' : 'Controls and sound', () => this.go('controls'));
 
     if (this.screen === 'title') {
       page.append(el('h1', {}, 'Realms of Satis'), el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`));
       page.className = 'title';
-      page.append(this.classes());
-      start('Enter the dungeon', this.on.play);
       controls();
       page.append(
-        list,
-        el('div', { class: 'pair' }, el('div', {}, this.levels(), this.sound()), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
+        this.classes(),
+        el('div', { class: 'columns' }, this.loadout(), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
       );
     } else if (this.screen === 'pause') {
       page.append(el('h1', {}, 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
+      item('Inventory', this.on.bag);
       if (this.read.length) item(`Writings (${this.read.length} of ${this.writings})`, () => this.go('writings'));
       controls();
       item('Start again', this.on.again);
       item('Leave to the title', this.on.leave);
-      page.append(list, this.sound());
+      page.append(list);
     } else if (this.screen === 'boon') {
       page.append(
         el('h2', {}, 'Take one'),
@@ -200,10 +203,21 @@ export class Menu {
     return page;
   }
 
-  /** Four to choose between, each with their picture. */
+  /** The one button that matters on the title screen. */
+  private enter(): HTMLElement {
+    const go = () => !this.waitingFor && this.on.play();
+    return el(
+      'footer',
+      {},
+      ...(this.said ? [el('p', { class: 'said', role: 'status' }, this.said)] : []),
+      el('button', { type: 'button', class: 'main enter', 'data-key': 'enter', click: go }, this.waitingFor || 'Enter the dungeon'),
+    );
+  }
+
+  /** Four to choose between, each as they would go down. */
   private classes(): HTMLElement {
     const group = el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' });
-    CLASS_IDS.forEach((id, i) => {
+    for (const id of CLASS_IDS) {
       const choose = () => {
         if (settings.classId === id) return;
         settings.classId = id;
@@ -211,10 +225,56 @@ export class Menu {
         this.draw();
         this.on.picked();
       };
-      const face = el('span', { class: 'face', 'aria-hidden': 'true', style: `background-position-x: ${(i / (CLASS_IDS.length - 1)) * 100}%` });
-      group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': id === 'knight' ? 'class-knight' : id, click: choose }, face, CLASSES[id].name));
-    });
+      group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': id === 'knight' ? 'class-knight' : id, click: choose }, portrait(id, settings.loadouts[id]), CLASSES[id].name));
+    }
     return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[settings.classId].note));
+  }
+
+  /** What to hold when you go down. */
+  private loadout(): HTMLElement {
+    const chosen = settings.loadouts[settings.classId];
+    return loadoutPicker(settings.classId, chosen, (slot, id) => {
+      chosen[slot] = id;
+      saveSettings();
+      this.draw();
+      this.on.picked();
+    });
+  }
+
+  private inventoryPage(): HTMLElement {
+    const pack = this.pack!;
+    const page = bagPage(pack, this.picked, isTouchDevice() ? '' : hint(settings.bindings, 'use', this.layout), {
+      pick: (item) => {
+        // Twice in quick succession puts it in your hand.
+        const again = item === this.picked && performance.now() - this.pickedAt < 400;
+        this.picked = item;
+        this.pickedAt = performance.now();
+        if (again) this.equip();
+        else this.draw();
+      },
+      equip: () => this.equip(),
+      drop: (item) => {
+        const at = pack.bag.indexOf(item);
+        pack.drop(item);
+        this.picked = pack.bag[at] ?? pack.bag.at(-1) ?? null;
+        this.draw();
+      },
+    });
+    const list = el('div', { class: 'list' });
+    list.append(el('button', { type: 'button', class: 'main', 'data-key': 'close', click: () => this.closeBag() }, 'Back to the fight'));
+    page.append(list);
+    return page;
+  }
+
+  private equip(): void {
+    if (!this.picked || !this.pack!.bag.includes(this.picked)) return;
+    this.pack!.equip(this.picked);
+    this.on.touched();
+    this.draw();
+  }
+
+  private closeBag(): void {
+    this.on.packed(this.pack!.orders());
   }
 
   /** One scroll or note, as its writer left it. */
@@ -282,12 +342,20 @@ export class Menu {
       [name('block'), moves.block.help],
       [name('dodge'), moves.dodge.help],
       [name('drink'), moves.drink.help],
-      [name('use'), 'open a chest or door, read a note'],
+      [name('use'), 'open, take or read'],
+      [name('bag'), 'inventory'],
     ];
     return el('dl', { class: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   }
 
   private controlsPage(): HTMLElement {
+    const page = el('section', { class: 'wide' }, el('h2', {}, isTouchDevice() ? 'Sound' : 'Controls and sound'), this.sound());
+    const list = el('div', { class: 'list' });
+    list.append(el('button', { type: 'button', class: 'main', 'data-key': 'back', click: () => this.go('main') }, 'Done'));
+    if (isTouchDevice()) {
+      page.append(list);
+      return page;
+    }
     const body = el('tbody');
     for (const action of ACTIONS) {
       const slots = settings.bindings[action];
@@ -313,14 +381,8 @@ export class Menu {
       saveSettings();
       this.draw();
     };
-    const list = el('div', { class: 'list' });
-    list.append(
-      el('button', { type: 'button', class: 'main', 'data-key': 'back', click: () => this.go('main') }, 'Done'),
-      el('button', { type: 'button', 'data-key': 'reset', click: reset }, 'Reset all keys'),
-    );
-    const page = el('section', { class: 'wide' });
+    list.append(el('button', { type: 'button', 'data-key': 'reset', click: reset }, 'Reset all keys'));
     page.append(
-      el('h2', {}, 'Controls'),
       el('p', {}, 'Pick a box, then press a key or mouse button. Delete empties it, Esc cancels.'),
       el('table', {}, body),
       el('p', { class: 'said', role: 'status' }, this.said),
@@ -379,7 +441,14 @@ export class Menu {
       if (e.repeat) return;
       if (this.page === 'letter') this.go('writings');
       else if (this.page !== 'main') this.go('main');
+      else if (this.screen === 'bag') this.closeBag();
       else if (this.screen === 'pause' || this.screen === 'note') this.on.resume();
+    } else if (settings.bindings.bag.includes(e.code) && this.page === 'main' && (this.screen === 'bag' || this.screen === 'pause')) {
+      if (e.repeat) return;
+      if (this.screen === 'bag') this.closeBag();
+      else this.on.bag();
+    } else if (this.screen === 'bag' && settings.bindings.use.includes(e.code)) {
+      if (!e.repeat) this.equip();
     } else if (this.screen === 'note' && settings.bindings.use.includes(e.code)) {
       if (e.repeat) return;
       this.on.resume(); // the key that picked it up puts it away

@@ -5,8 +5,10 @@
  */
 import { attackOf, attackPhase } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
+import { kitOf } from '../../sim/items';
 import { TAU } from '../../sim/math';
-import type { ClassId, EnemyTypeId, Entity } from '../../sim/types';
+import type { BaseId } from '../../sim/data/arms';
+import type { ClassId, EnemyTypeId, Entity, Gear } from '../../sim/types';
 
 export type SheetId = ClassId | EnemyTypeId;
 
@@ -44,6 +46,12 @@ export function sheetOf(e: Entity): SheetId {
   return e.kind === 'player' ? e.classId : e.type;
 }
 
+/** The sheet of one thing in the hands of one class. It has the frames of the class's own sheet, less those where it is out of sight. */
+export const heldSheet = (classId: ClassId, base: BaseId): string => `${classId}_${base}`;
+
+/** Every sheet it takes to draw someone. */
+export const outfitSheets = (classId: ClassId, gear: Gear): string[] => [classId, heldSheet(classId, gear.weapon.base), heldSheet(classId, gear.offhand.base)];
+
 function direction(angle: number, n: number): number {
   return ((Math.round((angle / TAU) * n) % n) + n) % n;
 }
@@ -61,17 +69,17 @@ export function frameName(e: Entity, seconds: number): string {
   if (e.action === 'roar') return `attack2_${d}_${1 + (Math.floor(e.actionTime * 9) % 2)}`;
   if (e.action === 'stagger') return `hurt_${d}_0`;
 
-  if (e.kind === 'player' && e.action === 'charge') return `heavy_${d}_${e.actionTime < CLASSES[e.classId].chargeTime * 0.7 ? 0 : 1}`;
+  if (e.kind === 'player' && e.action === 'charge') return `heavy_${d}_${e.actionTime < kitOf(e).chargeTime * 0.7 ? 0 : 1}`;
   if (e.kind === 'player' && e.action === 'skill') {
-    const { phase, progress } = attackPhase(CLASSES[e.classId].skill!, e.actionTime);
+    const { phase, progress } = attackPhase(kitOf(e).skill!, e.actionTime);
     return `skill_${d}_${phase === 'windup' ? 0 : phase === 'active' ? 1 : progress < 0.5 ? 2 : 3}`;
   }
-  if (e.kind === 'player' && e.action === 'drink') return `drink_${d}_${e.actionTime < 0.22 || e.actionTime > CLASSES[e.classId].flask.duration - 0.15 ? 0 : 1 + (Math.floor(e.actionTime * 6) % 2)}`;
+  if (e.kind === 'player' && e.action === 'drink') return `drink_${d}_${e.actionTime < 0.22 || e.actionTime > kitOf(e).flask.duration - 0.15 ? 0 : 1 + (Math.floor(e.actionTime * 6) % 2)}`;
 
   if (e.kind === 'player' && e.action === 'roll') {
     if (CLASSES[e.classId].roll.step) return `walk_${d}_1`; // there is not much of them to see
     const n = 7;
-    return `roll_${d}_${Math.min(n - 1, Math.floor((e.actionTime / CLASSES[e.classId].roll.duration) * n))}`;
+    return `roll_${d}_${Math.min(n - 1, Math.floor((e.actionTime / kitOf(e).roll.duration) * n))}`;
   }
 
   if (e.action === 'attack') {

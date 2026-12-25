@@ -7,17 +7,19 @@ import { setAction, slideFromKnockback, stagger } from './actor';
 import { inRoom, updateEnemy, type AiContext } from './ai';
 import { CollisionMap } from './collision';
 import { attackOf, attackPhase, hurt, inSwing, skillNow, strike, untouchable } from './combat';
-import { CLASSES, type AttackDef } from './data/classes';
+import type { AttackDef } from './data/classes';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
+import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
+import { kitOf, outfit } from './items';
 import { flaskHeal, placeChests, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
 import { runTraps } from './traps';
-import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, Slot, WorldState } from './types';
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -55,6 +57,9 @@ export class Simulation {
       shells: [],
       level,
       chests: [],
+      drops: [],
+      fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
+      nextItem: 1,
       opened: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
       fragments: 0,
@@ -116,9 +121,15 @@ export class Simulation {
     };
   }
 
-  addPlayer(playerId: PlayerId, classId: ClassId = 'knight'): PlayerState {
+  /**
+   * brought: what they carry in from outside, such as a loadout they chose or, one day,
+   * something bought in the lobby. Anything that does not pass muster is left at the door.
+   */
+  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}): PlayerState {
     if (this.state.players.some((p) => p.playerId === playerId)) throw new Error(`Player ${playerId} already joined`);
-    const cls = CLASSES[classId];
+    const { weapon, offhand } = outfit(classId, brought);
+    const gear = { weapon: enter(this.state, weapon), offhand: enter(this.state, offhand) };
+    const cls = kitOf({ classId, gear });
     const level = DIFFICULTIES[this.state.difficulty];
     const spawns = this.dungeon.playerSpawns;
     const at = spawns[this.state.players.length % spawns.length];
@@ -147,6 +158,9 @@ export class Simulation {
       drunk: false,
       drinkHeld: false,
       useHeld: false,
+      gear,
+      bag: [],
+      orders: [],
       boons: [],
       offer: null,
       dodgeHeld: false,
@@ -183,7 +197,7 @@ export class Simulation {
     for (const p of s.players) {
       const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
       const input = cleanInput(raw, p.facing);
-      const { flask } = CLASSES[p.classId];
+      const { flask } = kitOf(p);
       const { prayer } = flask;
       const needed = !!prayer && s.players.some((o) => o !== p && o.hp < o.maxHp && dist(o.x, o.y, p.x, p.y) <= prayer.reach);
       const flasks = p.flasks;
@@ -191,6 +205,7 @@ export class Simulation {
       if (prayer && p.action === 'drink' && p.flasks < flasks) this.pray(p, prayer, events);
       this.loose(p, events);
       useThings(p, input, loot);
+      mindBag(p, input, s, events);
     }
 
     const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt };
@@ -205,6 +220,11 @@ export class Simulation {
     runTraps(s, this.dungeon.traps, living, events);
     this.dropShells(living, dt, events);
     this.flyBolts(living, dt, events, loot);
+    for (const ev of [...events]) {
+      if (ev.type !== 'death') continue;
+      const foe = s.enemies.find((e) => e.id === ev.actorId);
+      if (foe) leaveSpoils(s, this.map, foe, events);
+    }
     this.updateRooms(events);
     return events;
   }
@@ -286,7 +306,7 @@ export class Simulation {
     p.struck.push(-1);
     const [cx, cy] = [Math.cos(p.facing), Math.sin(p.facing)];
     const from = this.map.clearShot(p.x, p.y, p.x + cx * 0.4, p.y + cy * 0.4) ? 0.4 : 0;
-    const kind: Bolt['kind'] = CLASSES[p.classId].weapon === 'bow' ? 'arrow' : 'ember';
+    const kind: Bolt['kind'] = kitOf(p).weapon === 'bow' ? 'arrow' : 'ember';
     this.state.bolts.push({
       id: this.state.nextId++, kind, heavy: p.heavy, struck: [], ownerId: p.id, fromPlayer: true,
       x: p.x + cx * from, y: p.y + cy * from, vx: cx * ranged, vy: cy * ranged, life: reach / ranged,
@@ -328,7 +348,7 @@ export class Simulation {
 
   /** A paladin's parry mends them, and whoever stands beside them. */
   private mend(p: PlayerState, events: SimEvent[]): void {
-    const amount = CLASSES[p.classId].parryHeal;
+    const amount = kitOf(p).parryHeal;
     if (!amount) return;
     for (const o of this.state.players) if (o.action !== 'dead' && dist(o.x, o.y, p.x, p.y) <= BESIDE) this.heal(o, amount, events);
   }
@@ -361,7 +381,7 @@ export class Simulation {
       const dir = Math.atan2(b.vy, b.vx);
       const owner = this.entity(b.ownerId);
       if (!owner) return false;
-      const shot = owner.kind === 'player' && b.kind !== 'bolt' ? CLASSES[owner.classId][b.heavy ? 'heavyAttack' : 'attack'] : null;
+      const shot = owner.kind === 'player' && b.kind !== 'bolt' ? kitOf(owner)[b.heavy ? 'heavyAttack' : 'attack'] : null;
       const def = shot ?? (b.fromPlayer ? RETURNED_BOLT : attackOf(owner));
       const burst = () => {
         if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot);

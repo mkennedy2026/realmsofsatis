@@ -307,6 +307,19 @@ export class Sound {
       case 'denied':
         this.play(ev.type);
         break;
+      case 'spoils':
+        this.play('spoils', ev, 0.8);
+        if (ev.item.rarity === 'rare' || ev.item.rarity === 'legendary') this.play('treasure', ev, 1, ev.item.rarity === 'legendary' ? 0.75 : 1);
+        break;
+      case 'taken':
+        this.play('take', ev);
+        break;
+      case 'equipped':
+        this.play('buckle', ev);
+        break;
+      case 'discarded':
+        this.play('spoils', ev, 0.6, 0.85);
+        break;
       case 'note':
         this.play('paper');
         break;

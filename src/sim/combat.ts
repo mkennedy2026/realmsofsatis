@@ -1,14 +1,15 @@
 /** Swing timing, hit detection, shields, armour and death. */
 import { knock, setAction, stagger } from './actor';
-import { CLASSES, type AttackDef, type SkillDef } from './data/classes';
+import type { AttackDef, SkillDef } from './data/classes';
 import { ENEMIES } from './data/enemies';
+import { kitOf } from './items';
 import { angleDiff, dist } from './math';
 import type { Actor, EnemyState, Entity, PlayerState, SimEvent } from './types';
 
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
 export function attackOf(e: Entity): AttackDef {
-  return e.kind === 'player' ? CLASSES[e.classId][e.heavy ? 'heavyAttack' : 'attack'] : (ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack);
+  return e.kind === 'player' ? kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'] : (ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack);
 }
 
 export function attackDuration(def: AttackDef): number {
@@ -48,7 +49,7 @@ export function anchorAt(e: Actor, def: AttackDef, t: number): { x: number; y: n
 export function untouchable(e: Entity): boolean {
   if (hidden(e)) return true;
   if (e.kind !== 'player' || e.action !== 'roll') return false;
-  const { safeFrom, safeTo } = CLASSES[e.classId].roll;
+  const { safeFrom, safeTo } = kitOf(e).roll;
   return e.actionTime >= safeFrom && e.actionTime <= safeTo;
 }
 
@@ -87,7 +88,7 @@ export function hurt(target: Entity, damage: number, dir: number, push: number, 
 }
 
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[]): void {
-  if (target.kind === 'player' && target.boons.includes('plate')) amount *= 0.85;
+  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.85 : 1);
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
   events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored });
@@ -111,7 +112,7 @@ function parry(attacker: EnemyState, target: PlayerState, dir: number, heavy: bo
 
 /** The skill someone is in the middle of, at the one tick when it goes out. */
 export function skillNow(p: PlayerState): SkillDef | null {
-  const { skill } = CLASSES[p.classId];
+  const { skill } = kitOf(p);
   return skill && p.action === 'skill' && p.actionTime >= skill.windup && !p.struck.includes(-1) ? skill : null;
 }
 
@@ -122,7 +123,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
 
   if (target.kind === 'player') {
     const damage = def.damage * (attacker.kind === 'enemy' ? attacker.might : 1);
-    const cls = CLASSES[target.classId];
+    const cls = kitOf(target);
     const facingIt = Math.abs(angleDiff(dir + Math.PI, target.facing)) <= cls.shieldArc / 2;
     if (target.action === 'block' && facingIt) {
       const limit = (def.heavy ? cls.parryWindowHeavy : cls.parryWindow) * target.parryEase;
@@ -130,7 +131,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
         parry(attacker, target, dir, !!def.heavy, events, !bolt);
         return 'parried';
       }
-      target.stamina -= def.blockCost;
+      target.stamina -= def.blockCost * cls.guard;
       target.staminaDelay = 0.7;
       const broken = target.stamina < 0;
       events.push({ type: 'block', targetId: target.id, sourceId: attacker.id, x: target.x, y: target.y, broken });
@@ -163,13 +164,17 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     target.unseen = 0;
   }
   let damage = def.damage * (armored ? 1 - enemy.frontArmor * (1 - (def.crush ?? 0)) : 1);
-  if (attacker.kind === 'player') {
+  const kit = attacker.kind === 'player' ? kitOf(attacker) : null;
+  if (attacker.kind === 'player' && kit) {
+    if (target.action === 'stagger') damage *= 1 + kit.cruelty;
+    if (target.hp === target.maxHp) damage *= 1 + kit.ambush;
+    if (enemy.boss || enemy.frontArmor > 0) damage *= 1 + kit.bane;
     if (attacker.boons.includes('edge')) damage *= 1.2;
     if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.5;
   }
   wound(target, damage, attacker.id, dir, armored, events);
   if (target.hp <= 0) {
-    if (attacker.kind === 'player' && attacker.boons.includes('leech')) attacker.hp = Math.min(attacker.maxHp, attacker.hp + 6);
+    if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 6 : 0));
     return 'landed';
   }
   target.poise += def.poise;

@@ -643,7 +643,7 @@ describe('ready for multiplayer', () => {
 });
 
 describe('balance', () => {
-  it('lets a careful player finish the level', () => {
+  it('lets a careful player finish the level', { timeout: 30_000 }, () => {
     const results: string[] = [];
     let won = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {

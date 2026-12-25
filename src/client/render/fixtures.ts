@@ -1,12 +1,13 @@
-/** The parts of the level that move or change: chests, gates, the hatch, traps, cannonballs and the anchor. */
+/** The parts of the level that move or change: chests, gates, the hatch, traps, things on the floor, cannonballs and the anchor. */
 import Phaser from 'phaser';
 import { anchorAt, attackOf } from '../../sim/combat';
+import { RARITY_IDS } from '../../sim/data/arms';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
 import { TAU } from '../../sim/math';
 import { bladeAt, spikesAt } from '../../sim/traps';
-import type { Chest, Entity, WorldState } from '../../sim/types';
-import { ART_PPM, DEPTH, RISE, SPRITE_SCALE, TILE, WALL_H } from '../config';
+import type { Chest, ClassId, Drop, Entity, WorldState } from '../../sim/types';
+import { ART_PPM, DEPTH, RARITY_COLORS, RISE, SPRITE_SCALE, TILE, WALL_H, armsPicture } from '../config';
 
 /** Where a prop's feet are in its frame. */
 const FEET = 0.75;
@@ -27,6 +28,14 @@ interface Standing {
   shadow: Phaser.GameObjects.Image;
 }
 
+/** Something on the floor: its picture, the light it catches, and the shaft that marks the better sorts from across a room. */
+interface Lying {
+  parts: Phaser.GameObjects.Image[];
+  glint: Phaser.GameObjects.Image;
+  shaft: Phaser.GameObjects.Image | null;
+  worth: number;
+}
+
 export class Fixtures {
   /** Called every frame for each set of spikes, so that they can be heard before they rise. */
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
@@ -38,6 +47,9 @@ export class Fixtures {
   private readonly notes: { id: NoteId; image: Phaser.GameObjects.Image; glint: Phaser.GameObjects.Image; secret: boolean }[] = [];
   private readonly plates: { trap: number; image: Phaser.GameObjects.Image; x: number; y: number }[] = [];
   private readonly blades = new Map<number, Standing>();
+  private readonly drops = new Map<number, Lying>();
+  /** The class of whoever is looking. */
+  viewer: ClassId = 'knight';
   private readonly balls: Phaser.GameObjects.Graphics;
   private readonly chain: Phaser.GameObjects.Graphics;
   private readonly anchors = new Map<number, Standing>();
@@ -148,6 +160,7 @@ export class Fixtures {
         .setVisible(!state.opened.includes(id));
     }
     this.cracks.setVisible(!this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id)));
+    for (const id of [...this.drops.keys()]) this.lift(id);
     for (const c of state.chests) this.chestView(c);
     for (const n of this.notes) this.showNote(n, state, 0);
   }
@@ -158,6 +171,45 @@ export class Fixtures {
     const unread = !state.read.includes(n.id);
     n.image.setVisible(there).setTint(unread ? 0xffffff : 0x9a9184);
     n.glint.setVisible(there && unread).setAlpha(0.3 + 0.16 * Math.sin(seconds * 2 + n.image.x));
+  }
+
+  private lift(id: number): void {
+    const view = this.drops.get(id);
+    if (!view) return;
+    for (const part of view.parts) {
+      this.scene.tweens.killTweensOf(part);
+      part.destroy();
+    }
+    this.drops.delete(id);
+  }
+
+  private showDrops(state: WorldState, seconds: number): void {
+    const there = new Set(state.drops.map((d) => d.item.id));
+    for (const id of [...this.drops.keys()]) if (!there.has(id)) this.lift(id);
+    for (const d of state.drops) {
+      const view = this.drops.get(d.item.id) ?? this.lay(d);
+      const breath = Math.sin(seconds * 2 + d.item.id);
+      view.glint.setAlpha(0.2 + view.worth * 0.09 + 0.08 * breath);
+      view.shaft?.setAlpha(0.16 + view.worth * 0.05 + 0.05 * breath);
+    }
+  }
+
+  private lay({ item, x: mx, y: my }: Drop): Lying {
+    const worth = RARITY_IDS.indexOf(item.rarity);
+    const color = RARITY_COLORS[item.rarity];
+    // Two in one place lie side by side.
+    const x = mx * TILE + ((item.id * 7) % 5) * 5 - 10;
+    const y = my * TILE + ((item.id * 11) % 5) * 3 - 6;
+    const shadow = this.scene.add.image(x, y + 3, 'shadow').setDisplaySize(44, 20).setDepth(DEPTH.flat + 1);
+    const picture = this.scene.add.image(x, y, 'arms', armsPicture(item.base, this.viewer)).setScale(0.36, 0.32).setDepth(DEPTH.flat + 2);
+    const light = () => this.scene.add.image(x, y, 'shine').setBlendMode(Phaser.BlendModes.ADD).setTint(color).setDepth(DEPTH.overlay - 6);
+    const glint = light().setScale(0.7 + worth * 0.12, 0.5 + worth * 0.08);
+    const shaft = worth >= 2 ? light().setScale(0.13, 1.5 + (worth - 2) * 0.5).setY(y - 44 - (worth - 2) * 16) : null;
+    // It is flung up, and lands.
+    this.scene.tweens.add({ targets: picture, y: { from: y - 34, to: y }, angle: { from: -70, to: 0 }, duration: 420, ease: 'Bounce.Out' });
+    const view: Lying = { parts: [shadow, picture, glint, ...(shaft ? [shaft] : [])], glint, shaft, worth };
+    this.drops.set(item.id, view);
+    return view;
   }
 
   /** A gate sinks into the floor. A cracked wall is simply gone: the ground is redrawn without it. */
@@ -213,6 +265,7 @@ export class Fixtures {
     }
 
     for (const n of this.notes) this.showNote(n, state, seconds);
+    this.showDrops(state, seconds);
 
     const now = state.tick / 60;
     for (const t of this.d.traps) {

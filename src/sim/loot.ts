@@ -1,10 +1,12 @@
-/** Chests, boons, notes, the key and the things it opens. */
+/** Chests, boons, notes, things on the floor, the key and the things it opens. */
 import type { CollisionMap } from './collision';
 import { CLASSES } from './data/classes';
 import { BOON_IDS, type BoonId } from './data/boons';
+import { dropNear, pickUp } from './gear';
+import { kitOf } from './items';
 import type { Barrier, ChestSpot, Dungeon, NoteSpot } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
-import type { Chest, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import type { Chest, Drop, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
@@ -64,14 +66,16 @@ function distanceTo(b: Barrier, x: number, y: number): number {
   return dist(x, y, clamp(x, b.x0, b.x1 + 1), clamp(y, b.y0, b.y1 + 1));
 }
 
-/** What a player standing here would open or read. A note under your feet still gives way to an unopened chest. */
-export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { chest: Chest } | { gate: Barrier } | { note: NoteSpot } | null {
+/** What a player standing here would open, take or read. Whatever lies nearer than the chest comes first; a note gives way to everything. */
+export function inReach(state: WorldState, d: Dungeon, x: number, y: number): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | null {
   let chest: Chest | null = null;
   let best = REACH + CHEST_RADIUS;
   for (const c of state.chests) {
     const gap = dist(x, y, c.x, c.y);
     if (!c.open && gap < best) [chest, best] = [c, gap];
   }
+  const drop = dropNear(state, x, y, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
+  if (drop) return { drop };
   if (chest) return { chest };
   const gate = d.barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id) && distanceTo(b, x, y) < REACH + 0.2);
   if (gate) return { gate };
@@ -128,6 +132,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
     events.push({ type: 'note', actorId: p.id, id, fresh });
     return;
   }
+  if ('drop' in found) return pickUp(p, found.drop, state, events);
   if ('gate' in found) {
     if (state.fragments < FRAGMENTS) events.push({ type: 'denied', actorId: p.id, why: 'fragments' });
     else openBarrier(found.gate, ctx);
@@ -180,5 +185,5 @@ export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx:
   return mimic !== undefined;
 }
 
-export const rollCost = (p: PlayerState): number => CLASSES[p.classId].roll.stamina * (p.boons.includes('boots') ? 0.6 : 1);
-export const flaskHeal = (p: PlayerState): number => CLASSES[p.classId].flask.heal * (p.boons.includes('brew') ? 1.5 : 1);
+export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.6 : 1);
+export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.5 : 1);

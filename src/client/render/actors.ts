@@ -3,9 +3,10 @@ import Phaser from 'phaser';
 import { FADE_TIME, RISE_TIME } from '../../sim/ai';
 import { CLASSES } from '../../sim/data/classes';
 import { dist } from '../../sim/math';
-import type { Entity } from '../../sim/types';
+import type { Entity, PlayerState, Slot } from '../../sim/types';
 import { RISE, SPRITE_SCALE, TILE } from '../config';
-import { frameName, sheetOf } from './frames';
+import { frameName, heldSheet, sheetOf } from './frames';
+import type { Wardrobe } from './wardrobe';
 
 /** Rough height of each figure in metres, for placing health bars. */
 export const HEIGHT: Record<string, number> = { knight: 1.9, paladin: 1.9, mage: 1.85, archer: 1.8, skeleton: 1.75, bandit: 1.75, crossbow: 1.75, armored: 2.15, warlord: 2.6, mimic: 1.35, sailor: 1.75, dutchman: 2.5 };
@@ -18,21 +19,33 @@ export function headHeight(e: Entity): number {
 const WADE = 9;
 
 export class ActorView {
-  readonly sprite: Phaser.GameObjects.Sprite;
+  private readonly sprite: Phaser.GameObjects.Sprite;
+  /** What a player holds: laid over them, in the same frame. */
+  private readonly held: Partial<Record<Slot, Phaser.GameObjects.Sprite>> = {};
+  /** The figure and all that is laid over it. */
+  private readonly layers: Phaser.GameObjects.Sprite[];
   private readonly shadow: Phaser.GameObjects.Image;
   private readonly ring?: Phaser.GameObjects.Ellipse;
   /** The cold light that hangs about the Dutchman. */
   private readonly aura?: Phaser.GameObjects.Image;
   /** 0 when faded into the fog, 1 when all there. */
   private solid = 1;
-  /** Pixels hidden under water at the moment. */
-  private wet = -1;
+  /** Whether some of it is hidden under water at the moment. */
+  private wet = false;
   private flash = 0;
   private lastFrame = '';
 
-  constructor(scene: Phaser.Scene, e: Entity, isLocal: boolean) {
+  constructor(
+    scene: Phaser.Scene,
+    e: Entity,
+    isLocal: boolean,
+    private readonly wardrobe: Wardrobe,
+  ) {
     this.shadow = scene.add.image(0, 0, 'shadow').setDisplaySize(e.radius * TILE * 2.7, e.radius * TILE * 1.7);
-    this.sprite = scene.add.sprite(0, 0, sheetOf(e)).setOrigin(0.5, 0.75).setScale(SPRITE_SCALE);
+    const layer = () => scene.add.sprite(0, 0, sheetOf(e)).setOrigin(0.5, 0.75).setScale(SPRITE_SCALE);
+    this.sprite = layer();
+    if (e.kind === 'player') this.held = { offhand: layer(), weapon: layer() };
+    this.layers = [this.sprite, ...Object.values(this.held)];
     if (e.kind === 'enemy' && e.type === 'dutchman') {
       this.aura = scene.add.image(0, 0, 'mist').setBlendMode(Phaser.BlendModes.ADD).setTint(0x3f8f8c).setScale(0.75, 0.85);
     }
@@ -61,13 +74,17 @@ export class ActorView {
     const under = e.action === 'sunk' ? 1 : e.action === 'rise' ? 1 - Math.min(1, e.actionTime / RISE_TIME) ** 0.7 : 0;
     // Water hides the feet: draw the figure lower, and cut off what is below the surface.
     const sink = Math.round(under * HEIGHT[sheetOf(e)] * RISE * TILE + (inWater && !dead && e.action !== 'roll' ? WADE : 0));
-    if (sink !== this.wet) {
-      this.wet = sink;
-      if (sink) this.sprite.setCrop(0, 0, 512, Math.max(1, 388 - sink / SPRITE_SCALE));
-      else this.sprite.setCrop();
+    const depth = dead ? y - TILE : y;
+    for (const l of this.layers) l.setPosition(x, y + sink).setDepth(depth).setAlpha(this.solid).setVisible(e.action !== 'sunk' && this.solid > 0);
+    if (e.kind === 'player') this.arm(e, frame, depth);
+    if (sink || this.wet) {
+      // Afresh each time: Phaser trims what it was told to the frame of the moment, and would trim that again for the next.
+      for (const l of this.layers) {
+        if (sink) l.setCrop(0, 0, 512, Math.max(1, 388 - sink / SPRITE_SCALE));
+        else l.setCrop();
+      }
+      this.wet = sink > 0;
     }
-    this.sprite.setAlpha(this.solid).setVisible(e.action !== 'sunk' && this.solid > 0);
-    this.sprite.setPosition(x, y + sink).setDepth(dead ? y - TILE : y);
     this.shadow.setPosition(x, y + 2).setDepth(dead ? y - TILE - 1 : y - 1);
     this.shadow.setAlpha(dead ? Math.max(0, 0.6 - e.actionTime) : 0.8 * this.solid * (1 - under));
     this.aura
@@ -77,11 +94,24 @@ export class ActorView {
     this.ring?.setPosition(x, y + 2).setDepth(y - 0.5).setVisible(!dead);
 
     this.flash -= dt;
-    if (this.flash > 0) this.sprite.setTint(0x541c12).setTintMode(Phaser.TintModes.ADD);
-    else {
+    let [tint, mode] = [0x541c12, Phaser.TintModes.ADD];
+    if (this.flash <= 0) {
       const worn = dead ? Math.max(130, 255 - Math.max(0, e.actionTime - 2) * 60) : 255;
       const cold = e.kind === 'enemy' && e.chill > 0 && !dead;
-      this.sprite.setTint(cold ? 0x8fa9c4 : Phaser.Display.Color.GetColor(worn, worn, worn)).setTintMode(Phaser.TintModes.MULTIPLY);
+      [tint, mode] = [cold ? 0x8fa9c4 : Phaser.Display.Color.GetColor(worn, worn, worn), Phaser.TintModes.MULTIPLY];
+    }
+    for (const l of this.layers) l.setTint(tint).setTintMode(mode);
+  }
+
+  /** Shows what is in their hands, the nearer of the two on top. */
+  private arm(p: PlayerState, frame: string, depth: number): void {
+    const top: Slot = this.wardrobe.offhandInFront(p, frame) ? 'offhand' : 'weapon';
+    for (const slot of ['weapon', 'offhand'] as const) {
+      const sprite = this.held[slot]!;
+      const sheet = heldSheet(p.classId, p.gear[slot].base);
+      if (!this.wardrobe.has(sheet, frame)) sprite.setVisible(false);
+      else if (sprite.texture.key !== sheet || sprite.frame.name !== frame) sprite.setTexture(sheet, frame);
+      sprite.setDepth(depth + (slot === top ? 0.02 : 0.01));
     }
   }
 
@@ -90,7 +120,7 @@ export class ActorView {
   }
 
   destroy(): void {
-    this.sprite.destroy();
+    for (const l of this.layers) l.destroy();
     this.shadow.destroy();
     this.aura?.destroy();
     this.ring?.destroy();

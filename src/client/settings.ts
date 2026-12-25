@@ -1,7 +1,9 @@
 /** What the player has chosen, kept between visits where the browser allows it. */
-import { CLASSES } from '../sim/data/classes';
+import { BASES, USUAL, usable, type BaseId } from '../sim/data/arms';
+import { CLASSES, CLASS_IDS } from '../sim/data/classes';
 import { DIFFICULTIES, type DifficultyId } from '../sim/data/difficulty';
-import type { ClassId } from '../sim/types';
+import { plain } from '../sim/items';
+import type { ClassId, Gear, Slot } from '../sim/types';
 import { readBindings, type Bindings } from './input/bindings';
 
 const KEY = 'realms-of-satis';
@@ -13,7 +15,19 @@ export interface Settings {
   music: number;
   difficulty: DifficultyId;
   classId: ClassId;
+  /** What each class goes down with. */
+  loadouts: Record<ClassId, Record<Slot, BaseId>>;
   bindings: Bindings;
+}
+
+function readLoadouts(raw: unknown): Settings['loadouts'] {
+  const saved = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, Partial<Record<Slot, unknown>> | null>;
+  const get = (classId: ClassId, slot: Slot): BaseId => {
+    const id = Object.hasOwn(saved, classId) ? saved[classId]?.[slot] : null;
+    const known = typeof id === 'string' && Object.hasOwn(BASES, id) ? (id as BaseId) : null;
+    return known && BASES[known].slot === slot && usable(known, classId) ? known : USUAL[classId][slot];
+  };
+  return Object.fromEntries(CLASS_IDS.map((c) => [c, { weapon: get(c, 'weapon'), offhand: get(c, 'offhand') }])) as Settings['loadouts'];
 }
 
 /** Makes settings out of whatever was saved, by this version or any other. */
@@ -25,6 +39,7 @@ export function readSettings(raw: unknown): Settings {
     music: typeof music === 'number' && music >= 0 && music <= 1 ? music : 0.7,
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
+    loadouts: readLoadouts(saved.loadouts),
     bindings: readBindings(saved.bindings),
   };
 }
@@ -38,6 +53,16 @@ function load(): Settings {
 }
 
 export const settings: Settings = load();
+
+/**
+ * What someone of this class takes down with them. For now it is always common, and free.
+ * A lobby with a shop and a store of things from past runs would answer here instead:
+ * the game takes any items it is given (see `outfit` in src/sim/items.ts).
+ */
+export function startingGear(classId: ClassId): Gear {
+  const { weapon, offhand } = settings.loadouts[classId];
+  return { weapon: plain(weapon), offhand: plain(offhand) };
+}
 
 export function saveSettings(): void {
   try {

@@ -3,6 +3,11 @@
   --ash: #c5b9a1;
   --iron: #7d725f;
   --blood: #b22a1e;
+  /* The same as RARITY_COLORS in config.ts. */
+  --common: #b9ad97;
+  --uncommon: #8aa873;
+  --rare: #7fa3c7;
+  --legendary: #d2964a;
   position: fixed;
   inset: 0;
   display: flex;
@@ -269,9 +274,6 @@
   color: #4a130c;
   font-weight: 700;
 }
-#menu > section.title {
-  width: min(100%, 780px);
-}
 #menu .label {
   margin: 0 0 6px;
   color: var(--bone);
@@ -290,6 +292,8 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
+  max-width: 780px;
+  margin: 0 auto;
 }
 #menu .classes button {
   display: grid;
@@ -301,10 +305,13 @@
   color: #9c917b;
   font-size: clamp(13px, 3.6vw, 17px);
 }
+#menu .face {
+  aspect-ratio: 200 / 236;
+  background: url('/assets/portraits.webp'), url('/assets/portraits.webp'), url('/assets/portraits.webp');
+  background-size: 400% 700%;
+}
 #menu .classes .face {
   width: min(100%, 120px, 26vh);
-  aspect-ratio: 200 / 236;
-  background: url('/assets/portraits.webp') 0 60% / 400% auto no-repeat;
   filter: brightness(0.55) saturate(0.7);
   transition: filter 0.16s;
 }
@@ -325,8 +332,322 @@
   gap: 0 34px;
   align-items: start;
 }
-#menu .title .pair dl.keys {
+#menu .title dl.keys {
   grid-template-columns: minmax(max-content, 6em) 1fr;
   margin-top: 20px;
   line-height: 1.4;
+}
+/* What to hold, how hard, and which keys: side by side where there is room. */
+#menu .columns {
+  display: grid;
+  gap: 0 34px;
+  align-items: start;
+}
+@media (min-width: 760px) {
+  #menu .columns {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  #menu .columns .loadout {
+    grid-row: span 2;
+  }
+}
+@media (min-width: 1140px) {
+  #menu .columns {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+  #menu .title .columns dl.keys {
+    margin-top: 42px;
+  }
+}
+/* Pictures of arms, all from one sheet: seven across. */
+#menu .icon {
+  display: block;
+  aspect-ratio: 1;
+  background: url('/assets/arms.webp') no-repeat;
+}
+#menu .unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#menu .load {
+  font-size: 15px;
+}
+#menu .load strong {
+  color: var(--bone);
+}
+#menu .title .loadout fieldset {
+  margin-top: 14px;
+}
+#menu .three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--iron);
+}
+#menu .three button {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  min-height: 52px;
+  padding: 5px 4px;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: left;
+}
+@media (max-width: 480px) {
+  #menu .three button {
+    grid-template-columns: 1fr;
+    align-content: start;
+    justify-items: center;
+    gap: 3px;
+    padding-bottom: 8px;
+    text-align: center;
+  }
+  #menu .three .icon {
+    width: 46px;
+  }
+}
+#menu .three button + button {
+  border-left: 1px solid var(--iron);
+}
+#menu .three button[aria-checked='true'] {
+  background: #5c140f;
+  color: #f4e9d0;
+}
+#menu .title .loadout .note {
+  margin-top: 5px;
+}
+#menu > section.bag {
+  width: min(100%, 860px);
+}
+#menu .bag .pair {
+  margin-top: 14px;
+  gap: 18px 30px;
+}
+#menu .bag .label {
+  margin: 14px 0 6px;
+  text-align: left;
+}
+#menu .bag .pair .label:first-child {
+  margin-top: 0;
+}
+#menu .bag .load {
+  text-align: left;
+}
+#menu .hands {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+#menu .hands .face {
+  grid-row: span 2;
+  align-self: center;
+  filter: brightness(1.15);
+}
+#menu .cells {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+#menu .cell {
+  --tone: var(--common);
+  aspect-ratio: 1;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--tone) 62%, #0c0908);
+  background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--tone) 24%, transparent), transparent 74%), rgb(18 14 12 / 0.86);
+}
+#menu :is(.cell, h3).uncommon {
+  --tone: var(--uncommon);
+}
+#menu :is(.cell, h3).rare {
+  --tone: var(--rare);
+}
+#menu :is(.cell, h3).legendary {
+  --tone: var(--legendary);
+}
+#menu .cell.none {
+  border-color: rgb(125 114 95 / 0.28);
+  background: rgb(18 14 12 / 0.5);
+}
+#menu .cell:hover:not(.none) {
+  border-color: var(--tone);
+}
+#menu .cell[aria-pressed='true'] {
+  border-color: var(--bone);
+  box-shadow: 0 0 0 1px var(--bone);
+}
+#menu .hands .cell {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  align-items: center;
+  gap: 12px;
+  aspect-ratio: auto;
+  padding: 4px 12px 4px 6px;
+  text-align: left;
+}
+#menu .hands small {
+  display: block;
+  color: var(--ash);
+  font: 14px/1.3 Georgia, serif;
+}
+#menu .hands b {
+  color: var(--tone);
+  font-size: 17px;
+  font-weight: 600;
+}
+#menu .item {
+  padding: 16px 18px 18px;
+  border: 1px solid rgb(125 114 95 / 0.5);
+  background: rgb(18 14 12 / 0.8);
+  text-align: left;
+}
+#menu .item header {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  gap: 14px;
+}
+#menu .item h3 {
+  --tone: var(--common);
+  margin: 0;
+  color: var(--tone);
+  font: 700 21px/1.25 Cinzel, Georgia, serif;
+  text-wrap: balance;
+}
+#menu .item header p {
+  margin: 2px 0 0;
+  font-size: 15px;
+}
+#menu .item .note {
+  min-height: 0;
+}
+#menu .item ul {
+  margin: 10px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--bone);
+  font-size: 15px;
+}
+#menu .item table {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#menu .item caption {
+  padding-bottom: 4px;
+  color: var(--ash);
+  font-style: italic;
+  text-align: left;
+}
+#menu .item :is(th, td) {
+  width: auto;
+  padding: 1px 0 1px 10px;
+}
+#menu .item th {
+  padding-left: 0;
+}
+#menu .item td {
+  color: var(--bone);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#menu .item td:last-child {
+  width: 5em;
+}
+#menu .item td.better {
+  color: #9dbb7f;
+}
+#menu .item td.worse {
+  color: #dd7f69;
+}
+#menu .item .acts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-top: 14px;
+}
+#menu .item .acts button {
+  min-height: 46px;
+  padding: 6px 20px;
+  border: 1px solid var(--iron);
+  color: var(--bone);
+  font-size: 16px;
+}
+#menu .item .acts .go {
+  border-color: #a4483a;
+  background: #5c140f;
+}
+#menu .item .acts button:is(:hover, :focus-visible) {
+  border-color: var(--bone);
+}
+/* The title screen scrolls above a bar that does not. */
+#menu.title {
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+#menu.title .scroll {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 20px max(20px, env(safe-area-inset-left));
+}
+#menu.title .scroll > section {
+  margin: auto;
+  width: min(100%, 460px);
+}
+#menu.title .scroll > section.title {
+  width: min(100%, 1100px);
+}
+#menu.title .scroll > section.wide {
+  width: min(100%, 640px);
+}
+#menu.title footer {
+  padding: 14px max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  border-top: 1px solid rgb(125 114 95 / 0.35);
+  background: rgb(8 5 5 / 0.82);
+}
+#menu.title footer .said {
+  margin: 0 0 10px;
+}
+#menu button.enter {
+  width: min(100%, 460px);
+  min-height: 64px;
+  padding: 10px 24px;
+  border: 1px solid #a4483a;
+  background: linear-gradient(#7c1d15, #561009);
+  box-shadow:
+    inset 0 1px 0 rgb(255 214 170 / 0.18),
+    0 6px 22px rgb(0 0 0 / 0.6);
+  color: #f6ead0;
+  font-size: clamp(21px, 5.6vw, 27px);
+  font-weight: 700;
+}
+#menu button.enter:is(:hover, :focus-visible) {
+  border-color: var(--bone);
+  background: linear-gradient(#94251b, #6a150d);
+}
+/* It starts with the focus, which on a phone nobody needs to be shown. */
+@media (pointer: coarse) {
+  #menu button.enter:focus-visible {
+    outline: none;
+  }
+}
+#menu button.enter:active {
+  background: #4a0d07;
+}
+@media (max-height: 480px) {
+  #menu.title footer {
+    padding-top: 8px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  #menu button.enter {
+    min-height: 48px;
+    font-size: 20px;
+  }
 }
