@@ -23,7 +23,6 @@ import { clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
 import { WAVE, bend, chill, mend, runPowers, type PowerContext } from './powers';
-import { offer } from './offers';
 import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
@@ -630,7 +629,6 @@ export class Simulation {
         room.entered = true;
         events.push({ type: 'roomEntered', roomId: room.id });
         if (rect.role === 'merchant') stock(s, room.id);
-        if (room.id === 1) for (const p of s.players) if (p.perks.includes('token') && !p.offer && !p.boons.length) offer(p, 'gift', s, events);
         const { found, all } = explored(s, this.dungeon);
         if (all > 3 && found === all && !this.dungeon.secretRooms.includes(room.id)) events.push({ type: 'explored' });
       }

@@ -5,7 +5,7 @@ import { BASE_IDS, USUAL } from '../src/sim/data/arms';
 import { BOONS, GIFT_IDS, POWER_IDS } from '../src/sim/data/boons';
 import { CLASS_IDS } from '../src/sim/data/classes';
 import { TRIUMPH } from '../src/sim/data/coins';
-import { PERK_IDS } from '../src/sim/data/perks';
+import { PERKS, type PerkId } from '../src/sim/data/perks';
 import { rollItem } from '../src/sim/items';
 import { choices } from '../src/sim/offers';
 import { arena } from './arena';
@@ -24,7 +24,8 @@ describe('what can be unlocked', () => {
       ...CLASS_IDS.filter((c) => c !== 'knight').map((c): Unlock => `class:${c}`),
       ...BASE_IDS.filter((b) => !CLASS_IDS.some((c) => Object.values(USUAL[c]).includes(b))).map((b): Unlock => `arm:${b}`),
       ...POWERS_FOR_SALE.map((id): Unlock => `power:${id}`),
-      ...PERK_IDS.map((id): Unlock => `perk:${id}`),
+      // What is no longer sold keeps its place.
+      ...(Object.keys(PERKS) as PerkId[]).map((id): Unlock => `perk:${id}`),
     ];
     expect(new Set(ROLL).size).toBe(ROLL.length);
     expect([...ROLL].sort()).toEqual(wanted.sort());
@@ -74,7 +75,7 @@ describe('what can be unlocked', () => {
 
   it('can all be had in the end, and then every power is known', () => {
     const p = all();
-    expect(p.owned).toHaveLength(ROLL.length);
+    expect(p.owned).toHaveLength(ROLL.length - 1); // all but the token, which is no longer sold
     expect(classesOf(p)).toEqual(CLASS_IDS);
     expect(boonsOf(p)).toHaveLength(POWER_IDS.length + GIFT_IDS.length);
   });
@@ -144,7 +145,7 @@ describe('a save code', () => {
       p.earned = p.coins + i;
       p.runs = i;
       p.wins = Math.floor(i / 3);
-      p.owned = ROLL.filter((_, k) => (i * 31 + k * k * 7) % 5 < 2);
+      p.owned = ROLL.filter((u, k) => u !== 'perk:token' && (i * 31 + k * k * 7) % 5 < 2);
       if (i % 3 === 0) p.kept = { ...item(i + 1), id: 0 };
       const code = toCode(p);
       expect(fromCode(code)).toEqual(p);
@@ -170,6 +171,15 @@ describe('a save code', () => {
     carry(p, 25);
     expect(fromCode(toCode(p))).toMatchObject({ coins: 35, run: null });
     expect(p.run?.coins).toBe(25);
+  });
+
+  it('pays back what is no longer sold, once, and will not sell it again', () => {
+    const before = { ...fresh(), coins: 10, owned: ['perk:token', 'perk:dice'] };
+    const after = cleanProfile(before);
+    expect([after.coins, after.owned]).toEqual([260, ['perk:dice']]);
+    expect(cleanProfile(after).coins).toBe(260);
+    expect(fromCode(toCode(after))).toMatchObject({ coins: 260, owned: ['perk:dice'] });
+    expect(buy(after, 'perk:token')).toBe(false);
   });
 
   it('cannot smuggle in anything the game does not know', () => {

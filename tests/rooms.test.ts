@@ -1,7 +1,7 @@
 import { DIFFICULTIES } from '../src/sim/data/difficulty';
 /** Choices, bargains and dangers: relics, wares, altars, curses, forks, elites, rooms with something about them, and the lesser bosses. */
 import { describe, expect, it } from 'vitest';
-import { BOONS, BOON_IDS, GIFT_IDS, POWER_IDS } from '../src/sim/data/boons';
+import { BOONS, BOON_IDS, POWER_IDS } from '../src/sim/data/boons';
 import { ALTAR_TOLL, CHEST_COINS, CURSED_COINS, ELITE_PURSE, PRICES, PURSE } from '../src/sim/data/coins';
 import { DEEPER, ELITES, ELITE_IDS, type EliteId } from '../src/sim/data/hazards';
 import { PERK_IDS } from '../src/sim/data/perks';
@@ -499,11 +499,10 @@ describe('a den', () => {
 });
 
 describe('what has been unlocked', () => {
-  it('opens more to choose from, and a gift at the gate for those with a token', () => {
-    const s = arena({ perks: ['token'] });
-    s.step(0.1);
-    expect(s.me.offer).toHaveLength(3);
-    expect(s.me.offer!.every((id) => GIFT_IDS.includes(id as never))).toBe(true);
+  it('opens more to choose from, but hands nobody a gift for walking in', () => {
+    const s = arena({ perks: ['token', 'dice'] });
+    s.step(1);
+    expect([s.me.offer, s.me.boons]).toEqual([null, []]);
     expect(arena({ perks: PERK_IDS }).me.rerolls).toBe(2);
     expect(arena({ perks: ['nonsense' as never], known: ['nothing' as never, 'heart'] }).me).toMatchObject({ perks: [], known: ['heart'] });
     expect(arena().me.known).toEqual(BOON_IDS);

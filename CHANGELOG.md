@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1 (2026-12-25)
+
+- On a touch screen the button for opening, reading and taking says what it will do again.
+- Nobody is handed a gift for walking into the dungeon. The camp's Parting Token, which did that, is no
+  longer sold, and anyone who had it gets its 250 coins back.
+
 ## 1.7.0 (2026-12-25)
 
 The whole game is in 3D, seen from the same place above.

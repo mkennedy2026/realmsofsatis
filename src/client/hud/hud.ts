@@ -504,7 +504,6 @@ export class Hud {
     this.note.setAlpha(this.fade(this.announced.at, this.announced.note));
 
     this.drawPad(u, open && this.world.controls.touch);
-    this.padLabels[4].setVisible(false);
     for (const w of this.words) w.draw();
     this.drawFloats();
     for (const w of this.padLabels) w.draw();

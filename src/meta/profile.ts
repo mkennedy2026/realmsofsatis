@@ -66,6 +66,8 @@ export function priceOf(u: Unlock): number {
   }
 }
 
+const retired = (u: Unlock): boolean => kindOf(u) === 'perk' && !!PERKS[idOf(u) as PerkId].retired;
+
 export const fresh = (): Profile => ({ coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, run: null });
 
 const free = (u: Unlock): boolean => {
@@ -90,7 +92,7 @@ export function refusal(p: Profile, u: Unlock): Refusal | null {
 
 /** Spends the coins if there are enough. */
 export function buy(p: Profile, u: Unlock): boolean {
-  if (!ROLL.includes(u) || refusal(p, u)) return false;
+  if (!ROLL.includes(u) || retired(u) || refusal(p, u)) return false;
   p.coins -= priceOf(u);
   p.owned.push(u);
   return true;
@@ -159,9 +161,11 @@ export function cleanProfile(raw: unknown): Profile {
   const r = raw as Record<string, unknown>;
   const run = typeof r.run === 'object' && r.run !== null ? (r.run as Record<string, unknown>) : null;
   const owned = Array.isArray(r.owned) ? ROLL.filter((u) => (r.owned as unknown[]).includes(u)) : [];
+  // What is no longer sold is paid back, once: it is gone from what they own as soon as it has been.
+  const refund = owned.filter(retired).reduce((sum, u) => sum + priceOf(u), 0);
   return {
-    coins: count(r.coins), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
-    owned, kept: cleanItem(r.kept), run: run && { coins: count(run.coins), brought: cleanItem(run.brought) },
+    coins: Math.min(MOST, count(r.coins) + refund), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
+    owned: owned.filter((u) => !retired(u)), kept: cleanItem(r.kept), run: run && { coins: count(run.coins), brought: cleanItem(run.brought) },
   };
 }
 
