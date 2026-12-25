@@ -1,11 +1,13 @@
 /**
- * A computer player. The tests use it to prove the keep can be cleared, to smoke
+ * A computer player. The tests use it to prove a level can be finished, to smoke
  * out bugs that only show up over a whole game, and to judge difficulty.
  */
-import { attackOf, attackPhase } from '../src/sim/combat';
+import { attackOf, attackPhase, hidden } from '../src/sim/combat';
 import { CLASSES } from '../src/sim/data/classes';
 import { ENEMIES } from '../src/sim/data/enemies';
+import { FRAGMENTS } from '../src/sim/loot';
 import { Nav } from '../src/sim/nav';
+import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
 import { NO_INPUT, type EnemyState, type PlayerInput } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
@@ -30,8 +32,11 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
   return (): PlayerInput => {
     const me = sim.state.players.find((p) => p.playerId === playerId)!;
     const input: PlayerInput = { ...NO_INPUT, aim: me.facing };
-    const foes = sim.state.enemies.filter((e) => e.action !== 'dead');
-    if (!foes.length || me.action === 'dead') return input;
+    const { state } = sim;
+    const { traps, barriers, exit } = sim.dungeon;
+    const foes = state.enemies.filter((e) => e.action !== 'dead' && !hidden(e));
+    if (me.action === 'dead') return input;
+    if (me.offer) input.choose = 0;
     const gapTo = (e: { x: number; y: number }) => dist(me.x, me.y, e.x, e.y);
     const go = (angle: number) => {
       input.moveX = Math.cos(angle);
@@ -50,6 +55,15 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       else if (!noticed.has(e.id)) noticed.set(e.id, sim.state.tick);
     }
     const seen = (e: EnemyState) => (sim.state.tick - (noticed.get(e.id) ?? sim.state.tick)) / 60 >= late;
+
+    // Cannonballs: out of the ring before they land.
+    const shell = state.shells.find((b) => b.left < 0.9 && gapTo(b) < b.r + me.radius + 0.25);
+    if (shell && roll) {
+      const out = Math.atan2(me.y - shell.y, me.x - shell.x);
+      go(open([out, out + 0.8, out - 0.8, out + 1.6, out - 1.6]));
+      input.dodge = canRoll && shell.left < 0.25;
+      return input;
+    }
 
     // Bolts first: shield up towards them, or roll across their path.
     const bolt = sim.state.bolts.find((b) => !b.fromPlayer && gapTo(b) < 3.2 && Math.abs(angleDiff(Math.atan2(me.y - b.y, me.x - b.x), Math.atan2(b.vy, b.vx))) < 0.3);
@@ -89,6 +103,20 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         input.dodge = canRoll && left < 0.2;
         return input;
       }
+      if (def.shape === 'whirl') {
+        if (gap > def.ahead! + 1.3) continue;
+        go(open([to + Math.PI, to + Math.PI - 0.8, to + Math.PI + 0.8]));
+        input.dodge = canRoll && gap > 1.6 && gap < def.ahead! + 0.9 && left < 0.05;
+        return input;
+      }
+      if (def.shape === 'throw') {
+        const off = angleDiff(Math.atan2(me.y - e.y, me.x - e.x), e.facing);
+        if (gap > def.ahead! + 1 || Math.abs(off) * gap > 1.4) continue;
+        const side = e.facing + (off >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        go(open([side, side + Math.PI]));
+        input.dodge = canRoll && left < 0.12;
+        return input;
+      }
       if (gap > def.reach + me.radius + (def.heavy ? 0.7 : 0.3)) continue;
       input.aim = to;
       if (parry && left <= (def.heavy ? parryWindowHeavy : parryWindow) - 0.05) {
@@ -108,23 +136,71 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       }
     }
 
-    const near = foes.reduce((a, b) => (gapTo(a) < gapTo(b) ? a : b));
+    const near = foes.length ? foes.reduce((a, b) => (gapTo(a) < gapTo(b) ? a : b)) : null;
     // A drink, if there is a moment for it.
-    const moment = gapTo(near) > 4.5 || near.action === 'stagger';
+    const moment = !near || gapTo(near) > 4.5 || near.action === 'stagger';
     if (me.action === 'drink') return input;
     if (drink && me.hp < me.maxHp * 0.5 && me.flasks > 0 && moment && me.action !== 'attack') {
       input.drink = !me.drinkHeld;
       return input;
     }
 
-    // Nothing close: head for the foes in the room order the map lists them.
-    const goal = gapTo(near) < 7 && sim.map.lineOfSight(me.x, me.y, near.x, near.y) ? near : foes[0];
+    /** Walks to a place, minding the spikes and rolling under the blades. */
+    const travel = (x: number, y: number) => {
+      const to = nav.clearPath(me.x, me.y, x, y, me.radius) ? { x, y } : (nav.waypoint(me.x, me.y, x, y) ?? { x, y });
+      const heading = Math.atan2(to.y - me.y, to.x - me.x);
+      const inside = (t: (typeof traps)[number], px: number, py: number) => px > t.x0 - 0.35 && px < t.x1 + 1.35 && py > t.y0 - 0.35 && py < t.y1 + 1.35;
+      const [ax, ay] = [me.x + Math.cos(heading) * 0.6, me.y + Math.sin(heading) * 0.6];
+      for (const t of traps) {
+        if (t.kind === 'spikes') {
+          const now = spikesAt(t, state.tick / 60);
+          if (!inside(t, me.x, me.y) && inside(t, ax, ay) && (now.state !== 'down' || now.progress > 0.4)) return;
+        } else if (Math.abs(me.y - t.y0) < 1.1 && Math.abs(me.y - t.y0) > 0.3 && me.x > t.x0 - 1 && me.x < t.x1 + 1 && Math.sign(to.y - me.y) === Math.sign(t.y0 - me.y)) {
+          input.dodge = canRoll;
+        }
+      }
+      go(heading);
+    };
+
+    // A foe in sight, or one lying in wait or standing guard in the room to be cleared next.
+    let goal: EnemyState | null = near && gapTo(near) < 7 && sim.map.lineOfSight(me.x, me.y, near.x, near.y) ? near : null;
+    const engaged = foes.find((e) => e.targetId === me.id && gapTo(e) < 9);
+    goal ??= engaged ?? null;
+    if (!goal) {
+      const chest = state.fragments < FRAGMENTS ? state.chests.filter((c) => !c.open && c.kind !== 'mimic').sort((a, b) => b.y - a.y || a.x - b.x)[0] : undefined;
+      const gate = barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id));
+      const standing = (roomId: number) => state.enemies.filter((e) => e.roomId === roomId && e.action !== 'dead').sort((a, b) => gapTo(a) - gapTo(b))[0];
+      const use = (x: number, y: number, reach: number) => {
+        input.aim = Math.atan2(y - me.y, x - me.x);
+        if (gapTo({ x, y }) < reach) input.use = !me.useHeld;
+        else travel(x, y);
+        return input;
+      };
+      if (chest) {
+        const guard = standing(chest.roomId);
+        if (!guard) return use(chest.x, chest.y, 1.3);
+        goal = guard;
+      } else if (gate) return use((gate.x0 + gate.x1 + 1) / 2, gate.y1 + 1.5, 0.8);
+      else {
+        goal = state.enemies.find((e) => e.action !== 'dead' && ENEMIES[e.type].boss) ?? null;
+        if (!goal && exit) {
+          travel(exit.x, exit.y);
+          return input;
+        }
+        goal ??= foes[0] ?? null;
+      }
+      if (!goal) return input;
+    }
+
     const d = gapTo(goal) - goal.radius;
     input.aim = Math.atan2(goal.y - me.y, goal.x - me.x);
+    if (hidden(goal)) {
+      travel(goal.x, goal.y);
+      return input;
+    }
     const clear = nav.clearPath(me.x, me.y, goal.x, goal.y, me.radius);
     if (d > 1.12 || !clear) {
-      const to = clear ? goal : (nav.waypoint(me.x, me.y, goal.x, goal.y) ?? goal);
-      go(Math.atan2(to.y - me.y, to.x - me.x));
+      travel(goal.x, goal.y);
     }
 
     // Tap to cut. Hold for the heavy blow when there is armour to get through and time to do it.

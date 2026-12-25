@@ -3,11 +3,12 @@
  * send it to clients, and a client can save and restore it.
  */
 
+import type { BoonId } from './data/boons';
 import type { DifficultyId } from './data/difficulty';
 
 export type PlayerId = string;
 export type ClassId = 'knight';
-export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord';
+export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'mimic' | 'sailor' | 'dutchman';
 
 /** What one player wants to do during one tick. This is all a client ever sends. */
 export interface PlayerInput {
@@ -24,11 +25,31 @@ export interface PlayerInput {
   dodge: boolean;
   /** Pressed. Drinks a healing flask. */
   drink: boolean;
+  /** Pressed. Opens the chest or door in front of you. */
+  use: boolean;
+  /** Which of the offered boons to take: 0, 1 or 2, or -1 for none yet. */
+  choose: number;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false };
+export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1 };
 
-export type Action = 'idle' | 'move' | 'attack' | 'charge' | 'block' | 'roll' | 'drink' | 'roar' | 'stagger' | 'dead';
+export type Action =
+  | 'idle'
+  | 'move'
+  | 'attack'
+  | 'charge'
+  | 'block'
+  | 'roll'
+  | 'drink'
+  | 'roar'
+  | 'stagger'
+  | 'dead'
+  /** Lying in wait under water, and coming up out of it. */
+  | 'sunk'
+  | 'rise'
+  /** The Dutchman: gone into the fog, and calling on his ship. */
+  | 'vanish'
+  | 'call';
 
 export interface Actor {
   id: number;
@@ -87,6 +108,11 @@ export interface PlayerState extends Actor {
   /** The current drink has already done its good. */
   drunk: boolean;
   drinkHeld: boolean;
+  useHeld: boolean;
+  /** What the chests have given, for this run. */
+  boons: BoonId[];
+  /** Boons to choose between, while a chest is being decided on. */
+  offer: BoonId[] | null;
   /** Direction of the current roll. */
   rollDir: number;
   /** Dodge held during the previous tick, so holding it rolls once. */
@@ -121,6 +147,8 @@ export interface EnemyState extends Actor {
   chain: number;
   /** Multiplier on the damage it deals, from the difficulty. */
   might: number;
+  /** Seconds until the ghost ship fires again. */
+  guns: number;
   /** A boss below half health. */
   enraged: boolean;
 }
@@ -137,6 +165,32 @@ export interface Bolt {
   vy: number;
   /** Seconds before it drops. */
   life: number;
+}
+
+/** A cannonball on its way down. */
+export interface Shell {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  /** Seconds before it lands, and how long it had to begin with. */
+  left: number;
+  total: number;
+}
+
+export interface Chest {
+  id: number;
+  x: number;
+  y: number;
+  roomId: number;
+  kind: 'fragment' | 'loot' | 'mimic';
+  open: boolean;
+}
+
+export interface TrapState {
+  /** Which beat it is on, and whom it has already hurt during it. */
+  cycle: number;
+  struck: number[];
 }
 
 export type Entity = PlayerState | EnemyState;
@@ -158,12 +212,23 @@ export interface WorldState {
   players: PlayerState[];
   enemies: EnemyState[];
   bolts: Bolt[];
+  shells: Shell[];
+  /** Which level of the dungeon this is, from 1. */
+  level: number;
+  chests: Chest[];
+  /** Ids of the barriers that no longer stand. */
+  opened: number[];
+  /** One for each trap of the map, in the same order. */
+  traps: TrapState[];
+  /** Pieces of the key found so far. */
+  fragments: number;
+  exitOpen: boolean;
   rooms: RoomState[];
 }
 
 /** Things that happened during a tick, for sound, blood and screen shake. */
 export type SimEvent =
-  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' }
+  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' }
   | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean }
   | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean }
   | { type: 'roll'; actorId: number; x: number; y: number }
@@ -180,5 +245,19 @@ export type SimEvent =
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }
   | { type: 'roomCleared'; roomId: number }
+  | { type: 'rise'; actorId: number; x: number; y: number }
+  | { type: 'vanished'; actorId: number; x: number; y: number }
+  | { type: 'appear'; actorId: number; x: number; y: number }
+  | { type: 'broadside'; actorId: number }
+  | { type: 'chestOpened'; chestId: number; kind: Chest['kind']; x: number; y: number }
+  | { type: 'fragment'; count: number }
+  | { type: 'offer'; actorId: number; options: BoonId[] }
+  | { type: 'boon'; actorId: number; id: BoonId }
+  | { type: 'mimic'; actorId: number; x: number; y: number }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' }
+  | { type: 'barrierOpened'; id: number; kind: 'gate' | 'cracked'; x: number; y: number }
+  | { type: 'wallHit'; x: number; y: number }
+  | { type: 'trap'; id: number; kind: 'spikes' | 'blade'; x: number; y: number }
+  | { type: 'exitOpened'; x: number; y: number }
   | { type: 'victory' }
   | { type: 'defeat' };

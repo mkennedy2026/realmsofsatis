@@ -3,6 +3,7 @@ import { setAction, walk } from './actor';
 import type { CollisionMap } from './collision';
 import { attackDuration, attackOf, attackPhase } from './combat';
 import { CLASSES } from './data/classes';
+import { flaskHeal, rollCost } from './loot';
 import { clamp } from './math';
 import type { PlayerInput, PlayerState, SimEvent } from './types';
 
@@ -52,12 +53,12 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   const atk = attackOf(p);
   // You can break off a swing before the blade comes round, or after it has passed, but not while it bites.
   const committed = p.action === 'attack' && attackPhase(atk, p.actionTime).phase === 'active';
-  if (p.dodgeBuffer > 0 && !committed && p.stamina >= cls.roll.stamina * 0.6) {
+  if (p.dodgeBuffer > 0 && !committed && p.stamina >= rollCost(p) * 0.6) {
     p.rollDir = input.moveX || input.moveY ? Math.atan2(input.moveY, input.moveX) : input.aim;
     p.facing = p.rollDir;
     p.dodgeBuffer = 0;
     p.attackQueued = false;
-    p.stamina = Math.max(0, p.stamina - cls.roll.stamina);
+    p.stamina = Math.max(0, p.stamina - rollCost(p));
     p.staminaDelay = 0.55;
     p.kx = p.ky = 0;
     p.moving = false;
@@ -68,7 +69,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
 
   if (p.action === 'drink') {
     if (!p.drunk && p.actionTime >= cls.flask.at) {
-      const amount = Math.min(p.maxHp - p.hp, Math.round(p.maxHp * cls.flask.heal));
+      const amount = Math.min(p.maxHp - p.hp, Math.round(p.maxHp * flaskHeal(p)));
       p.drunk = true;
       p.flasks--;
       p.hp += amount;

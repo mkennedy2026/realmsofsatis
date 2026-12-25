@@ -1,10 +1,12 @@
-/** The game's menus: title, pause, the two endings, and the controls page. Ordinary HTML laid over the game. */
+/** The game's menus: title, pause, the choice a chest offers, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
+import { BOONS, type BoonId } from '../../sim/data/boons';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
+import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { saveSettings, settings } from '../settings';
 
-export type MenuScreen = 'title' | 'pause' | 'victory' | 'defeat';
+export type MenuScreen = 'title' | 'pause' | 'boon' | 'victory' | 'defeat';
 
 export interface MenuActions {
   play(): void;
@@ -12,6 +14,9 @@ export interface MenuActions {
   again(): void;
   leave(): void;
   volume(v: number): void;
+  music(v: number): void;
+  /** One of the offered boons, by its place in the list. */
+  choose(index: number): void;
   /** Any click or key in the menu: a chance to start the sound. */
   touched(): void;
 }
@@ -34,6 +39,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 export class Menu {
   /** Names printed on this keyboard's keys, if the browser will say. */
   layout?: ReadonlyMap<string, string>;
+  /** What the chest holds, for the boon screen. */
+  offer: BoonId[] = [];
+  /** The level being played. */
+  level = LEVELS[0];
   private readonly root = el('div', { id: 'menu', role: 'dialog', 'aria-modal': 'true', hidden: '' });
   private screen: MenuScreen | null = null;
   private page: 'main' | 'controls' = 'main';
@@ -68,13 +77,16 @@ export class Menu {
     this.root.className = screen;
     this.draw();
     clearTimeout(this.timer);
-    if (screen === 'victory' || screen === 'defeat') {
+    if (screen === 'victory' || screen === 'defeat' || screen === 'boon') {
       // You may still be hammering the buttons when it appears.
       this.root.classList.add('late');
-      this.timer = window.setTimeout(() => {
-        this.root.classList.remove('late');
-        this.focusFirst();
-      }, 800);
+      this.timer = window.setTimeout(
+        () => {
+          this.root.classList.remove('late');
+          if (screen !== 'boon') this.focusFirst(); // a stray Space must not choose for you
+        },
+        screen === 'boon' ? 350 : 800,
+      );
     } else this.focusFirst();
   }
 
@@ -114,8 +126,8 @@ export class Menu {
     const controls = () => !touch && item('Controls', () => this.go('controls'));
 
     if (this.screen === 'title') {
-      page.append(el('h1', {}, 'Realms of Satis'), el('p', { class: 'under' }, 'The Keep in the Pine Wood'));
-      item('Enter the keep', this.on.play, true);
+      page.append(el('h1', {}, 'Realms of Satis'), el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`));
+      item('Enter the dungeon', this.on.play, true);
       controls();
       page.append(list, this.levels(), this.sound(), touch ? el('p', {}, 'Left thumb moves, buttons on the right fight. It plays best on a computer.') : this.keys());
     } else if (this.screen === 'pause') {
@@ -125,12 +137,24 @@ export class Menu {
       item('Start again', this.on.again);
       item('Leave to the title', this.on.leave);
       page.append(list, this.sound());
+    } else if (this.screen === 'boon') {
+      page.append(
+        el('h2', {}, 'Take one'),
+        el('p', {}, isTouchDevice() ? 'It is yours until this run ends.' : 'It is yours until this run ends. Click one, or press 1, 2 or 3.'),
+      );
+      const boons = el('div', { class: 'boons' });
+      this.offer.forEach((id, i) =>
+        boons.append(el('button', { type: 'button', 'data-key': id, click: () => this.on.choose(i) }, el('strong', {}, BOONS[id].name), el('span', {}, BOONS[id].note))),
+      );
+      page.append(boons);
     } else {
       const won = this.screen === 'victory';
       page.append(
-        el('h1', {}, won ? 'The keep is yours' : 'You have fallen'),
-        el('p', {}, won ? `The Warlord is dead, and nothing stirs in the dark. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the keep's defenders still ${this.left === 1 ? 'stands' : 'stand'}.`),
+        el('h1', {}, won ? `Level ${this.level.number} cleared` : 'You have fallen'),
+        el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
       );
+      const next = LEVELS[this.level.number];
+      if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       item(won ? 'Play again' : 'Try again', this.on.again, true);
       item('Leave to the title', this.on.leave);
       page.append(list);
@@ -152,13 +176,16 @@ export class Menu {
   }
 
   private sound(): HTMLElement {
-    const shown = el('output', {}, `${Math.round(settings.volume * 100)}%`);
-    const slider = el('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(settings.volume * 100)), 'data-key': 'sound' });
-    slider.addEventListener('input', () => {
-      shown.textContent = `${slider.value}%`;
-      this.on.volume(Number(slider.value) / 100);
-    });
-    return el('label', { class: 'sound' }, 'Sound', slider, shown);
+    const slider = (name: string, value: number, set: (v: number) => void) => {
+      const shown = el('output', {}, `${Math.round(value * 100)}%`);
+      const input = el('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(value * 100)), 'data-key': name });
+      input.addEventListener('input', () => {
+        shown.textContent = `${input.value}%`;
+        set(Number(input.value) / 100);
+      });
+      return el('label', { class: 'sound' }, el('span', {}, name), input, shown);
+    };
+    return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music));
   }
 
   private keys(): HTMLElement {
@@ -171,6 +198,7 @@ export class Menu {
       [name('block'), 'shield, or parry just as a blow lands'],
       [name('dodge'), 'roll'],
       [name('drink'), 'drink a flask'],
+      [name('use'), 'open a chest or door'],
     ];
     return el('dl', { class: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   }
@@ -267,7 +295,8 @@ export class Menu {
       if (e.repeat) return;
       if (this.page === 'controls') this.go('main');
       else if (this.screen === 'pause') this.on.resume();
-    } else if (e.code === 'KeyR' && this.page === 'main' && this.screen !== 'title') this.on.again();
+    } else if (e.code === 'KeyR' && this.page === 'main' && this.screen !== 'title' && this.screen !== 'boon') this.on.again();
+    else if (this.screen === 'boon' && /^(Digit|Numpad)[1-3]$/.test(e.code) && this.offer[Number(e.code.slice(-1)) - 1]) this.on.choose(Number(e.code.slice(-1)) - 1);
     else if (/^Arrow/.test(e.code) && !(slider && /Left|Right/.test(e.code))) {
       const all = [...this.root.querySelectorAll<HTMLElement>('button, input')];
       const at = all.indexOf(document.activeElement as HTMLElement);

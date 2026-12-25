@@ -20,8 +20,15 @@ export function knock(a: Actor, dir: number, speed: number): void {
   a.ky += Math.sin(dir) * speed;
 }
 
+/** How much of your pace is left when wading. */
+const WADING = 0.78;
+
 /** Walks a body at a velocity for one tick and records how far it really got. */
-export function walk(a: Actor, map: CollisionMap, vx: number, vy: number, dt: number): void {
+export function walk(a: Actor, map: CollisionMap, vx: number, vy: number, dt: number, seaborn = false): void {
+  if (!seaborn && map.inWater(a.x, a.y)) {
+    vx *= WADING;
+    vy *= WADING;
+  }
   const wanted = Math.hypot(vx, vy) * dt;
   if (wanted < 1e-5) {
     a.moving = false;

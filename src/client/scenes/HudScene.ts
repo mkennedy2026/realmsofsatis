@@ -1,7 +1,11 @@
 /** Health, stamina, the map, announcements and the title and end screens. */
 import Phaser from 'phaser';
 import { regionsOf, type Regions } from '../../sim/dungeon/regions';
+import { hidden } from '../../sim/combat';
+import { BOONS } from '../../sim/data/boons';
 import { ENEMIES } from '../../sim/data/enemies';
+import { LEVELS } from '../../sim/dungeon/levels';
+import { FRAGMENTS, inReach } from '../../sim/loot';
 import type { SimEvent } from '../../sim/types';
 import { hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
@@ -13,11 +17,14 @@ const TITLE = 'Cinzel, "Trajan Pro", Georgia, serif';
 const BODY = 'Georgia, "Times New Roman", serif';
 
 const NOTES: Record<string, string> = {
-  'The Undercroft': 'His armour turns blows from the front. Get round him.',
-  'The Great Hall': 'He who took the keep. No shield will stop the hammer when it falls from above.',
-  'The Entry Hall': 'Something stirs.',
-  'Guard Barracks': 'A crossbow! Put a shield or a pillar in the way.',
-  "The Outlaws' Camp": 'They circle. Keep your shield toward them.',
+  'The Flooded Gatehouse': 'The sea has been here. Something stirs.',
+  "The Crew's Quarters": 'A crossbow! Put a shield or a pillar in the way.',
+  'The Bone Locker': 'Rings on the water, and nothing to make them.',
+  'The Bilge': 'His armour turns blows from the front. Get round him.',
+  "The Wreckers' Camp": 'They circle. Keep your shield toward them.',
+  'The Drowned Chapel': 'A draught comes through the north wall, where the stones have cracked.',
+  "The Smugglers' Hoard": 'Nobody has stood here in a hundred years.',
+  "The Captain's Hall": 'The Flying Dutchman. His anchor cannot be parried.',
 };
 
 type Screen = MenuScreen | 'none';
@@ -44,6 +51,10 @@ export class HudScene extends Phaser.Scene {
   private shownBossHp = 1;
   private bossName!: Phaser.GameObjects.Text;
   private flaskCount = 0;
+  /** The names of what the chests have given you. */
+  private boons!: Phaser.GameObjects.Text;
+  private useHint!: Phaser.GameObjects.Text;
+  private keyLabel!: Phaser.GameObjects.Text;
 
   constructor() {
     super('hud');
@@ -60,11 +71,14 @@ export class HudScene extends Phaser.Scene {
       this.add.text(0, 0, '', { fontFamily: font, fontSize: `${size}px`, color, fontStyle: '600' }).setShadow(0, 2, '#000', 4, false, true);
     this.bossName = text(16, '#d9ccb0').setOrigin(0.5, 1);
     this.drinkKey = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
+    this.boons = text(12, '#c9b27a', BODY).setLineSpacing(2);
+    this.keyLabel = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
+    this.useHint = text(15, '#e3d7bd', BODY).setOrigin(0.5);
     this.health = text(12, '#cbbfa6');
     this.foes = text(13, '#cbbfa6').setOrigin(1, 0);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setFontStyle('italic');
-    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
+    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN'].map((s) => text(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
 
     this.world.events.on('sim', this.onSim, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.world.events.off('sim', this.onSim, this));
@@ -80,6 +94,11 @@ export class HudScene extends Phaser.Scene {
         this.show('title');
       },
       volume: (v) => this.world.setVolume(v),
+      music: (v) => this.world.setMusic(v),
+      choose: (index) => {
+        this.resume();
+        this.world.controls.choice = index;
+      },
       touched: () => {
         this.world.audio.unlock();
         this.world.audio.play('click');
@@ -120,10 +139,31 @@ export class HudScene extends Phaser.Scene {
 
   private onSim(ev: SimEvent): void {
     if (ev.type === 'roomEntered') {
-      const name = this.world.session.dungeon.rooms[ev.roomId].name;
-      this.announce(name, NOTES[name] ?? '');
+      const { name } = this.world.session.dungeon.rooms[ev.roomId];
+      const { level } = this.world.session;
+      if (ev.roomId === 0) this.announce(LEVELS[level - 1].name, `Level ${level} of ${LEVELS.length}. Three key fragments open the captain's door.`);
+      else this.announce(name, NOTES[name] ?? '');
     } else if (ev.type === 'roomCleared') {
       this.announce('', 'The room is yours. You catch your breath.');
+    } else if (ev.type === 'fragment') {
+      this.announce(`Key fragment ${ev.count} of ${FRAGMENTS}`, ev.count < FRAGMENTS ? '' : "The key is whole. The captain's door is north of the Bilge.");
+    } else if (ev.type === 'denied' && ev.actorId === this.world.me().id) {
+      const { fragments } = this.world.session.state;
+      this.announce('', ev.why === 'foes' ? 'It will not open while anything in this room still moves.' : `The lock has three sockets. You have ${fragments} of ${FRAGMENTS} fragments.`);
+    } else if (ev.type === 'offer' && ev.actorId === this.world.me().id) {
+      this.world.paused = true;
+      this.menu.offer = ev.options;
+      this.show('boon');
+    } else if (ev.type === 'boon' && ev.actorId === this.world.me().id) {
+      this.announce('', `${BOONS[ev.id].name}. ${BOONS[ev.id].note}`);
+    } else if (ev.type === 'mimic') {
+      this.announce('', 'That is not a chest.');
+    } else if (ev.type === 'barrierOpened') {
+      this.announce('', ev.kind === 'gate' ? 'The captain is waiting.' : 'The wall gives way.');
+    } else if (ev.type === 'enraged') {
+      this.announce('', 'Every gun on the ghost ship answers him.');
+    } else if (ev.type === 'exitOpened') {
+      this.announce('The Dutchman is drowned', 'Under the great hatch, a stair goes down.');
     } else if (ev.type === 'victory' || ev.type === 'defeat') {
       this.time.delayedCall(ev.type === 'defeat' ? 1400 : 1800, () => {
         const phase = this.world.session.state.phase;
@@ -138,7 +178,7 @@ export class HudScene extends Phaser.Scene {
       t.setText(value).setAlpha(0);
       if (value) this.tweens.add({ targets: t, alpha: 1, duration: 450, hold, yoyo: true });
     };
-    if (title) show(this.heading, title, 2200);
+    show(this.heading, title, 2200);
     show(this.note, note, title ? 3000 : 2200);
   }
 
@@ -184,6 +224,7 @@ export class HudScene extends Phaser.Scene {
     }
 
     this.flaskCount = Math.max(this.flaskCount, me.flasks);
+    this.drawErrand(m, m + 82 * u, u, playing);
     this.drawBoss(width, height, u, playing);
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
@@ -194,6 +235,44 @@ export class HudScene extends Phaser.Scene {
     this.note.setFontSize(Math.round(15 * u)).setPosition(width / 2, top + 34 * u).setWordWrapWidth(width - 30 * u).setAlign('center');
 
     this.drawPad(u, playing && this.world.controls.touch && this.screen === 'none');
+  }
+
+  /** The key so far, what the chests have given, and what is in reach to open. */
+  private drawErrand(x: number, y: number, u: number, visible: boolean): void {
+    const { state, dungeon } = this.world.session;
+    const me = this.world.me();
+    const g = this.bars;
+    const unlocked = dungeon.barriers.every((b) => b.kind !== 'gate' || state.opened.includes(b.id));
+    const key = visible && !unlocked;
+    this.keyLabel.setVisible(key);
+    if (key) {
+      const [cx, cy, r] = [x + 14 * u, y + 10 * u, 13 * u];
+      g.fillStyle(0x0c0908, 0.88).fillCircle(cx, cy, r + 3 * u);
+      for (let i = 0; i < FRAGMENTS; i++) {
+        const from = -Math.PI / 2 + (i * Math.PI * 2) / FRAGMENTS + 0.12;
+        g.fillStyle(i < state.fragments ? 0xc79a45 : 0x2c2620, 1)
+          .slice(cx, cy, r, from, from + (Math.PI * 2) / FRAGMENTS - 0.24)
+          .fillPath();
+      }
+      g.fillStyle(0x0c0908, 1).fillCircle(cx, cy, 4 * u);
+      g.lineStyle(1.5 * u, 0x6d6253, 1).strokeCircle(cx, cy, r + 3 * u);
+      this.keyLabel.setFontSize(Math.round(13 * u)).setPosition(x + 36 * u, cy).setText(`Key ${state.fragments} of ${FRAGMENTS}`);
+    }
+    this.boons
+      .setVisible(visible)
+      .setFontSize(Math.round(12 * u))
+      .setPosition(x, y + (key ? 32 : 0) * u)
+      .setText(me.boons.map((id) => BOONS[id].name).join('\n'));
+
+    const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me.x, me.y) : null;
+    const { controls } = this.world;
+    controls.canUse = usable !== null;
+    const { width, height } = this.scale;
+    this.useHint
+      .setVisible(usable !== null && !controls.touch)
+      .setFontSize(Math.round(17 * u))
+      .setPosition(width / 2, height * 0.68)
+      .setText(usable ? `${hint(settings.bindings, 'use', this.menu.layout)}   ${'gate' in usable ? 'Unlock the door' : 'Open the chest'}` : '');
   }
 
   private drawBoss(width: number, height: number, u: number, visible: boolean): void {
@@ -231,7 +310,7 @@ export class HudScene extends Phaser.Scene {
     const d = this.world.session.dungeon;
     const state = this.world.session.state;
     const s = 1.9 * u;
-    // Only the part of the grid the keep occupies.
+    // Only the part of the grid the level occupies.
     const [x0, y0, w, h] = [4, 3, 54, 56];
     const ox = right - w * s;
     this.map.setVisible(visible);
@@ -262,7 +341,7 @@ export class HudScene extends Phaser.Scene {
     this.dots.clear();
     if (!visible) return;
     for (const e of state.enemies) {
-      if (e.action === 'dead' || !state.rooms[e.roomId].entered) continue;
+      if (e.action === 'dead' || hidden(e) || !state.rooms[e.roomId].entered) continue;
       this.dots.fillStyle(0xd2402c, 1).fillRect(ox + (e.x - x0) * s - u, top + (e.y - y0) * s - u, 2.4 * u, 2.4 * u);
     }
     for (const p of state.players) {
@@ -278,7 +357,8 @@ export class HudScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const buttons = touchButtons(width, height, u);
     const controls = this.world.controls;
-    (['attack', 'block', 'dodge', 'drink'] as const).forEach((name, i) => {
+    (['attack', 'block', 'dodge', 'drink', 'use'] as const).forEach((name, i) => {
+      if (name === 'use' && !controls.canUse) return void this.padLabels[i].setVisible(false);
       const b = buttons[name];
       const on = controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);

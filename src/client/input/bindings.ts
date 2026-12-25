@@ -1,12 +1,12 @@
 /** Which keys and mouse buttons do what. Pure data and rules, so it can be tested without a browser. */
 
-export const ACTIONS = ['up', 'down', 'left', 'right', 'attack', 'block', 'dodge', 'drink', 'pause', 'mute'] as const;
+export const ACTIONS = ['up', 'down', 'left', 'right', 'attack', 'block', 'dodge', 'drink', 'use', 'pause', 'mute'] as const;
 export type ActionId = (typeof ACTIONS)[number];
 
 export const ACTION_NAMES: Record<ActionId, string> = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right',
   attack: 'Strike (hold for heavy)', block: 'Shield and parry', dodge: 'Dodge roll', drink: 'Drink a flask',
-  pause: 'Pause', mute: 'Sound on or off',
+  use: 'Open chest or door', pause: 'Pause', mute: 'Sound on or off',
 };
 
 /**
@@ -24,6 +24,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   block: ['Mouse2', 'ShiftLeft'],
   dodge: ['Space', 'KeyK'],
   drink: ['KeyQ', null],
+  use: ['KeyE', 'KeyF'],
   pause: ['KeyP', null],
   mute: ['KeyM', null],
 };
@@ -58,8 +59,12 @@ export function readBindings(raw: unknown): Bindings {
   const out = copyBindings(DEFAULT_BINDINGS);
   if (typeof raw !== 'object' || raw === null) return out;
   const seen = new Set<string>();
+  if (!('up' in raw)) return out;
+  const taken = new Set(Object.values(raw).flat());
   for (const a of ACTIONS) {
-    const slots = (raw as Record<string, unknown>)[a];
+    let slots = (raw as Record<string, unknown>)[a];
+    // An action newer than the save: its usual keys, unless they are already spoken for.
+    if (slots === undefined) slots = [...DEFAULT_BINDINGS[a].filter((code) => !taken.has(code)), null, null].slice(0, 2);
     if (!Array.isArray(slots) || slots.length !== 2) return copyBindings(DEFAULT_BINDINGS);
     slots.forEach((code, s) => {
       const ok = typeof code === 'string' && code.length < 24 && !refused(code) && !seen.has(code);

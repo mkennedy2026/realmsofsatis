@@ -1,9 +1,9 @@
 /**
- * Carves a Dungeon out of solid rock. The hand-made map in keep.ts uses it, and a
+ * Carves a Dungeon out of solid rock. The hand-made levels use it, and a
  * random generator can use exactly the same calls.
  */
 import type { EnemyTypeId } from '../types';
-import { type Dungeon, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
+import { type Barrier, type ChestSpot, type Dungeon, type LightSource, type PropKind, type Room, Tile, isFloorTile } from './types';
 
 const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
   pillar: [{ dx: 0, dy: 0, r: 0.46 }],
@@ -39,10 +39,29 @@ const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> = {
   pine: [{ dx: 0, dy: 0, r: 0.4 }],
   deadtree: [{ dx: 0, dy: 0, r: 0.3 }],
   rock: [{ dx: 0, dy: 0, r: 0.5 }],
+  mast: [{ dx: 0, dy: 0, r: 0.36 }],
+  ribs: [
+    { dx: -0.78, dy: 0.05, r: 0.36 },
+    { dx: 0, dy: 0.05, r: 0.36 },
+    { dx: 0.78, dy: 0.05, r: 0.36 },
+  ],
+  ropecoil: [],
+  lantern: [{ dx: 0, dy: 0, r: 0.2 }],
+  anchor: [{ dx: 0, dy: 0, r: 0.42 }],
+  cannon: [
+    { dx: -0.25, dy: 0, r: 0.4 },
+    { dx: 0.4, dy: 0, r: 0.36 },
+  ],
+  wreckage: [],
+  helm: [
+    { dx: -0.4, dy: -0.05, r: 0.5 },
+    { dx: 0.4, dy: -0.05, r: 0.5 },
+  ],
 };
 
 export class DungeonBuilder {
   private readonly d: Dungeon;
+  private readonly secrets: (() => void)[] = [];
 
   constructor(width: number, height: number) {
     this.d = {
@@ -54,6 +73,12 @@ export class DungeonBuilder {
       lights: [],
       playerSpawns: [],
       enemySpawns: [],
+      barriers: [],
+      chestSpots: [],
+      traps: [],
+      exit: null,
+      veiled: null,
+      secretRooms: [],
     };
   }
 
@@ -81,6 +106,41 @@ export class DungeonBuilder {
     this.fill(x0, y0, x1, y1, floor);
   }
 
+  /** Floods whatever floor lies inside the rectangle. */
+  water(x0: number, y0: number, x1: number, y1: number): void {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (isFloorTile(this.d.tiles[y * this.d.width + x])) this.d.tiles[y * this.d.width + x] = Tile.Water;
+      }
+    }
+  }
+
+  barrier(kind: Barrier['kind'], x0: number, y0: number, x1: number, y1: number): void {
+    this.d.barriers.push({ id: this.d.barriers.length, kind, x0, y0, x1, y1 });
+  }
+
+  chest(x: number, y: number, roomId: number, use: ChestSpot['use'] = 'any'): void {
+    this.d.chestSpots.push({ x, y, roomId, use });
+  }
+
+  spikes(x0: number, y0: number, x1: number, y1: number, phase = 0, period = 3.2): void {
+    this.d.traps.push({ id: this.d.traps.length, kind: 'spikes', x0, y0, x1, y1, period, phase });
+  }
+
+  /** A blade swinging east and west along the line at y. */
+  blade(x0: number, x1: number, y: number, phase = 0, period = 2.6): void {
+    this.d.traps.push({ id: this.d.traps.length, kind: 'blade', x0, y0: y, x1, y1: y, period, phase });
+  }
+
+  exit(x: number, y: number): void {
+    this.d.exit = { x, y };
+  }
+
+  /** Something dug only after the rest: the map is drawn without it until its wall comes down. */
+  secret(dig: () => void): void {
+    this.secrets.push(dig);
+  }
+
   /** Solid woodland. Only turns untouched rock into forest. */
   forest(x0: number, y0: number, x1: number, y1: number): void {
     for (let y = y0; y <= y1; y++) {
@@ -94,6 +154,7 @@ export class DungeonBuilder {
   prop(kind: PropKind, x: number, y: number, variant = 0): void {
     this.d.props.push({ kind, x, y, variant, solids: SOLIDS[kind] });
     if (kind === 'brazier') this.d.lights.push({ x, y, h: 1.05, kind: 'brazier' });
+    if (kind === 'lantern') this.d.lights.push({ x: x + 0.28, y: y + 0.12, h: 1, kind: 'lantern' });
     if (kind === 'campfire') this.d.lights.push({ x, y, h: 0.6, kind: 'campfire' });
   }
 
@@ -160,8 +221,22 @@ export class DungeonBuilder {
   }
 
   build(): Dungeon {
-    const { width, height, tiles } = this.d;
-    // Rock within two tiles of a floor becomes wall. Everything further off stays dark.
+    if (this.secrets.length) {
+      const before = [...this.d.tiles];
+      const known = this.d.rooms.length;
+      for (const dig of this.secrets) dig();
+      this.wallIn(before);
+      this.d.veiled = before;
+      this.d.secretRooms = this.d.rooms.slice(known).map((r) => r.id);
+    }
+    this.wallIn(this.d.tiles);
+    this.snug();
+    return this.d;
+  }
+
+  /** Rock within two tiles of a floor becomes wall. Everything further off stays dark. */
+  private wallIn(tiles: Tile[]): void {
+    const { width, height } = this.d;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         if (tiles[y * width + x] !== Tile.Void) continue;
@@ -176,7 +251,5 @@ export class DungeonBuilder {
         if (near) tiles[y * width + x] = Tile.Wall;
       }
     }
-    this.snug();
-    return this.d;
   }
 }

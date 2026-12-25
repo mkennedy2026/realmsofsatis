@@ -6,7 +6,7 @@
  */
 import type { CollisionMap } from '../sim/collision';
 import type { DifficultyId } from '../sim/data/difficulty';
-import { buildKeep } from '../sim/dungeon/keep';
+import { LEVELS } from '../sim/dungeon/levels';
 import type { Dungeon } from '../sim/dungeon/types';
 import type { Vec } from '../sim/math';
 import { NO_INPUT, type Actor, type Bolt, type PlayerId, type PlayerInput, type SimEvent, type WorldState } from '../sim/types';
@@ -32,12 +32,15 @@ export interface Session {
 
 export class LocalSession implements Session {
   readonly localId: PlayerId = 'local';
-  readonly dungeon = buildKeep();
+  readonly dungeon: Dungeon;
   private sim!: Simulation;
   private behind = 0;
   private readonly previous = new Map<number, Vec>();
 
-  constructor() {
+  constructor(readonly level = 1) {
+    const { build, name } = LEVELS[level - 1];
+    if (!build) throw new Error(`${name} has not been built yet`);
+    this.dungeon = build();
     this.restart('knight');
   }
 
@@ -51,7 +54,7 @@ export class LocalSession implements Session {
   }
 
   restart(difficulty: DifficultyId): void {
-    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0, difficulty);
+    this.sim = new Simulation(this.dungeon, (Math.random() * 0x7fffffff) | 0, difficulty, this.level);
     this.sim.addPlayer(this.localId, 'knight');
     this.previous.clear();
     this.behind = 0;

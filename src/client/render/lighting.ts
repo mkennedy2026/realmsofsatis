@@ -4,9 +4,9 @@
  * picture of the whole map that is then multiplied over the world.
  */
 import Phaser from 'phaser';
-import { type Dungeon, type LightSource, Tile, tileAt } from '../../sim/dungeon/types';
+import { type Dungeon, type LightSource, Tile, inSecret, tileAt } from '../../sim/dungeon/types';
 import { DEPTH, TILE, WALL_H } from '../config';
-import { isOpen, wallHeight } from './ground';
+import { isOpen, veiled, wallHeight } from './ground';
 
 /** Light map pixels per world pixel. */
 const LM = 1 / 6;
@@ -21,6 +21,7 @@ const KINDS: Record<LightSource['kind'], Kind> = {
   torch: { radius: 6.4, color: [318, 196, 118], flicker: 0.13 },
   brazier: { radius: 6.2, color: [312, 176, 96], flicker: 0.11 },
   campfire: { radius: 6.8, color: [312, 164, 82], flicker: 0.16 },
+  lantern: { radius: 5.2, color: [286, 198, 122], flicker: 0.05 },
   moon: { radius: 9.5, color: [96, 122, 172], flicker: 0 },
 };
 
@@ -31,17 +32,25 @@ type Surface = { x: number; y: number; factor: number; shadowed: boolean } | nul
 
 export class Lighting {
   private readonly rt: Phaser.GameObjects.RenderTexture;
-  private readonly lights: { key: string; x: number; y: number; flicker: number; phase: number }[] = [];
+  private readonly lights: { key: string; x: number; y: number; flicker: number; phase: number; secret: boolean }[] = [];
+  /** Whether the lights in secret rooms are to be seen. */
+  revealed = false;
   private readonly occluders: { x: number; y: number; r: number }[] = [];
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly dungeon: Dungeon,
+    private dungeon: Dungeon,
   ) {
     for (const p of dungeon.props) {
-      if (p.kind === 'pillar') this.occluders.push({ x: p.x, y: p.y, r: 0.36 });
+      if (p.kind === 'pillar' || p.kind === 'mast') this.occluders.push({ x: p.x, y: p.y, r: 0.36 });
     }
-    dungeon.lights.forEach((light, i) => this.lights.push(this.bake(light, i)));
+    dungeon.lights.forEach((light, i) => {
+      // The known lights must not show that there is a room behind the wall.
+      const secret = inSecret(dungeon, light.x, light.y);
+      this.dungeon = secret ? dungeon : veiled(dungeon);
+      this.lights.push({ ...this.bake(light, i), secret });
+    });
+    this.dungeon = dungeon;
     this.playerGlow('glow_player', 5.6, [196, 180, 160]);
 
     const w = Math.ceil(dungeon.width * TILE * LM);
@@ -115,7 +124,7 @@ export class Lighting {
     return light;
   }
 
-  private bake(light: LightSource, index: number): Lighting['lights'][number] {
+  private bake(light: LightSource, index: number): Omit<Lighting['lights'][number], 'secret'> {
     const kind = KINDS[light.kind];
     const radius = kind.radius * TILE;
     const size = Math.ceil(radius * 2 * LM);
@@ -191,6 +200,7 @@ export class Lighting {
     this.rt.clear();
     this.rt.fill(AMBIENT, 1);
     for (const l of this.lights) {
+      if (l.secret && !this.revealed) continue;
       const alpha = 1 - l.flicker * (0.5 + 0.5 * Lighting.flicker(seconds, l.phase));
       this.rt.stamp(l.key, undefined, l.x, l.y, { alpha, blendMode: Phaser.BlendModes.SCREEN });
     }

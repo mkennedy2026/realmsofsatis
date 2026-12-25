@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MUSIC_RATE, TRACKS } from '../src/client/audio/music';
 import { LOOPS, RATE, SOUNDS, echo } from '../src/client/audio/synth';
 
 const peak = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
@@ -43,5 +44,38 @@ describe('sounds', () => {
   it('echo dies away', () => {
     const a = echo();
     expect(rms(a.slice(0, 6400))).toBeGreaterThan(rms(a.slice(-6400)) * 20);
+  });
+});
+
+describe('music', () => {
+  const written = Object.entries(TRACKS).map(([name, write]) => {
+    const work = write();
+    let pauses = 0;
+    let step = work.next();
+    while (!step.done) {
+      pauses++;
+      step = work.next();
+    }
+    return { name, samples: step.value, pauses };
+  });
+
+  it('is audible, does not clip, and stops for breath while it is being written', () => {
+    for (const { name, samples, pauses } of written) {
+      expect(samples.every(Number.isFinite), name).toBe(true);
+      expect(peak(samples), name).toBeGreaterThan(0.3);
+      expect(peak(samples), name).toBeLessThanOrEqual(0.81);
+      expect(rms(samples), name).toBeGreaterThan(0.03);
+      expect(pauses, name).toBeGreaterThanOrEqual(16);
+    }
+  });
+
+  it('keeps every track the same length, and runs round without a click', () => {
+    expect(new Set(written.map((t) => t.samples.length)).size).toBe(1);
+    expect(written[0].samples.length / MUSIC_RATE).toBeGreaterThan(20);
+    for (const { name, samples: a } of written) {
+      let step = 0;
+      for (let i = 1; i < a.length; i++) step = Math.max(step, Math.abs(a[i] - a[i - 1]));
+      expect(Math.abs(a[0] - a[a.length - 1]), name).toBeLessThanOrEqual(step);
+    }
   });
 });

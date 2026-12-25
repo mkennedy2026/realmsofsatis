@@ -1,5 +1,6 @@
 /** Things that must be true of the world after every single tick, whatever anyone does. */
 import { isFloor, type Dungeon } from '../src/sim/dungeon/types';
+import { ENEMIES } from '../src/sim/data/enemies';
 import type { SimEvent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
 
@@ -39,6 +40,27 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
   if (s.bolts.length > 40) return `${at}: ${s.bolts.length} bolts in the air`;
   for (const e of events) {
     if (e.type === 'hit' && !(e.damage > 0)) return `${at}: hit for ${e.damage}`;
+  }
+  for (const b of s.shells) {
+    if (![b.x, b.y, b.left].every(Number.isFinite) || b.left <= 0) return `${at}: shell gone wrong ${JSON.stringify(b)}`;
+  }
+  if (s.shells.length > 60) return `${at}: ${s.shells.length} shells in the air`;
+  const found = s.chests.filter((c) => c.kind === 'fragment' && c.open).length;
+  if (s.fragments !== found) return `${at}: ${s.fragments} fragments from ${found} chests`;
+  if (s.chests.some((c) => c.kind === 'mimic' && c.open)) return `${at}: a mimic opened like a chest`;
+  if (new Set(s.opened).size !== s.opened.length) return `${at}: a barrier opened twice`;
+  if (s.traps.length !== sim.dungeon.traps.length) return `${at}: ${s.traps.length} traps remembered`;
+  for (const p of s.players) {
+    if (new Set(p.boons).size !== p.boons.length) return `${at}: ${p.playerId} has the same boon twice`;
+    if (p.offer && (p.offer.length < 1 || p.offer.length > 3)) return `${at}: ${p.playerId} was offered ${p.offer.length} boons`;
+  }
+
+  const bosses = s.enemies.filter((e) => ENEMIES[e.type].boss);
+  const bossUp = bosses.some((e) => e.action !== 'dead');
+  if (sim.dungeon.exit) {
+    if (s.exitOpen && bossUp) return `${at}: the way down is open and the boss is up`;
+    if (s.phase === 'victory' && !s.exitOpen) return `${at}: victory without the way down`;
+    return null;
   }
   const alive = s.enemies.some((e) => e.action !== 'dead');
   if (s.phase === 'victory' && alive) return `${at}: victory with foes standing`;

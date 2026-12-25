@@ -12,8 +12,8 @@ describe('key bindings', () => {
 
   it('take a key from whatever had it', () => {
     const b = copyBindings(DEFAULT_BINDINGS);
-    expect(bind(b, 'dodge', 0, 'KeyE')).toBeNull();
-    expect([actionFor(b, 'KeyE'), actionFor(b, 'Space')]).toEqual(['dodge', null]);
+    expect(bind(b, 'dodge', 0, 'KeyG')).toBeNull();
+    expect([actionFor(b, 'KeyG'), actionFor(b, 'Space')]).toEqual(['dodge', null]);
     expect(bind(b, 'attack', 1, 'KeyQ')).toBe('drink');
     expect(b.drink).toEqual([null, null]);
     expect(hint(b, 'drink')).toBe('no key');
@@ -32,6 +32,14 @@ describe('key bindings', () => {
     expect(keyName('KeyW', new Map([['KeyW', 'z']]))).toBe('Z');
   });
 
+  it('give an action that is new since the last save its usual keys, unless they are taken', () => {
+    const { use: _, ...old } = copyBindings(DEFAULT_BINDINGS);
+    expect(readBindings(old).use).toEqual(['KeyE', 'KeyF']);
+    old.drink = ['KeyE', null];
+    const upgraded = readBindings(old);
+    expect([upgraded.drink, upgraded.use]).toEqual([['KeyE', null], ['KeyF', null]]);
+  });
+
   it('survive saving, and shrug off nonsense', () => {
     const b = copyBindings(DEFAULT_BINDINGS);
     bind(b, 'up', 0, 'KeyZ');
@@ -44,8 +52,9 @@ describe('key bindings', () => {
 describe('settings', () => {
   it('fall back to something sensible', () => {
     const fresh = readSettings({});
-    expect([fresh.volume, fresh.difficulty]).toEqual([0.8, 'knight']);
+    expect([fresh.volume, fresh.music, fresh.difficulty]).toEqual([0.8, 0.7, 'knight']);
+    expect(readSettings({ music: 0 }).music).toBe(0);
     expect(readSettings({ volume: 0, difficulty: 'lord' })).toMatchObject({ volume: 0, difficulty: 'lord' });
-    for (const bad of [{ volume: 9 }, { volume: 'loud' }, { difficulty: 'constructor' }, { difficulty: 3 }]) expect(readSettings(bad)).toEqual(fresh);
+    for (const bad of [{ volume: 9 }, { volume: 'loud' }, { music: -1 }, { difficulty: 'constructor' }, { difficulty: 3 }]) expect(readSettings(bad)).toEqual(fresh);
   });
 });

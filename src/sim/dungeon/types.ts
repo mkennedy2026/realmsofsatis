@@ -12,10 +12,12 @@ export const enum Tile {
   Planks = 3,
   Earth = 4,
   Forest = 5,
+  /** Shallow: slows whoever wades through it, and hides the drowned. */
+  Water = 6,
 }
 
 export function isFloorTile(t: Tile): boolean {
-  return t === Tile.Flagstone || t === Tile.Planks || t === Tile.Earth;
+  return t === Tile.Flagstone || t === Tile.Planks || t === Tile.Earth || t === Tile.Water;
 }
 
 export type PropKind =
@@ -36,7 +38,15 @@ export type PropKind =
   | 'chains'
   | 'pine'
   | 'deadtree'
-  | 'rock';
+  | 'rock'
+  | 'mast'
+  | 'ribs'
+  | 'ropecoil'
+  | 'lantern'
+  | 'anchor'
+  | 'cannon'
+  | 'wreckage'
+  | 'helm';
 
 export interface Prop {
   kind: PropKind;
@@ -54,7 +64,7 @@ export interface LightSource {
   y: number;
   /** Height of the flame in metres. */
   h: number;
-  kind: 'torch' | 'brazier' | 'campfire' | 'moon';
+  kind: 'torch' | 'brazier' | 'campfire' | 'lantern' | 'moon';
 }
 
 export interface Room {
@@ -75,6 +85,39 @@ export interface EnemySpawn {
   facing: number;
 }
 
+/** Closes a passage until something opens it: a tile rectangle, inclusive. */
+export interface Barrier {
+  id: number;
+  /** gate: needs the whole key. cracked: falls to a heavy blow. */
+  kind: 'gate' | 'cracked';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Somewhere a chest may stand. Which kind stands where is settled anew each game. */
+export interface ChestSpot {
+  x: number;
+  y: number;
+  roomId: number;
+  /** A secret spot always holds treasure, and never a key fragment or a mimic. */
+  use: 'any' | 'secret';
+}
+
+/** Hurts anyone in it, friend or foe, on a steady beat. Tile rectangle, inclusive. */
+export interface Trap {
+  id: number;
+  kind: 'spikes' | 'blade';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** Seconds from one beat to the next, and how far into it this one starts. */
+  period: number;
+  phase: number;
+}
+
 export interface Dungeon {
   width: number;
   height: number;
@@ -85,6 +128,15 @@ export interface Dungeon {
   lights: LightSource[];
   playerSpawns: { x: number; y: number }[];
   enemySpawns: EnemySpawn[];
+  barriers: Barrier[];
+  chestSpots: ChestSpot[];
+  traps: Trap[];
+  /** The way down, which opens when the boss falls. Without one, clearing the map wins. */
+  exit: { x: number; y: number } | null;
+  /** The tiles as they look before any secret has been found, or null if there is none. */
+  veiled: Tile[] | null;
+  /** Rooms nobody should be shown until their wall has come down. */
+  secretRooms: number[];
 }
 
 export function tileAt(d: Dungeon, tx: number, ty: number): Tile {
@@ -94,4 +146,12 @@ export function tileAt(d: Dungeon, tx: number, ty: number): Tile {
 
 export function isFloor(d: Dungeon, tx: number, ty: number): boolean {
   return isFloorTile(tileAt(d, tx, ty));
+}
+
+/** Whether something stands in, or in the walls of, a secret room. */
+export function inSecret(d: Dungeon, x: number, y: number): boolean {
+  return d.secretRooms.some((id) => {
+    const r = d.rooms[id];
+    return x >= r.x0 - 1.2 && x <= r.x1 + 2.2 && y >= r.y0 - 1.2 && y <= r.y1 + 2.2;
+  });
 }

@@ -203,3 +203,39 @@
   color: var(--bone);
   font-size: 15px;
 }
+#menu .sounds {
+  margin-top: 6px;
+}
+#menu label.sound > span {
+  width: 3.6em;
+  text-align: right;
+}
+#menu .next {
+  color: var(--bone);
+}
+#menu .boons {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+}
+#menu .boons button {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 76px;
+  padding: 12px 18px;
+  border: 1px solid var(--iron);
+  background: rgb(18 14 12 / 0.86);
+}
+#menu .boons strong {
+  color: var(--bone);
+  font-size: 20px;
+}
+#menu .boons span {
+  color: var(--ash);
+  font: 16px/1.4 Georgia, serif;
+}
+#menu .boons button:is(:hover, :focus-visible) {
+  border-color: var(--bone);
+  background: #3a100c;
+}

@@ -12,7 +12,7 @@ export interface EnemyDef {
   attack: AttackDef;
   /** For foes with several attacks; EnemyState.move says which. The first is `attack`. */
   moves?: AttackDef[];
-  weapon: 'sword' | 'axe' | 'greatsword' | 'crossbow';
+  weapon: 'sword' | 'axe' | 'greatsword' | 'crossbow' | 'jaws' | 'hook' | 'cutlass';
   /** Pause between attacks, [min, max] seconds. */
   cooldown: [number, number];
   /** Poise damage it takes before staggering. */
@@ -33,8 +33,15 @@ export interface EnemyDef {
    * heavy:    walks you down and hits very hard, slowly.
    * archer:   keeps away and shoots.
    * boss:     holds one room, picks between its attacks, and enrages at half health.
+   * captain:  a boss who vanishes and appears behind you, with a ship's guns to call on.
    */
-  style: 'rush' | 'skirmish' | 'heavy' | 'archer' | 'boss';
+  style: 'rush' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain';
+  /** Has a health bar of its own, and the way down opens when it falls. */
+  boss?: boolean;
+  /** Waits under water if it starts there. */
+  lurks?: boolean;
+  /** Not slowed by water. */
+  seaborn?: boolean;
   /** Fraction of a shove that moves it. */
   heft?: number;
 }
@@ -47,6 +54,15 @@ export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, dam
 const HAMMER_SWEEP: AttackDef = { windup: 0.72, active: 0.18, recovery: 0.72, damage: 30, reach: 2.35, arc: 200 * deg, knockback: 8, poise: 0, blockCost: 50, heavy: true };
 const HAMMER_SLAM: AttackDef = { windup: 1, active: 0.12, recovery: 1.15, damage: 42, shape: 'slam', ahead: 2, reach: 1.75, arc: 0, knockback: 10, poise: 0, blockCost: 200, heavy: true, noParry: true };
 const HAMMER_CHARGE: AttackDef = { windup: 0.85, active: 0.95, recovery: 0.9, damage: 32, shape: 'charge', speed: 9.5, reach: 0.25, arc: 0, knockback: 11, poise: 0, blockCost: 70, heavy: true, noParry: true };
+/** A cut of the cutlass, the anchor swung round on its chain, and the anchor thrown to drag you in. */
+const CUTLASS: AttackDef = { windup: 0.62, active: 0.15, recovery: 0.5, damage: 18, reach: 2, arc: 150 * deg, knockback: 4, poise: 0, blockCost: 24 };
+const ANCHOR_WHIRL: AttackDef = { windup: 0.85, active: 1.35, recovery: 0.8, damage: 20, shape: 'whirl', turns: 2, ahead: 2.75, reach: 0.5, arc: 0, knockback: 7, poise: 0, blockCost: 60, heavy: true, noParry: true };
+const ANCHOR_THROW: AttackDef = { windup: 0.75, active: 0.5, recovery: 1.1, damage: 28, shape: 'throw', ahead: 8, speed: 16, reach: 0.5, arc: 0, knockback: -13, poise: 0, blockCost: 55, heavy: true, noParry: true };
+/** Indexes into the Dutchman's moves. */
+export const CUT = 0;
+export const WHIRL = 1;
+export const THROW = 2;
+
 /** Indexes into the warlord's moves. */
 export const SWEEP = 0;
 export const SLAM = 1;
@@ -129,6 +145,71 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     turnRate: 2.6,
     style: 'heavy',
   },
+  mimic: {
+    id: 'mimic',
+    name: 'Mimic',
+    maxHp: 120,
+    speed: 3.1,
+    radius: 0.4,
+    sight: 9,
+    attack: { windup: 0.5, active: 0.14, recovery: 0.6, damage: 24, reach: 1.25, arc: 80 * deg, knockback: 5, poise: 0, blockCost: 30 },
+    weapon: 'jaws',
+    cooldown: [0.4, 1],
+    poise: 90,
+    stagger: 0.5,
+    parryStagger: 1.6,
+    lunge: 5.5,
+    creep: 0.3,
+    frontArmor: 0,
+    turnRate: 4.5,
+    style: 'rush',
+    heft: 0.5,
+  },
+  sailor: {
+    id: 'sailor',
+    name: 'Drowned Sailor',
+    maxHp: 66,
+    speed: 2.2,
+    radius: 0.33,
+    sight: 6,
+    // The boathook pulls you in.
+    attack: { windup: 0.62, active: 0.14, recovery: 0.55, damage: 16, reach: 1.75, arc: 60 * deg, knockback: -5, poise: 0, blockCost: 20 },
+    weapon: 'hook',
+    cooldown: [0.7, 1.5],
+    poise: 80,
+    stagger: 0.45,
+    parryStagger: 1.4,
+    lunge: 1.4,
+    creep: 0.5,
+    frontArmor: 0,
+    turnRate: 4,
+    style: 'rush',
+    lurks: true,
+    seaborn: true,
+  },
+  dutchman: {
+    id: 'dutchman',
+    name: 'The Flying Dutchman',
+    maxHp: 620,
+    speed: 2.7,
+    radius: 0.46,
+    sight: 14,
+    attack: CUTLASS,
+    moves: [CUTLASS, ANCHOR_WHIRL, ANCHOR_THROW],
+    weapon: 'cutlass',
+    cooldown: [0.8, 1.6],
+    poise: 190,
+    stagger: 0.8,
+    parryStagger: 1.5,
+    lunge: 3.6,
+    creep: 1,
+    frontArmor: 0,
+    turnRate: 3,
+    style: 'captain',
+    boss: true,
+    seaborn: true,
+    heft: 0.15,
+  },
   warlord: {
     id: 'warlord',
     name: 'The Warlord of Satis',
@@ -148,6 +229,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     frontArmor: 0.2,
     turnRate: 2.7,
     style: 'boss',
+    boss: true,
     heft: 0.12,
   },
 };

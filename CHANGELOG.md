@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 (2026-12-25)
+
+- The first of five levels: Dutches Dungeon, a keep the sea has got into.
+- A locked captain's hall. Its key is in three pieces, in chests that move from
+  game to game and will not open while the room is guarded.
+- Treasure chests offer a choice of three boons that last until the run ends.
+- Mimics, spike floors, swinging blades, water that slows you, and a secret room.
+- Drowned sailors, who wait under the water.
+- The Flying Dutchman: a cutlass, an anchor on a chain, a vanishing act, and at half
+  health the guns of his ship. He takes the place of the Warlord.
+- Music: three tracks that follow the fight, with their own volume.
+- One more control, to open things: `E` or `F`, or a button on a touch screen.
+
 ## 1.1.0 (2026-12-24)
 
 - Parry: a well-timed shield costs no stamina and staggers the attacker.

@@ -5,14 +5,14 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildKeep } from '../src/sim/dungeon/keep';
+import { buildDutchesDungeon } from '../src/sim/dungeon/dutches';
 import { NO_INPUT, type PlayerInput } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
 import { broken } from './invariants';
 
 const GAMES = Number(process.env.STRESS_GAMES ?? 12);
-const keep = buildKeep();
+const level = buildDutchesDungeon();
 
 describe('stress', () => {
   it(`breaks no rule in ${GAMES} erratic games, with players joining, leaving and reloading`, { timeout: 3_600_000 }, () => {
@@ -20,7 +20,7 @@ describe('stress', () => {
     for (let seed = 1; seed <= GAMES; seed++) {
       let s = seed * 7919;
       const random = () => (s = (s * 48271) % 2147483647) / 2147483647;
-      let sim = new Simulation(keep, seed, (['squire', 'knight', 'lord'] as const)[seed % 3]);
+      let sim = new Simulation(level, seed, (['squire', 'knight', 'lord'] as const)[seed % 3]);
       let joined = 0;
       const inputs: Record<string, PlayerInput> = {};
       const bots: Record<string, () => PlayerInput> = {};
@@ -37,7 +37,7 @@ describe('stress', () => {
         if (random() < 0.0004 && players.length > 1) sim.removePlayer(players[Math.floor(random() * players.length)].playerId);
         if (random() < 0.0003) {
           const saved = JSON.parse(JSON.stringify(sim.state));
-          sim = new Simulation(keep, 0);
+          sim = new Simulation(level, 0);
           sim.restore(saved);
           for (const p of sim.state.players) bots[p.playerId] = makeBot(sim, p.playerId);
         }
@@ -47,7 +47,7 @@ describe('stress', () => {
           inputs[p.playerId] =
             random() < 0.6
               ? bots[p.playerId]()
-              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4, dodge: random() < 0.15, drink: random() < 0.1 };
+              : { moveX: random() * 2 - 1, moveY: random() * 2 - 1, aim: (random() - 0.5) * 7, attack: random() < 0.5, block: random() < 0.4, dodge: random() < 0.15, drink: random() < 0.1, use: random() < 0.3, choose: Math.floor(random() * 5) - 1 };
         }
         const problem = broken(sim, sim.step(inputs));
         if (problem) throw new Error(`seed ${seed}: ${problem}`);
@@ -63,9 +63,10 @@ describe('stress', () => {
       null, undefined, 7, 'north', [], {},
       { ...ok, moveX: NaN }, { ...ok, moveX: Infinity, moveY: -Infinity }, { ...ok, aim: NaN, attack: true },
       { ...ok, aim: Infinity }, { ...ok, aim: 1e300, attack: true }, { moveX: '1', moveY: {}, aim: '2', attack: 'yes', block: 1 },
+      { ...ok, choose: 1e9, use: 'yes' }, { ...ok, choose: -7 }, { ...ok, choose: NaN, use: true },
     ];
     for (const input of nasty) {
-      const sim = new Simulation(keep, 1);
+      const sim = new Simulation(level, 1);
       sim.addPlayer('p');
       for (let t = 0; t < 90; t++) expect(broken(sim, sim.step({ p: input as PlayerInput })), String(JSON.stringify(input))).toBeNull();
     }
@@ -73,9 +74,9 @@ describe('stress', () => {
 
   it('gives a cheat who asks for enormous speed no more than anyone else', () => {
     const run = (moveX: number) => {
-      const sim = new Simulation(keep, 1);
+      const sim = new Simulation(level, 1);
       const p = sim.addPlayer('p');
-      for (let t = 0; t < 60; t++) sim.step({ p: { moveX, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false } });
+      for (let t = 0; t < 60; t++) sim.step({ p: { ...NO_INPUT, moveX } });
       return p.x;
     };
     expect(run(1e9)).toBeCloseTo(run(1), 6);
@@ -83,7 +84,7 @@ describe('stress', () => {
 
   it('is not confused by a player named after something built in', () => {
     for (const id of ['constructor', '__proto__', 'toString']) {
-      const sim = new Simulation(keep, 1);
+      const sim = new Simulation(level, 1);
       sim.addPlayer(id);
       for (let t = 0; t < 30; t++) expect(broken(sim, sim.step({}))).toBeNull();
     }

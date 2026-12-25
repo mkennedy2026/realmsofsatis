@@ -1,7 +1,7 @@
 # Realms of Satis
 
 A top-down medieval dungeon crawler, built with Phaser and TypeScript. One
-knight, one keep in a black pine wood, and everything in it trying to kill you.
+knight, one drowned keep in a black pine wood, and everything in it trying to kill you.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 [ROADMAP.md](ROADMAP.md) for the way to online co-op.
@@ -16,20 +16,26 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 | Shield, and parry | Right click or left `Shift` |
 | Dodge roll | `Space` or `K` |
 | Drink a flask | `Q` |
+| Open a chest or door | `E` or `F` |
 | Pause | `P` or `Esc` |
 | Sound on or off | `M` |
 
 Every key can be changed under Controls in the menu. On a touch screen there is a
-thumb stick and four buttons: enough to try the game, but it is designed for
+thumb stick and buttons: enough to try the game, but it is designed for
 keyboard and mouse.
 
-Put down every enemy in the keep to win. Clearing a room gives back some health.
+Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
+hall, put him down and take the stair below. Clearing a room gives back some health.
 
 - **Parry.** Raise the shield just before a blow lands, when the rim of the warning
   arc turns pale. It costs no stamina and leaves the attacker reeling.
 - **Heavy blow.** Slow, but it goes through the front of armour.
 - **Roll.** Nothing touches you in the middle of it.
 - **Flasks.** Three, on the middle difficulty. A hit while drinking stops you.
+- **Chests.** They stay shut while the room is guarded. Some hold a piece of the key,
+  some a choice of boons, and one is not a chest.
+- **Traps.** Spikes rattle before they rise. Blades can be rolled under. Both hurt foes.
+- **Water.** It slows you, and it may not be empty.
 
 What you will meet:
 
@@ -38,8 +44,9 @@ What you will meet:
 - **Crossbowman**: keeps his distance. Pillars and shields stop his bolts, and a
   parry sends them back.
 - **Armored knight**: very hard to hurt from the front, unless with a heavy blow.
-- **The Warlord of Satis**: waits in the Great Hall. No shield stops his slam. His
-  charge is worst for him if there is a wall behind you.
+- **Drowned sailor**: rises out of the water and drags you in with a boathook.
+- **The Flying Dutchman**: holds the Captain's Hall. The cutlass can be parried, the
+  anchor cannot. Stand close when he whirls it, and step aside when he throws it.
 
 ## Run it locally
 
@@ -61,12 +68,14 @@ src/
     world.ts      Simulation: takes everyone's input, advances one tick, returns events
     combat.ts     swings, shields, armour, stagger
     player.ts     movement and actions for a player
-    ai.ts         enemy behaviour (rush, skirmish, heavy, archer, boss)
+    ai.ts         enemy behaviour (rush, skirmish, heavy, archer, boss, captain)
+    loot.ts       chests, boons, the key and the doors it opens
+    traps.ts      spikes and swinging blades
     collision.ts  walls and furniture
     nav.ts        path finding
     input.ts      checks every input before the rules see it
-    data/         classes, enemies and difficulty levels
-    dungeon/      map format, a small map builder, and the keep itself
+    data/         classes, enemies, boons and difficulty levels
+    dungeon/      map format, a small map builder, and the levels
   net/        Session: the only thing the client talks to
   client/     Phaser: drawing, lighting, HUD, input; the menu; sound
 tools/art/    Blender scripts that model and render every figure and prop
@@ -97,11 +106,13 @@ model it in `tools/art/characters.py`, then add its sheet to
 `client/render/frames.ts` and `BootScene.ts`.
 
 **A new enemy or a boss.** Add an entry to `sim/data/enemies.ts` and place it in a
-room. A foe can have several attacks (`moves`), shaped as an arc, a slam or a charge.
-One that chooses between them wants its own `style` in `sim/ai.ts`; see the warlord.
+room. A foe can have several attacks (`moves`), shaped as an arc, a slam, a charge, a whirl or a throw.
+One that chooses between them wants its own `style` in `sim/ai.ts`; see the Dutchman,
+and the Warlord of 1.1.0, who is still there but stands in no level.
 
-**More rooms.** `sim/dungeon/keep.ts` builds the map with a handful of calls
-(`room`, `carve`, `prop`, `torch`, `enemy`). A generator would make the same calls.
+**A new level.** Write a function like the one in `sim/dungeon/dutches.ts`, which makes
+the map with a handful of calls (`room`, `carve`, `prop`, `water`, `chest`, `spikes`,
+`enemy`), and name it in `sim/dungeon/levels.ts`.
 
 **Equipment.** Attack and defence numbers are read from the class entry. Equipment
 would be modifiers applied over it.
@@ -119,9 +130,14 @@ python3 render_characters.py   # every character; slow on a CPU
 python3 pack.py
 ```
 
+The scripts that modelled what is new in 1.2.0 (the Dutchman, his anchor, the sailor,
+the mimic, and the ship's props, chests and traps) were lost before they were committed.
+Their finished images are here, but running `render_environment.py` and `pack.py` again
+would overwrite `props` with a set that lacks them.
+
 ## Not in this version
 
-Online play, saving a game in progress, other classes, loot and equipment, and
+Levels 2 to 5, online play, saving a game in progress, other classes, equipment, and
 generated dungeons.
 
 ## Credits

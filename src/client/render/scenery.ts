@@ -1,13 +1,13 @@
 /** Furniture, hangings, fires and the pine wood. */
 import Phaser from 'phaser';
-import { type Dungeon, type Prop, Tile, isFloor, tileAt } from '../../sim/dungeon/types';
+import { type Dungeon, type Prop, Tile, inSecret, isFloor, tileAt } from '../../sim/dungeon/types';
 import { DEPTH, SPRITE_SCALE, TILE } from '../config';
 import { Lighting } from './lighting';
 
-const FLAT = new Set(['bones', 'rubble', 'bedroll']);
+const FLAT = new Set(['bones', 'rubble', 'bedroll', 'ropecoil']);
 const HUNG = new Set(['banner', 'chains']);
 /** Things tall enough to hide someone standing behind them. */
-const TALL = new Set(['pillar', 'throne', 'pine', 'deadtree', 'sarcophagus', 'weaponrack']);
+const TALL = new Set(['pillar', 'throne', 'pine', 'deadtree', 'sarcophagus', 'weaponrack', 'mast', 'ribs', 'helm']);
 
 interface Flame {
   sprite: Phaser.GameObjects.Sprite;
@@ -19,6 +19,8 @@ interface Flame {
 export interface Scenery {
   /** Fades anything standing in front of the given point, then animates the fires. */
   update(seconds: number, focus: { x: number; y: number }): void;
+  /** Shows or hides whatever stands in a secret room. */
+  reveal(on: boolean): void;
 }
 
 /** A soft round spot, used for glows and shadows. */
@@ -41,6 +43,29 @@ function hash(x: number, y: number, k: number): number {
   return v - Math.floor(v);
 }
 
+/** A few bright strokes, for light moving on water. */
+function makeRipple(scene: Phaser.Scene): void {
+  if (scene.textures.exists('ripple')) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d')!;
+  ctx.strokeStyle = 'rgba(190,220,220,0.9)';
+  ctx.lineCap = 'round';
+  for (const [x, y, w, thick] of [
+    [8, 9, 26, 1.6],
+    [28, 17, 30, 2],
+    [12, 25, 18, 1.3],
+  ]) {
+    ctx.lineWidth = thick;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + w / 2, y - 4, x + w, y);
+    ctx.stroke();
+  }
+  scene.textures.addCanvas('ripple', canvas);
+}
+
 export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
   makeSpot(scene, 'glow', 128, 'rgba(255,150,60,0.55)', 'rgba(255,110,30,0)');
   if (!scene.anims.exists('burn')) {
@@ -49,6 +74,9 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
 
   const tall: Phaser.GameObjects.Image[] = [];
   const flames: Flame[] = [];
+  const secret: (Phaser.GameObjects.Image | Phaser.GameObjects.Sprite)[] = [];
+  const ripples: { image: Phaser.GameObjects.Image; phase: number }[] = [];
+  const mists: { image: Phaser.GameObjects.Image; x: number; phase: number }[] = [];
   const frames = scene.textures.get('props');
 
   const place = (frame: string, x: number, y: number, depth: number, scale = 1) =>
@@ -68,6 +96,7 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     const glow = scene.add.image(x, y - 34 * size, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(depth).setScale(size * 1.3);
     const sprite = scene.add.sprite(x, y, 'flame').setOrigin(0.5, 0.94).setScale(size).setDepth(depth + 0.5);
     sprite.play({ key: 'burn', startFrame: flames.length % 10 });
+    if (inSecret(d, x / TILE, y / TILE)) secret.push(glow, sprite);
     flames.push({ sprite, glow, size, phase: flames.length * 1.93 });
   };
 
@@ -77,6 +106,8 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     const depth = FLAT.has(p.kind) ? DEPTH.flat : HUNG.has(p.kind) ? DEPTH.wallDecor : y;
     const image = place(frameFor(p), x, y, depth);
     if (TALL.has(p.kind)) tall.push(image);
+    if (inSecret(d, p.x, p.y)) secret.push(image);
+    if (p.kind === 'lantern') scene.add.image(x + 16, y - 40, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 0.1).setScale(0.62).setAlpha(0.6);
     if (p.kind === 'brazier') {
       fire(x - 5, y - 33, y + 0.1, 0.42);
       fire(x + 6, y - 32, y + 0.2, 0.32);
@@ -92,7 +123,8 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     if (light.kind !== 'torch') continue;
     const x = light.x * TILE;
     const y = (light.y - 0.12) * TILE;
-    place('sconce0', x, y, DEPTH.wallDecor);
+    const sconce = place('sconce0', x, y, DEPTH.wallDecor);
+    if (inSecret(d, light.x, light.y)) secret.push(sconce);
     fire(x, y - 56, DEPTH.wallDecor + 1, 0.36);
   }
 
@@ -121,7 +153,32 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
     }
   }
 
+  // Water: light catching on it, and a mist lying over it here and there.
+  makeRipple(scene);
+  makeSpot(scene, 'mist', 256, 'rgba(176,196,200,0.5)', 'rgba(150,176,184,0)');
+  for (let ty = 0; ty < d.height; ty++) {
+    for (let tx = 0; tx < d.width; tx++) {
+      if (tileAt(d, tx, ty) !== Tile.Water) continue;
+      const x = (tx + 0.2 + hash(tx, ty, 7) * 0.6) * TILE;
+      const y = (ty + 0.2 + hash(tx, ty, 8) * 0.6) * TILE;
+      if (hash(tx, ty, 9) < 0.8) {
+        const image = scene.add.image(x, y, 'ripple').setDepth(DEPTH.decal + 1).setScale(0.6 + hash(tx, ty, 10) * 0.7, 0.5);
+        ripples.push({ image, phase: hash(tx, ty, 11) * 20 });
+      }
+      if (hash(tx, ty, 12) < 0.16) {
+        const image = scene.add.image(x, y - 20, 'mist').setDepth(DEPTH.light - 20).setScale(1.5 + hash(tx, ty, 13), 0.62);
+        mists.push({ image, x, phase: hash(tx, ty, 14) * 20 });
+      }
+    }
+  }
+
+  const reveal = (on: boolean) => {
+    for (const image of secret) image.setVisible(on);
+  };
+  reveal(false);
+
   return {
+    reveal,
     update(seconds, focus) {
       for (const image of tall) {
         const w = (image.width * image.scaleX) / 2;
@@ -132,6 +189,10 @@ export function addScenery(scene: Phaser.Scene, d: Dungeon): Scenery {
         const target = hides ? 0.42 : 1;
         if (image.alpha !== target) image.setAlpha(Phaser.Math.Linear(image.alpha, target, 0.15));
       }
+      for (const r of ripples) {
+        r.image.setAlpha(0.05 + 0.2 * Math.max(0, Math.sin(seconds * 0.9 + r.phase)) ** 2).setX(r.image.x + Math.sin(seconds * 0.7 + r.phase) * 0.05);
+      }
+      for (const m of mists) m.image.setX(m.x + Math.sin(seconds * 0.13 + m.phase) * 70).setAlpha(0.13 + 0.06 * Math.sin(seconds * 0.31 + m.phase * 2));
       for (const f of flames) {
         const w = Lighting.flicker(seconds, f.phase);
         f.sprite.setScale(f.size * (1 + w * 0.05), f.size * (1 + w * 0.14));

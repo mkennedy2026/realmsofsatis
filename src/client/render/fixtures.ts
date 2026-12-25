@@ -1,0 +1,316 @@
+/** The parts of the level that move or change: chests, gates, the hatch, traps, cannonballs and the anchor. */
+import Phaser from 'phaser';
+import { anchorAt, attackOf } from '../../sim/combat';
+import { type Dungeon, Tile } from '../../sim/dungeon/types';
+import { TAU } from '../../sim/math';
+import { bladeAt, spikesAt } from '../../sim/traps';
+import type { Chest, Entity, WorldState } from '../../sim/types';
+import { ART_PPM, DEPTH, RISE, SPRITE_SCALE, TILE, WALL_H } from '../config';
+
+/** Where a prop's feet are in its frame. */
+const FEET = 0.75;
+/** How high the blade hangs from, in metres. */
+const PIVOT = 2.4;
+/** Seconds before landing at which a cannonball comes into view. */
+const BALL_SEEN = 0.32;
+
+/** Someone to draw, and where on the screen they are. */
+export interface Shown {
+  e: Entity;
+  x: number;
+  y: number;
+}
+
+interface Standing {
+  image: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
+}
+
+export class Fixtures {
+  /** Called every frame for each set of spikes, so that they can be heard before they rise. */
+  onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
+  private readonly chests = new Map<number, Standing>();
+  private readonly gates = new Map<number, Phaser.GameObjects.Image>();
+  private readonly cracks: Phaser.GameObjects.Graphics;
+  private readonly hatch: Phaser.GameObjects.Image | null = null;
+  private readonly hatchGlow: Phaser.GameObjects.Image | null = null;
+  private readonly plates: { trap: number; image: Phaser.GameObjects.Image; x: number; y: number }[] = [];
+  private readonly blades = new Map<number, Standing>();
+  private readonly balls: Phaser.GameObjects.Graphics;
+  private readonly chain: Phaser.GameObjects.Graphics;
+  private readonly anchors = new Map<number, Standing>();
+  /** When each wader may next leave a ripple. */
+  private readonly wakes = new Map<number, number>();
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly d: Dungeon,
+  ) {
+    for (const b of d.barriers) {
+      if (b.kind === 'gate') this.gates.set(b.id, this.prop('gate0', ((b.x0 + b.x1 + 1) / 2) * TILE, (b.y1 + 0.62) * TILE));
+    }
+    this.cracks = scene.add.graphics().setDepth(DEPTH.wallDecor);
+    this.drawCracks();
+
+    if (d.exit) {
+      const [x, y] = [d.exit.x * TILE, d.exit.y * TILE];
+      this.hatch = this.prop('hatch0', x, y).setDepth(DEPTH.flat);
+      this.hatchGlow = scene.add
+        .image(x, y - 4, 'mist')
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0x4f9aa0)
+        .setDepth(DEPTH.overlay - 5)
+        .setScale(0.8, 0.5)
+        .setVisible(false);
+    }
+
+    for (const t of d.traps) {
+      if (t.kind === 'spikes') {
+        for (let ty = t.y0; ty <= t.y1; ty++) {
+          for (let tx = t.x0; tx <= t.x1; tx++) {
+            const [x, y] = [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
+            this.plates.push({ trap: t.id, image: this.prop('spikes0', x, y).setDepth(DEPTH.flat), x, y });
+          }
+        }
+        continue;
+      }
+      const [x, y] = [((t.x0 + t.x1) / 2) * TILE, t.y0 * TILE];
+      // The groove it has worn in the floor says where not to stand.
+      scene.add.rectangle(x, y, (t.x1 - t.x0 + 0.9) * TILE, 5, 0x050403, 0.55).setDepth(DEPTH.decal);
+      const image = scene.add
+        .image(x, y - PIVOT * RISE * TILE, 'props', 'blade3')
+        .setOrigin(0.5, (512 * FEET - PIVOT * RISE * ART_PPM) / 512)
+        .setScale(SPRITE_SCALE)
+        .setDepth(y + 1);
+      const shadow = scene.add.image(x, y, 'shadow').setDisplaySize(62, 18).setDepth(DEPTH.decal + 1);
+      this.blades.set(t.id, { image, shadow });
+    }
+
+    this.balls = scene.add.graphics().setDepth(DEPTH.overlay - 2);
+    this.chain = scene.add.graphics();
+  }
+
+  private prop(frame: string, x: number, y: number): Phaser.GameObjects.Image {
+    return this.scene.add.image(x, y, 'props', frame).setOrigin(0.5, FEET).setScale(SPRITE_SCALE).setDepth(y);
+  }
+
+  private drawCracks(): void {
+    const g = this.cracks;
+    for (const b of this.d.barriers) {
+      if (b.kind !== 'cracked') continue;
+      const foot = (b.y1 + 1) * TILE;
+      const x = ((b.x0 + b.x1 + 1) / 2) * TILE;
+      // Points are pixels across and a fraction of the way up. Each crack has a pale edge to catch the light.
+      const crack = (points: [number, number][], width: number) => {
+        for (const [off, color, alpha] of [
+          [1.6, 0xa59a82, 0.3],
+          [0, 0x040303, 0.95],
+        ]) {
+          g.lineStyle(width, color, alpha).beginPath();
+          points.forEach(([dx, up], i) => (i ? g.lineTo(x + dx + off, foot - WALL_H * up + off) : g.moveTo(x + dx + off, foot - WALL_H * up + off)));
+          g.strokePath();
+        }
+      };
+      crack([[-6, 1], [3, 0.8], [-8, 0.62], [6, 0.44], [-3, 0.26], [9, 0.1], [5, 0]], 3.4);
+      crack([[-8, 0.62], [-22, 0.52], [-27, 0.34], [-40, 0.25]], 2.2);
+      crack([[6, 0.44], [19, 0.55], [30, 0.5], [41, 0.66]], 2.2);
+      crack([[-3, 0.26], [-15, 0.13], [-13, 0]], 1.8);
+      crack([[19, 0.55], [23, 0.76], [34, 0.86]], 1.6);
+      g.fillStyle(0x040303, 0.9).fillTriangle(x - 9, foot - WALL_H * 0.62, x + 7, foot - WALL_H * 0.44, x - 12, foot - WALL_H * 0.42);
+      // Crumbs of mortar on the floor below.
+      for (let i = 0; i < 12; i++) g.fillStyle(0x7e7460, 0.6).fillRect(x - 40 + ((i * 37) % 84), foot + 3 + ((i * 13) % 11), 2 + (i % 3) * 1.6, 2.4);
+    }
+  }
+
+  /** Puts everything back as the given state has it. */
+  reset(state: WorldState): void {
+    for (const c of this.chests.values()) {
+      c.image.destroy();
+      c.shadow.destroy();
+    }
+    this.chests.clear();
+    for (const [id, gate] of this.gates) {
+      this.scene.tweens.killTweensOf(gate);
+      const b = this.d.barriers[id];
+      gate
+        .setPosition(((b.x0 + b.x1 + 1) / 2) * TILE, (b.y1 + 0.62) * TILE)
+        .setCrop()
+        .setAlpha(1)
+        .setVisible(!state.opened.includes(id));
+    }
+    this.cracks.setVisible(!this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id)));
+    for (const c of state.chests) this.chestView(c);
+  }
+
+  /** A gate sinks into the floor. A cracked wall is simply gone: the ground is redrawn without it. */
+  open(id: number): void {
+    const gate = this.gates.get(id);
+    if (!gate) {
+      this.cracks.setVisible(false);
+      return;
+    }
+    const y = gate.y;
+    this.scene.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 2100,
+      ease: 'Sine.In',
+      onUpdate: (tween) => {
+        const down = (tween.getValue() ?? 1) * 80;
+        gate.setCrop(0, 0, 512, 390 - down / SPRITE_SCALE).setY(y + down);
+      },
+      onComplete: () => gate.setVisible(false),
+    });
+  }
+
+  private chestView(c: Chest): Standing {
+    let view = this.chests.get(c.id);
+    if (!view) {
+      const [x, y] = [c.x * TILE, c.y * TILE];
+      view = {
+        image: this.prop('chest0', x, y + 8),
+        shadow: this.scene.add.image(x, y + 6, 'shadow').setDisplaySize(76, 34).setDepth(y - 1),
+      };
+      this.chests.set(c.id, view);
+    }
+    return view;
+  }
+
+  update(state: WorldState, seconds: number, shown: Shown[]): void {
+    for (const c of state.chests) {
+      const { image } = this.chestView(c);
+      const frame = c.kind === 'fragment' ? (c.open ? 'chest1' : 'chest0') : c.open ? 'chest3' : 'chest2';
+      if (image.frame.name !== frame) image.setFrame(frame);
+      // A mimic breathes, now and then, for those who look.
+      const breath = c.kind === 'mimic' ? Math.max(0, Math.sin(seconds * 1.7)) ** 6 * 0.055 : 0;
+      image.setScale(SPRITE_SCALE * (1 + breath * 0.4), SPRITE_SCALE * (1 + breath));
+    }
+    if (this.chests.size > state.chests.length) {
+      for (const [id, view] of this.chests) {
+        if (state.chests.some((c) => c.id === id)) continue;
+        view.image.destroy();
+        view.shadow.destroy();
+        this.chests.delete(id);
+      }
+    }
+
+    const now = state.tick / 60;
+    for (const t of this.d.traps) {
+      if (t.kind === 'spikes') {
+        const { state: spikes, progress } = spikesAt(t, now);
+        this.onWarn(t.id, spikes === 'warn', { x: (t.x0 + t.x1 + 1) / 2, y: (t.y0 + t.y1 + 1) / 2 });
+        const up = spikes === 'up' && progress < 0.88;
+        for (const plate of this.plates) {
+          if (plate.trap !== t.id) continue;
+          plate.image.setFrame(up ? 'spikes1' : 'spikes0').setDepth(up ? plate.y + 10 : DEPTH.flat);
+          plate.image.setX(plate.x + (spikes === 'warn' ? Math.sin(seconds * 90 + plate.x) * 1.6 : 0));
+          plate.image.setTint(spikes === 'warn' ? 0xffa48c : up ? 0xffffff : 0xd0d0d0);
+        }
+      } else {
+        const view = this.blades.get(t.id)!;
+        const at = bladeAt(t, now);
+        const arm = (PIVOT - 0.14) * RISE * TILE;
+        view.image.setRotation(-Math.asin(Phaser.Math.Clamp((at.x * TILE - view.image.x) / arm, -1, 1)));
+        view.shadow.setX(at.x * TILE);
+      }
+    }
+
+    if (this.hatch) {
+      this.hatch.setFrame(state.exitOpen ? 'hatch1' : 'hatch0');
+      this.hatchGlow!.setVisible(state.exitOpen).setAlpha(0.5 + 0.18 * Math.sin(seconds * 2.2));
+    }
+    this.drawShells(state);
+    this.drawAnchors(shown);
+    this.drawWakes(shown, seconds);
+  }
+
+  private drawShells(state: WorldState): void {
+    const g = this.balls;
+    g.clear();
+    for (const s of state.shells) {
+      if (s.left > BALL_SEEN) continue;
+      const up = (s.left / BALL_SEEN) ** 1.2 * 520;
+      const [x, y] = [s.x * TILE, s.y * TILE - up];
+      g.lineStyle(9, 0xffb468, 0.14).lineBetween(x, y - 90, x, y);
+      g.fillStyle(0x0d0b0b, 1).fillCircle(x, y, 9).fillStyle(0x8d8478, 0.8).fillCircle(x - 3, y - 3, 2.6);
+    }
+  }
+
+  private drawAnchors(shown: Shown[]): void {
+    this.chain.clear();
+    for (const { e, x, y } of shown) {
+      if (e.kind !== 'enemy' || e.type !== 'dutchman') continue;
+      const at = e.action === 'attack' ? anchorAt(e, attackOf(e), e.actionTime) : null;
+      let view = this.anchors.get(e.id);
+      if (!at) {
+        view?.image.setVisible(false);
+        view?.shadow.setVisible(false);
+        continue;
+      }
+      if (!view) {
+        view = {
+          image: this.scene.add.image(0, 0, 'anchor').setOrigin(0.5, FEET).setScale(SPRITE_SCALE),
+          shadow: this.scene.add.image(0, 0, 'shadow').setDisplaySize(64, 34),
+        };
+        this.anchors.set(e.id, view);
+      }
+      const [ax, ay] = [at.x * TILE + x - e.x * TILE, at.y * TILE + y - e.y * TILE];
+      const angle = Math.atan2(ay - y, ax - x);
+      const facing = ((Math.round((angle / TAU) * 16) % 16) + 16) % 16;
+      view.image
+        .setVisible(true)
+        .setFrame(`fly_${facing}_0`)
+        .setPosition(ax, ay - 40)
+        .setDepth(ay + 1);
+      view.shadow
+        .setVisible(true)
+        .setPosition(ax, ay)
+        .setDepth(DEPTH.decal + 7);
+
+      // The chain, link by link from his hand, sagging when it is short.
+      const g = this.chain.setDepth(Math.max(y, ay) - 0.5);
+      const [hx, hy] = [x + Math.cos(angle) * 20, y + Math.sin(angle) * 14 - 58];
+      const length = Math.hypot(ax - hx, ay - 40 - hy);
+      const links = Math.max(2, Math.round(length / 9));
+      for (let i = 0; i < links; i++) {
+        const k = (i + 0.5) / links;
+        const sag = Math.sin(k * Math.PI) * Math.max(0, 16 - length * 0.03);
+        const [lx, ly] = [hx + (ax - hx) * k, hy + (ay - 40 - hy) * k + sag];
+        g.lineStyle(i % 2 ? 2.4 : 4, i % 2 ? 0x2a2320 : 0x5c4c40, 1).lineBetween(
+          lx - (Math.cos(angle) * length) / links / 1.8,
+          ly - (Math.sin(angle) * length) / links / 1.8,
+          lx + (Math.cos(angle) * length) / links / 1.8,
+          ly + (Math.sin(angle) * length) / links / 1.8,
+        );
+      }
+    }
+  }
+
+  /** Rings behind anyone wading, and bubbles over anyone lying in wait. */
+  private drawWakes(shown: Shown[], seconds: number): void {
+    for (const { e, x, y } of shown) {
+      if (e.action === 'dead' || !this.inWater(e)) continue;
+      const sunk = e.action === 'sunk';
+      if ((!sunk && !e.moving) || seconds < (this.wakes.get(e.id) ?? 0)) continue;
+      this.wakes.set(e.id, seconds + (sunk ? 1.1 + ((e.id * 0.37 + seconds) % 0.8) : 0.24));
+      const ring = this.scene.add
+        .ellipse(x + (sunk ? Math.sin(seconds * 9) * 9 : 0), y, 26, 17)
+        .setStrokeStyle(1.6, 0xa9c4c4, sunk ? 0.5 : 0.4)
+        .setDepth(DEPTH.decal + 2)
+        .setScale(0.4);
+      this.scene.tweens.add({ targets: ring, scale: sunk ? 1.5 : 2, alpha: 0, duration: sunk ? 1100 : 700, onComplete: () => ring.destroy() });
+      if (!sunk) continue;
+      for (let i = 0; i < 3; i++) {
+        const bubble = this.scene.add
+          .circle(x - 6 + i * 6, y + (i % 2) * 4, 1.6 + (i % 2))
+          .setStrokeStyle(1, 0xc6dada, 0.7)
+          .setDepth(DEPTH.decal + 3);
+        this.scene.tweens.add({ targets: bubble, y: bubble.y - 7, alpha: 0, delay: i * 130, duration: 600, onComplete: () => bubble.destroy() });
+      }
+    }
+  }
+
+  inWater(e: { x: number; y: number }): boolean {
+    return this.d.tiles[Math.floor(e.y) * this.d.width + Math.floor(e.x)] === Tile.Water;
+  }
+}

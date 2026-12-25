@@ -170,22 +170,6 @@ function level(a: Samples, peak: number): Samples {
   return a.map((v) => (v * peak) / top);
 }
 
-function drums(): Samples {
-  const beat = 60 / 84;
-  const length = beat * 8;
-  const n = Math.round(length * RATE);
-  const out = new Float32Array(n);
-  const deep = mix(0.7, [thump(0.7, 120, 46, 0.6), 1], [burst(0.12, 5, 'low', 700, 0.08), 0.5]);
-  const tap = mix(0.25, [thump(0.25, 210, 96, 0.18), 0.6], [burst(0.08, 6, 'low', 1500, 0.05), 0.35]);
-  const lay = (s: Samples, beats: number, g: number) => {
-    const start = Math.round(beats * beat * RATE);
-    for (let i = 0; i < s.length; i++) out[(start + i) % n] += s[i] * g; // tails wrap round
-  };
-  for (const b of [0, 1.5, 4, 5.5, 6]) lay(deep, b, b === 0 || b === 4 ? 1 : 0.7);
-  for (const b of [2, 2.75, 3, 6.75, 7, 7.25, 7.5]) lay(tap, b, 0.6);
-  return out;
-}
-
 const metalFeet = (seconds: number, seed: number) => rattle(seconds, 3, seed, 2300, 4300, 0.05, 1);
 
 /** One-shot sounds. Several variants where a sound is heard over and over. */
@@ -225,6 +209,26 @@ export const SOUNDS = {
   clear: [() => finish(mix(3, [bell(3, 196), 1], [bell(3, 294), 0.35, 0.02]), 0.4)],
   victory: [() => finish(mix(6, [bell(4, 196), 0.9], [bell(4, 247), 0.6, 0.55], [bell(4.5, 294), 0.7, 1.1], [bell(4, 392), 0.6, 1.75], [bell(4, 98), 0.6, 1.75]), 0.5)],
   defeat: [() => finish(mix(4.5, [bell(4.5, 82), 1], [bell(4, 97), 0.5, 0.05], [burst(2, 81, 'low', 130, 1.8), 1.2]), 0.55)],
+  stepWater: [1, 2, 3].map((s) => () => finish(mix(0.32, [burst(0.26, s + 110, 'band', (t) => 700 + 900 * Math.exp(-t * 14), 0.2, 1), 1], [shape(filter(thump(0.12, 260 + s * 30, 520, 0.1), 'low', 1100), (t) => Math.min(1, t / 0.015)), 0.5, 0.04], [burst(0.1, s + 114, 'low', 420, 0.07), 0.8]), 0.3)),
+  chestOpen: [() => finish(mix(1.3, [modes(0.12, [[620, 1, 0.05], [1370, 0.6, 0.04], [2300, 0.3, 0.03]]), 0.7], [shape(filter(noise(0.7, 120), 'band', (t) => 330 + 260 * Math.sin(t * 5) + 60 * Math.sin(t * 57), 9), swell(0.2, 0.7)), 1.6, 0.08], [thump(0.24, 190, 74, 0.16), 0.8, 0.72], [modes(0.3, [[172, 1, 0.12], [318, 0.5, 0.08]]), 0.6, 0.72]), 0.5)],
+  fragment: [() => finish(mix(2.4, [steel(2.2, 660, 1.9, 0.5), 0.5, 0.35], [bell(2, 440), 0.8, 0.35], [bell(2, 660), 0.6, 0.55], [rattle(0.2, 4, 121, 1800, 3600, 0.06, 1), 0.4, 0.3]), 0.42)],
+  boon: [() => finish(mix(2.2, [bell(2, 294), 0.7], [bell(2, 440), 0.5, 0.12], [bell(2, 587), 0.4, 0.24]), 0.36)],
+  denied: [() => finish(mix(0.4, [modes(0.2, [[210, 1, 0.08], [540, 0.5, 0.05]]), 1], [modes(0.2, [[190, 1, 0.08], [500, 0.5, 0.05]]), 0.8, 0.13], [rattle(0.3, 4, 122, 1400, 2600, 0.04, 1), 0.3]), 0.36)],
+  gateOpen: [() => finish(mix(3, [steel(1, 180, 0.7, 0.6), 0.7], [thump(0.5, 130, 42, 0.4), 1], [shape(filter(noise(2.2, 123), 'band', (t) => 140 + 50 * Math.sin(t * 7) + 24 * Math.sin(t * 61), 7), swell(0.3, 2.2, 0.7)), 2.4, 0.35], [thump(0.7, 110, 36, 0.5), 1, 2.3], [rattle(1.6, 12, 124, 300, 1100, 0.07, 1), 0.3, 0.4]), 0.8)],
+  wallBreak: [() => finish(mix(1.8, [thump(0.8, 160, 38, 0.6), 1.2], [burst(0.7, 125, 'low', (t) => 1500 * Math.exp(-t * 6) + 160, 0.5), 1], [rattle(1.7, 34, 126, 240, 1300, 0.05, 2), 0.7, 0.03]), 0.85)],
+  wallHit: [1, 2].map((s) => () => finish(mix(0.5, [thump(0.2, 240, 95, 0.12), 0.8], [burst(0.08, s + 127, 'high', 1500, 0.04), 0.5], [rattle(0.45, 9, s + 129, 500, 1700, 0.03, 1.8), 0.7, 0.03]), 0.45)),
+  spikesUp: [1, 2].map((s) => () => finish(mix(0.5, [swoosh(0.12, 1800, 4200, s + 131), 0.6], [steel(0.45, 720 + s * 50, 0.3, 0.7), 0.6, 0.03], [modes(0.2, [[260, 1, 0.09], [610, 0.5, 0.06]]), 0.8, 0.02]), 0.42)),
+  spikesWarn: [() => finish(rattle(0.45, 9, 133, 1300, 3000, 0.03, 1), 0.24)],
+  bladePass: [1, 2].map((s) => () => finish(mix(0.8, [swoosh(0.75, 130, 640, s + 134), 1], [swoosh(0.4, 900, 2300, s + 136), 0.14, 0.18]), 0.42)),
+  mimicWake: [() => finish(mix(0.9, [modes(0.2, [[240, 1, 0.1], [700, 0.6, 0.07]]), 0.9], [shape(voice(0.8, (t) => 96 + 90 * Math.sin(t * 5) + 14 * Math.sin(t * 90), [520, 1450, 2800], 0.9, 1.6, 138), swell(0.05, 0.8)), 1]).map((v) => Math.tanh(v * 1.7)), 0.7)],
+  bite: [1, 2].map((s) => () => finish(mix(0.3, [modes(0.2, [[310 + s * 20, 1, 0.07], [880, 0.6, 0.05], [1600, 0.3, 0.03]]), 1, 0.08], [swoosh(0.14, 300, 1200, s + 139), 0.6]), 0.5)),
+  riseUp: [() => finish(mix(1.3, [shape(filter(noise(1.1, 141), 'band', (t) => 380 + 1100 * Math.exp(-((t - 0.35) ** 2) * 14), 0.9), swell(0.3, 1.1)), 1.3], [shape(voice(0.7, (t) => 70 + 30 * t, [360, 720, 1900], 1.1, 1.4, 142), swell(0.2, 0.7)), 0.6, 0.25]), 0.55)],
+  ghostGo: [() => finish(mix(1.3, [swoosh(1.2, 260, 1500, 143), 1], [shape(voice(1, (t) => 120 - t * 50, [500, 1000, 2300], 1.3, 1, 144), swell(0.3, 1)), 0.4]), 0.5)],
+  ghostCome: [() => finish(mix(0.7, [swoosh(0.55, 300, 2100, 145), 1], [thump(0.3, 150, 50, 0.22), 0.8, 0.3]), 0.62)],
+  anchorSwing: [() => finish(mix(1.5, [swoosh(0.7, 140, 700, 146), 1], [swoosh(0.7, 140, 760, 147), 1, 0.66], [rattle(1.4, 22, 148, 1200, 2800, 0.06, 1), 0.3]), 0.68)],
+  anchorThrow: [() => finish(mix(1.1, [swoosh(0.4, 200, 1100, 149), 1], [rattle(1, 26, 150, 1100, 2700, 0.05, 1), 0.45, 0.05], [thump(0.35, 130, 44, 0.25), 0.8, 0.42]), 0.7)],
+  cannons: [() => finish(mix(2.2, ...[0, 0.16, 0.37, 0.52].map((start, i): [Samples, number, number] => [mix(1.4, [thump(1.2, 90 - i * 6, 28, 0.9), 1.1], [burst(0.9, 151 + i, 'low', (t) => 620 * Math.exp(-t * 4) + 70, 0.6), 1]), 1 - i * 0.14, start])), 0.75)],
+  exitOpen: [() => finish(mix(3.4, [modes(0.4, [[150, 1, 0.2], [290, 0.5, 0.1]]), 1], [thump(0.6, 120, 40, 0.4), 0.8, 0.5], [bell(3, 147), 0.7, 0.6], [bell(3, 220), 0.4, 0.75]), 0.55)],
   click: [() => finish(mix(0.06, [modes(0.06, [[880, 1, 0.03], [1420, 0.4, 0.02]]), 1]), 0.16)],
   drip: [0, 1].map((s) => () => finish(shape(modes(0.3, [[980 + s * 260, 1, 0.12], [1890 + s * 300, 0.35, 0.07]]), (t) => Math.min(1, t / 0.004)), 0.16)),
 } satisfies Record<string, (() => Samples)[]>;
@@ -249,7 +253,6 @@ export const LOOPS = {
     }
     return level(loop(mix(6.5, [crackle, 1], [filter(noise(6.5, 95), 'low', 260), 0.32]), 6), 0.55);
   },
-  drums: () => level(drums(), 0.8),
 } satisfies Record<string, () => Samples>;
 
 export type SoundName = keyof typeof SOUNDS;

@@ -14,6 +14,8 @@ export class Effects {
   private readonly chips: Emitter;
   private readonly dust: Emitter;
   private readonly motes: Emitter;
+  private readonly water: Emitter;
+  private readonly fog: Emitter;
   private heading = 0;
 
   constructor(private readonly scene: Phaser.Scene) {
@@ -54,6 +56,16 @@ export class Effects {
       angle: { min: 250, max: 290 }, speed: { min: 18, max: 60 }, lifespan: { min: 400, max: 900 }, x: { min: -16, max: 16 }, y: { min: -14, max: 22 },
       scale: { start: 0.7, end: 0 }, alpha: { start: 0.8, end: 0 }, tint: [0xd8b36a, 0xb0492c], blendMode: 'ADD', emitting: false,
     });
+    this.water = scene.add.particles(0, 0, 'dot', {
+      angle: { min: 225, max: 315 }, speed: { min: 60, max: 210 }, gravityY: 520, lifespan: { min: 300, max: 620 }, x: { min: -16, max: 16 },
+      scale: { start: 0.8, end: 0.3 }, alpha: { start: 0.8, end: 0.1 }, tint: [0x8fb0b2, 0x54787c, 0xc4d8d8], emitting: false,
+    });
+    this.fog = scene.add.particles(0, 0, 'mist', {
+      angle: around, speed: { min: 12, max: 60 }, lifespan: { min: 500, max: 1300 }, x: { min: -22, max: 22 }, y: { min: -60, max: 6 },
+      scale: { start: 0.25, end: 0.75 }, alpha: { start: 0.5, end: 0 }, tint: [0x8fb8b8, 0xb9cccc], emitting: false,
+    });
+    this.water.setDepth(DEPTH.light - 10);
+    this.fog.setDepth(DEPTH.light - 9);
     this.motes.setDepth(DEPTH.overlay);
     this.blood.setDepth(DEPTH.light - 10);
     this.chips.setDepth(DEPTH.light - 10);
@@ -80,7 +92,7 @@ export class Effects {
       const x = ev.x * TILE;
       const y = ev.y * TILE;
       this.heading = Phaser.Math.RadToDeg(ev.dir);
-      if (target?.kind === 'enemy' && target.type === 'skeleton') {
+      if (target?.kind === 'enemy' && (target.type === 'skeleton' || target.type === 'mimic')) {
         this.chips.explode(10, x, y - 34);
       } else {
         if (ev.armored) this.sparks.explode(10, x - Math.cos(ev.dir) * 14, y - 40);
@@ -108,6 +120,34 @@ export class Effects {
     } else if (ev.type === 'enraged') {
       this.dust.explode(20, ev.x * TILE, ev.y * TILE);
       this.ring(ev.x * TILE, ev.y * TILE - 50, 190);
+    } else if (ev.type === 'rise') {
+      this.water.explode(34, ev.x * TILE, ev.y * TILE);
+    } else if (ev.type === 'vanished' || ev.type === 'appear') {
+      this.fog.explode(ev.type === 'appear' ? 16 : 24, ev.x * TILE, ev.y * TILE);
+    } else if (ev.type === 'chestOpened') {
+      this.dust.explode(8, ev.x * TILE, ev.y * TILE - 10);
+      this.motes.explode(18, ev.x * TILE, ev.y * TILE - 24);
+    } else if (ev.type === 'mimic') {
+      this.dust.explode(18, ev.x * TILE, ev.y * TILE);
+      this.chips.explode(12, ev.x * TILE, ev.y * TILE - 20);
+    } else if (ev.type === 'boon') {
+      const who = find(ev.actorId);
+      if (who) {
+        this.motes.explode(30, who.x * TILE, who.y * TILE - 30);
+        this.ring(who.x * TILE, who.y * TILE - 34, 60);
+      }
+    } else if (ev.type === 'wallHit') {
+      this.dust.explode(8, ev.x * TILE, ev.y * TILE - 20);
+      this.chips.explode(8, ev.x * TILE, ev.y * TILE - 26);
+    } else if (ev.type === 'barrierOpened') {
+      const half = ev.kind === 'gate' ? 100 : 50;
+      for (let dx = -half; dx <= half; dx += 25) {
+        this.dust.explode(ev.kind === 'gate' ? 5 : 14, ev.x * TILE + dx, ev.y * TILE - 8);
+        if (ev.kind === 'cracked') this.chips.explode(9, ev.x * TILE + dx, ev.y * TILE - 30);
+      }
+    } else if (ev.type === 'exitOpened') {
+      this.fog.explode(24, ev.x * TILE, ev.y * TILE);
+      this.ring(ev.x * TILE, ev.y * TILE, 120);
     } else if (ev.type === 'boltStopped') {
       this.chips.explode(4, ev.x * TILE, ev.y * TILE - 34);
       this.sparks.explode(4, ev.x * TILE, ev.y * TILE - 34);
@@ -130,7 +170,10 @@ export class Effects {
       const who = find(ev.actorId);
       const x = ev.x * TILE;
       const y = ev.y * TILE;
-      if (who?.kind === 'enemy' && who.type === 'skeleton') {
+      if (who?.kind === 'enemy' && who.type === 'dutchman') {
+        this.fog.explode(40, x, y - 20);
+        this.ring(x, y - 50, 240);
+      } else if (who?.kind === 'enemy' && (who.type === 'skeleton' || who.type === 'mimic')) {
         this.heading = Phaser.Math.RadToDeg(ev.dir);
         this.dust.explode(14, x, y - 14);
         this.chips.explode(16, x, y - 30);

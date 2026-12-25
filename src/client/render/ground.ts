@@ -1,5 +1,5 @@
 /**
- * Paints the floors and walls once, into a handful of large textures.
+ * Paints the floors, water and walls once, into a handful of large textures.
  *
  * Walls are a height field seen from the south: a cap raised off the ground, and
  * a stone face wherever open ground lies just below.
@@ -25,7 +25,37 @@ export function wallHeight(d: Dungeon, x: number, y: number): number {
   return WALL_H;
 }
 
-export function bakeGround(scene: Phaser.Scene, d: Dungeon): void {
+/** The map as it looks before its secrets are found. */
+export const veiled = (d: Dungeon): Dungeon => (d.veiled ? { ...d, tiles: d.veiled } : d);
+
+export interface Ground {
+  /** Shows or hides what lies behind the cracked walls. */
+  reveal(on: boolean): void;
+}
+
+export function bakeGround(scene: Phaser.Scene, d: Dungeon): Ground {
+  const before = bakeLayer(scene, veiled(d), 'ground');
+  if (!d.veiled) return { reveal: () => {} };
+  // Only the chunks that a secret changes are painted a second time.
+  const after = bakeLayer(scene, d, 'opened', (cx, cy) => {
+    const old = veiled(d);
+    for (let ty = cy * CHUNK - 3; ty < (cy + 1) * CHUNK + 3; ty++) {
+      for (let tx = cx * CHUNK - 3; tx < (cx + 1) * CHUNK + 3; tx++) if (tileAt(d, tx, ty) !== tileAt(old, tx, ty)) return true;
+    }
+    return false;
+  });
+  const reveal = (on: boolean) => {
+    for (const [key, image] of after) {
+      image.setVisible(on);
+      before.get(key)?.setVisible(!on);
+    }
+  };
+  reveal(false);
+  return { reveal };
+}
+
+function bakeLayer(scene: Phaser.Scene, d: Dungeon, prefix: string, only?: (cx: number, cy: number) => boolean): Map<string, Phaser.GameObjects.Image> {
+  const images = new Map<string, Phaser.GameObjects.Image>();
   const source = (key: string) => scene.textures.get(key).getSourceImage() as HTMLImageElement;
   const face = source('wall_face');
   const patterns = new Map<string, CanvasPattern>();
@@ -160,8 +190,75 @@ export function bakeGround(scene: Phaser.Scene, d: Dungeon): void {
     ctx.restore();
   };
 
+  // Where the water lies, eight pixels to a tile, with its edge wandering so that it does not follow the grid.
+  const FINE = 8;
+  const pool = document.createElement('canvas');
+  pool.width = d.width * FINE;
+  pool.height = d.height * FINE;
+  const poolCtx = pool.getContext('2d')!;
+  const poolPixels = poolCtx.createImageData(pool.width, pool.height);
+  // Walls beside water count as wet, so that it runs right up to them.
+  const isWet = (tx: number, ty: number) => {
+    const t = tileAt(d, tx, ty);
+    if (t !== Tile.Wall) return t === Tile.Water;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tileAt(d, tx + dx, ty + dy) === Tile.Water) return true;
+    return false;
+  };
+  const wet = Array.from(d.tiles, (_, i) => isWet(i % d.width, Math.floor(i / d.width)));
+  const anyWater = wet.includes(true);
+  const wander = (a: number, b: number) => 0.2 * Math.sin(a * 2.3 + b * 1.1) + 0.13 * Math.sin(a * 5.1 - b * 3.7 + 1) + 0.07 * Math.sin(a * 11.3 + b * 9.1);
+  for (let py = 0; anyWater && py < pool.height; py++) {
+    for (let px = 0; px < pool.width; px++) {
+      const x = (px + 0.5) / FINE;
+      const y = (py + 0.5) / FINE;
+      const tx = Math.floor(x + wander(y, x));
+      const ty = Math.floor(y + wander(x + 7, y));
+      if (wet[ty * d.width + tx]) poolPixels.data.set([255, 255, 255, 255], (py * pool.width + px) * 4);
+    }
+  }
+  poolCtx.putImageData(poolPixels, 0, 0);
+
+  const water = (ctx: CanvasRenderingContext2D, x0: number, y0: number) => {
+    const span = CHUNK + 2;
+    let here = false;
+    for (let ty = y0 - 1; ty < y0 + span; ty++) for (let tx = x0 - 1; tx < x0 + span; tx++) here ||= tileAt(d, tx, ty) === Tile.Water;
+    if (!anyWater || !here) return;
+    const layer = document.createElement('canvas');
+    layer.width = layer.height = span * TILE;
+    const l = layer.getContext('2d')!;
+    const tint = (color: string, times: number, alpha: number) => {
+      l.globalCompositeOperation = 'source-over';
+      l.clearRect(0, 0, layer.width, layer.height);
+      l.imageSmoothingQuality = 'high';
+      for (let i = 0; i < times; i++) {
+        l.drawImage(pool, (x0 - 1) * FINE, (y0 - 1) * FINE, span * FINE, span * FINE, 0, 0, layer.width, layer.height);
+      }
+      l.globalCompositeOperation = 'source-in';
+      l.filter = 'none';
+      l.fillStyle = color;
+      l.fillRect(0, 0, layer.width, layer.height);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      for (let ty = y0 - 1; ty < y0 + span - 1; ty++) {
+        for (let tx = x0 - 1; tx < x0 + span - 1; tx++) if (tileAt(d, tx, ty) !== Tile.Wall) ctx.rect(tx * TILE, ty * TILE, TILE, TILE);
+      }
+      ctx.clip();
+      ctx.drawImage(layer, (x0 - 1) * TILE, (y0 - 1) * TILE);
+      ctx.restore();
+    };
+    // Damp stone round the edge, then the water, then the deeper middle of it.
+    l.filter = 'blur(9px)';
+    tint('#04090b', 3, 0.5);
+    l.filter = 'blur(2px)';
+    tint('#0d272b', 1, 0.7);
+    l.filter = 'blur(12px)';
+    tint('#113238', 1, 0.42);
+  };
+
   for (let cy = 0; cy * CHUNK < d.height; cy++) {
     for (let cx = 0; cx * CHUNK < d.width; cx++) {
+      if (only && !only(cx, cy)) continue;
       const x0 = cx * CHUNK;
       const y0 = cy * CHUNK;
       let used = false;
@@ -180,13 +277,15 @@ export function bakeGround(scene: Phaser.Scene, d: Dungeon): void {
         for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) floor(ctx, tx, ty);
       }
       nightfall(ctx, x0, y0);
+      water(ctx, x0, y0);
       for (let ty = y0 - 1; ty <= y0 + CHUNK + 2; ty++) {
         for (let tx = x0 - 1; tx <= x0 + CHUNK; tx++) wall(ctx, tx, ty);
       }
-      const key = `ground_${cx}_${cy}`;
+      const key = `${prefix}_${cx}_${cy}`;
       if (scene.textures.exists(key)) scene.textures.remove(key);
       scene.textures.addCanvas(key, canvas);
-      scene.add.image(x0 * TILE, y0 * TILE, key).setOrigin(0).setDepth(DEPTH.ground);
+      images.set(`${cx}_${cy}`, scene.add.image(x0 * TILE, y0 * TILE, key).setOrigin(0).setDepth(DEPTH.ground));
     }
   }
+  return images;
 }

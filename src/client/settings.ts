@@ -7,6 +7,8 @@ const KEY = 'realms-of-satis';
 export interface Settings {
   /** 0..1 */
   volume: number;
+  /** 0..1, on top of the volume. */
+  music: number;
   difficulty: DifficultyId;
   bindings: Bindings;
 }
@@ -14,9 +16,10 @@ export interface Settings {
 /** Makes settings out of whatever was saved, by this version or any other. */
 export function readSettings(raw: unknown): Settings {
   const saved = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const { volume, difficulty } = saved;
+  const { volume, music, difficulty } = saved;
   return {
     volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : 0.8,
+    music: typeof music === 'number' && music >= 0 && music <= 1 ? music : 0.7,
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     bindings: readBindings(saved.bindings),
   };

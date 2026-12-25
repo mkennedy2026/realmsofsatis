@@ -22,8 +22,31 @@ export function attackPhase(def: AttackDef, t: number): { phase: AttackPhase; pr
   return { phase: 'recovery', progress: Math.min(1, (t - def.windup - def.active) / def.recovery) };
 }
 
+/** Under water or gone into the fog: not there to be hit, seen or bumped into. */
+export function hidden(e: Entity): boolean {
+  return e.action === 'sunk' || e.action === 'vanish';
+}
+
+/** Where the anchor is, `t` seconds into a whirl or a throw, or null while it is in his hand. */
+export function anchorAt(e: Actor, def: AttackDef, t: number): { x: number; y: number } | null {
+  const since = t - def.windup;
+  if (def.shape === 'whirl') {
+    if (since < 0 || since > def.active) return null;
+    const k = since / def.active;
+    const angle = e.facing - 2.2 + k * def.turns! * Math.PI * 2;
+    // Let out quickly at the start, and hauled in at the end.
+    const out = def.ahead! * Math.min(1, k * 7, (1 - k) * 7);
+    return { x: e.x + Math.cos(angle) * out, y: e.y + Math.sin(angle) * out };
+  }
+  if (def.shape !== 'throw' || since < 0) return null;
+  const back = since - def.active - 0.25;
+  const out = Math.min(def.ahead!, since * def.speed!) * (back > 0 ? Math.max(0, 1 - back / (def.recovery - 0.3)) : 1);
+  return { x: e.x + Math.cos(e.facing) * out, y: e.y + Math.sin(e.facing) * out };
+}
+
 /** Mid-roll, blows pass over. */
 export function untouchable(e: Entity): boolean {
+  if (hidden(e)) return true;
   if (e.kind !== 'player' || e.action !== 'roll') return false;
   const { safeFrom, safeTo } = CLASSES[e.classId].roll;
   return e.actionTime >= safeFrom && e.actionTime <= safeTo;
@@ -34,6 +57,15 @@ export function inSwing(attacker: Actor, target: Actor, def: AttackDef): boolean
     const cx = attacker.x + Math.cos(attacker.facing) * def.ahead!;
     const cy = attacker.y + Math.sin(attacker.facing) * def.ahead!;
     return dist(cx, cy, target.x, target.y) - target.radius <= def.reach;
+  }
+  if (def.shape === 'whirl' || def.shape === 'throw') {
+    // The stretch the anchor covered this tick, so that it cannot skip over anyone.
+    const now = anchorAt(attacker, def, attacker.actionTime);
+    const before = anchorAt(attacker, def, attacker.actionTime - 1 / 60) ?? now;
+    if (!now || !before) return false;
+    const [dx, dy] = [now.x - before.x, now.y - before.y];
+    const k = Math.max(0, Math.min(1, ((target.x - before.x) * dx + (target.y - before.y) * dy) / (dx * dx + dy * dy || 1)));
+    return dist(before.x + dx * k, before.y + dy * k, target.x, target.y) - target.radius <= def.reach;
   }
   const d = dist(attacker.x, attacker.y, target.x, target.y);
   if (def.shape === 'charge') {
@@ -47,7 +79,15 @@ export function inSwing(attacker: Actor, target: Actor, def: AttackDef): boolean
   return off <= def.arc / 2 + Math.asin(Math.min(1, target.radius / d));
 }
 
+/** A blow with nobody behind it: spikes, a blade, a cannonball. */
+export function hurt(target: Entity, damage: number, dir: number, push: number, events: SimEvent[]): void {
+  knock(target, dir, push * (target.kind === 'enemy' ? (ENEMIES[target.type].heft ?? 1) : 1));
+  wound(target, damage * (target.kind === 'enemy' ? 1.5 : 1), -1, dir, false, events);
+  if (target.kind === 'player' && target.hp > 0 && target.action === 'drink') setAction(target, 'idle');
+}
+
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[]): void {
+  if (target.kind === 'player' && target.boons.includes('plate')) amount *= 0.85;
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
   events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored });
@@ -116,8 +156,16 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     target.targetId = attacker.id;
     target.unseen = 0;
   }
-  wound(target, def.damage * (armored ? 1 - enemy.frontArmor : 1), attacker.id, dir, armored, events);
-  if (target.hp <= 0) return 'landed';
+  let damage = def.damage * (armored ? 1 - enemy.frontArmor : 1);
+  if (attacker.kind === 'player') {
+    if (attacker.boons.includes('edge')) damage *= 1.2;
+    if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.5;
+  }
+  wound(target, damage, attacker.id, dir, armored, events);
+  if (target.hp <= 0) {
+    if (attacker.kind === 'player' && attacker.boons.includes('leech')) attacker.hp = Math.min(attacker.maxHp, attacker.hp + 6);
+    return 'landed';
+  }
   target.poise += def.poise;
   if (target.poise >= enemy.poise && target.action !== 'roar') {
     target.poise = 0;

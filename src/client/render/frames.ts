@@ -6,9 +6,9 @@
 import { attackOf, attackPhase } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { TAU } from '../../sim/math';
-import type { Entity } from '../../sim/types';
+import type { ClassId, EnemyTypeId, Entity } from '../../sim/types';
 
-export type SheetId = 'knight' | 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord';
+export type SheetId = ClassId | EnemyTypeId;
 
 interface Sheet {
   /** Frames in wind-up, blow and recovery. */
@@ -17,6 +17,8 @@ interface Sheet {
   stride: number;
   guardStride: number;
   death: number;
+  /** Frames in a walk cycle, where it is not eight. */
+  steps?: number;
 }
 
 export const SHEETS: Record<SheetId, Sheet> = {
@@ -24,6 +26,9 @@ export const SHEETS: Record<SheetId, Sheet> = {
   skeleton: { swing: [2, 3, 2], stride: 1.08, guardStride: 1, death: 6 },
   bandit: { swing: [2, 3, 2], stride: 1.48, guardStride: 1, death: 7 },
   crossbow: { swing: [2, 2, 3], stride: 1.37, guardStride: 1, death: 7 },
+  mimic: { swing: [2, 2, 3], stride: 1.1, guardStride: 1, death: 5, steps: 6 },
+  sailor: { swing: [2, 3, 2], stride: 0.96, guardStride: 1, death: 7 },
+  dutchman: { swing: [2, 3, 2], stride: 1.8, guardStride: 1, death: 7, steps: 4 },
   warlord: { swing: [3, 3, 3], stride: 1.58, guardStride: 1, death: 7 },
   armored: { swing: [3, 3, 3], stride: 1.08, guardStride: 1, death: 7 },
 };
@@ -46,6 +51,8 @@ export function frameName(e: Entity, seconds: number): string {
     const i = Math.min(sheet.death - 1, Math.floor((e.actionTime / DEATH_SECONDS) * sheet.death));
     return `death_${direction(e.facing, 8)}_${i}`;
   }
+  if (e.action === 'call') return `call_${d}_${Math.floor(e.actionTime * 5) % 2}`;
+  if (e.action === 'sunk' || e.action === 'rise' || e.action === 'vanish') return `idle_${d}_0`;
   if (e.action === 'roar') return `attack2_${d}_${1 + (Math.floor(e.actionTime * 9) % 2)}`;
   if (e.action === 'stagger') return `hurt_${d}_0`;
 
@@ -59,6 +66,15 @@ export function frameName(e: Entity, seconds: number): string {
 
   if (e.action === 'attack') {
     const { phase, progress } = attackPhase(attackOf(e), e.actionTime);
+    // The anchor: hauled back, let go, hauled in. While it goes round, so does he.
+    if (e.kind === 'enemy' && attackOf(e).shape === 'whirl') {
+      if (phase === 'windup') return `throw_${d}_${progress < 0.5 ? 0 : 1}`;
+      if (phase === 'active') return `spin_${d}_${Math.floor(progress * 16) % 8}`;
+      return `throw_${d}_${progress < 0.5 ? 3 : 4}`;
+    }
+    if (e.kind === 'enemy' && attackOf(e).shape === 'throw') {
+      return `throw_${d}_${phase === 'windup' ? (progress < 0.5 ? 0 : 1) : phase === 'active' ? 2 : progress < 0.35 ? 3 : 4}`;
+    }
     // The warlord's charge: two frames crouched, four running, two pulling up.
     if (e.kind === 'enemy' && attackOf(e).shape === 'charge') {
       if (phase === 'windup') return `attack3_${d}_${progress < 0.35 ? 0 : 1}`;
@@ -80,6 +96,7 @@ export function frameName(e: Entity, seconds: number): string {
     return `block_${d}_${Math.floor(seconds * 1.6) % 2}`;
   }
 
-  if (e.moving) return `walk_${d}_${Math.floor((e.walked / sheet.stride) * 8) % 8}`;
+  const steps = sheet.steps ?? 8;
+  if (e.moving) return `walk_${d}_${Math.floor((e.walked / sheet.stride) * steps) % steps}`;
   return `idle_${d}_${Math.floor(seconds * 2.6 + e.id * 1.7) % 4}`;
 }

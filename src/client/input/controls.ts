@@ -15,8 +15,8 @@ export interface Button {
   r: number;
 }
 
-export type TouchName = 'attack' | 'block' | 'dodge' | 'drink';
-const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink'];
+export type TouchName = 'attack' | 'block' | 'dodge' | 'drink' | 'use';
+const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink', 'use'];
 
 export function touchButtons(width: number, height: number, unit: number): Record<TouchName, Button> {
   return {
@@ -24,6 +24,8 @@ export function touchButtons(width: number, height: number, unit: number): Recor
     block: { x: width - 182 * unit, y: height - 62 * unit, r: 40 * unit },
     dodge: { x: width - 178 * unit, y: height - 160 * unit, r: 34 * unit },
     drink: { x: width - 80 * unit, y: height - 196 * unit, r: 30 * unit },
+    // Above the health bars, and only there while something is in reach.
+    use: { x: width / 2, y: height - 246 * unit, r: 36 * unit },
   };
 }
 
@@ -33,13 +35,17 @@ export class Controls {
   /** Thumb stick: where it started and where the thumb is now, in screen pixels. */
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
   /** Which finger is on which button. */
-  readonly fingers: Record<TouchName, number | null> = { attack: null, block: null, dodge: null, drink: null };
+  readonly fingers: Record<TouchName, number | null> = { attack: null, block: null, dodge: null, drink: null, use: null };
   /** Called for actions that are not part of fighting: pause and mute. */
   onMenuKey: (action: ActionId) => void = () => {};
   /** While a menu is up, keys belong to it. */
   menuOpen = true;
+  /** Which boon has been picked from a chest, until the simulation has heard. */
+  choice = -1;
+  /** Whether there is something here to open, and so a button to press. */
+  canUse = false;
   /** Pressed since the simulation last looked, however briefly. */
-  private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false };
+  private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false, use: false };
   /** Keys and mouse buttons that are down now. */
   private readonly down = new Set<string>();
   private mouseAim = false;
@@ -108,7 +114,7 @@ export class Controls {
     const { width, height } = this.scene.scale;
     const buttons = touchButtons(width, height, this.unit());
     // The button whose middle is nearest, if the finger is on or just beside it.
-    const hit = PRESSES.map((name) => ({ name, off: dist(p.x, p.y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
+    const hit = PRESSES.filter((name) => name !== 'use' || this.canUse).map((name) => ({ name, off: dist(p.x, p.y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
     if (hit.off < 1.25) {
       this.fingers[hit.name] = p.id;
       this.latch[hit.name] = true;
@@ -126,12 +132,12 @@ export class Controls {
   }
 
   /**
-   * Ignore attack, shield, dodge and drink until they have all been let go, so
+   * Ignore every button until they have all been let go, so
    * that the click that starts or resumes the game is not also a sword stroke.
    */
   swallow(): void {
     this.swallowing = true;
-    this.consumed();
+    this.forget();
   }
 
   private held(action: ActionId): boolean {
@@ -177,16 +183,21 @@ export class Controls {
 
     const now = Object.fromEntries(PRESSES.map((name) => [name, this.fingers[name] !== null || this.held(name)])) as Record<TouchName, boolean>;
     if (this.swallowing) {
-      this.consumed();
+      this.forget();
       this.swallowing = PRESSES.some((name) => now[name]);
-      return { moveX, moveY, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false };
+      return { moveX, moveY, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, use: false, choose: this.choice };
     }
     for (const name of PRESSES) now[name] ||= this.latch[name];
-    return { moveX, moveY, aim: this.lastAim, ...now };
+    return { moveX, moveY, aim: this.lastAim, ...now, choose: this.choice };
   }
 
   /** The simulation has seen the last input: forget one-off clicks. */
   consumed(): void {
+    this.choice = -1;
+    this.forget();
+  }
+
+  private forget(): void {
     for (const name of PRESSES) this.latch[name] = false;
   }
 }

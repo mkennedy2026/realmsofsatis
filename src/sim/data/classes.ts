@@ -25,9 +25,12 @@ export interface AttackDef {
   /**
    * arc (the default): a swing in front of the attacker, `reach` long and `arc` wide.
    * slam:   a circle of radius `reach` whose middle is `ahead` metres in front.
+   * whirl:  a weight on a chain, `ahead` metres out, goes round `turns` times.
+   * throw:  the same weight flies `ahead` metres out at `speed`, and is dragged back.
    * charge: the attacker runs forward at `speed` and hits whoever is in the way.
    */
-  shape?: 'arc' | 'slam' | 'charge';
+  shape?: 'arc' | 'slam' | 'charge' | 'whirl' | 'throw';
+  turns?: number;
   ahead?: number;
   speed?: number;
   /** Too much for any shield to turn aside. */

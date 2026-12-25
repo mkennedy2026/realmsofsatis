@@ -1,8 +1,11 @@
 /** Plays the synthesised sounds: placed left or right of you, quieter with distance, echoing indoors. */
+import { attackOf } from '../../sim/combat';
+import { ENEMIES } from '../../sim/data/enemies';
 import { Tile, tileAt, type Dungeon } from '../../sim/dungeon/types';
 import { dist } from '../../sim/math';
 import type { Entity, SimEvent, WorldState } from '../../sim/types';
 import { settings } from '../settings';
+import { MUSIC_RATE, TRACKS, type TrackName } from './music';
 import { echo, LOOPS, RATE, SOUNDS, type LoopName, type SoundName } from './synth';
 
 const HEARING = 13; // metres
@@ -23,6 +26,11 @@ interface Ambience {
   pan: StereoPannerNode;
 }
 
+const isBoss = (e?: Entity): boolean => e?.kind === 'enemy' && ENEMIES[e.type].boss === true;
+
+/** What is going on, as far as the music cares. none: the title screen. */
+export type Mood = 'none' | TrackName;
+
 export class Sound {
   /** How often each sound has been played. Handy for tests. */
   readonly played: Partial<Record<SoundName, number>> = {};
@@ -32,6 +40,13 @@ export class Sound {
   private wet!: GainNode;
   private readonly buffers = new Map<string, AudioBuffer[]>();
   private readonly loops = new Map<LoopName, Ambience>();
+  private readonly music = new Map<TrackName, GainNode>();
+  /** Everything in the score goes through here, so that it has a volume of its own. */
+  private score!: GainNode;
+  /** Handy for tests. */
+  mood: Mood = 'none';
+  /** Spikes that have already rattled this time round. */
+  private readonly warned = new Set<number>();
   private readonly lastAt = new Map<string, number>();
   private readonly steps = new Map<number, number>();
   private voices = 0;
@@ -68,7 +83,10 @@ export class Sound {
     const hall = ctx.createConvolver();
     hall.buffer = this.toBuffer(resample(echo(), ctx.sampleRate / RATE), ctx.sampleRate); // it must match the device
     this.wet.connect(hall).connect(this.master);
+    this.score = ctx.createGain();
+    this.score.connect(this.master);
     this.setVolume(settings.volume);
+    this.setMusic(settings.music);
     void ctx.resume();
     // Prepared a few at a time so the first frame does not stall.
     const names = Object.keys(SOUNDS) as SoundName[];
@@ -83,6 +101,10 @@ export class Sound {
 
   setVolume(v: number): void {
     if (this.ctx) this.master.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.03);
+  }
+
+  setMusic(v: number): void {
+    if (this.ctx) this.score.gain.setTargetAtTime(v * v * 0.8, this.ctx.currentTime, 0.05);
   }
 
   /** Falls silent while the page is hidden. */
@@ -108,7 +130,7 @@ export class Sound {
     const names = Object.keys(LOOPS) as LoopName[];
     const next = () => {
       const name = names.shift();
-      if (!name) return;
+      if (!name) return this.writeMusic();
       const src = ctx.createBufferSource();
       src.buffer = this.toBuffer(LOOPS[name]());
       src.loop = true;
@@ -119,6 +141,33 @@ export class Sound {
       src.start();
       this.loops.set(name, { gain, pan });
       setTimeout(next, 30);
+    };
+    next();
+  }
+
+  /** Works the score out a few milliseconds at a time, then starts every track together so that they stay in step. */
+  private writeMusic(): void {
+    const left = Object.entries(TRACKS).map(([name, write]) => ({ name: name as TrackName, work: write() }));
+    const ready: { name: TrackName; buffer: AudioBuffer }[] = [];
+    const next = () => {
+      const until = performance.now() + 5;
+      while (left.length && performance.now() < until) {
+        const step = left[0].work.next();
+        if (step.done) ready.push({ name: left.shift()!.name, buffer: this.toBuffer(step.value, MUSIC_RATE) });
+      }
+      if (left.length) return void setTimeout(next, 12);
+      const ctx = this.ctx!;
+      const start = ctx.currentTime + 0.1;
+      for (const { name, buffer } of ready) {
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain).connect(this.score);
+        src.start(start);
+        this.music.set(name, gain);
+      }
     };
     next();
   }
@@ -162,15 +211,20 @@ export class Sound {
 
   handle(ev: SimEvent, state: WorldState): void {
     const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id);
-    const kind = (e?: Entity) => (e?.kind === 'enemy' ? (e.type === 'skeleton' ? 'bones' : e.type === 'bandit' || e.type === 'crossbow' ? 'man' : 'armour') : 'man');
+    const kind = (e?: Entity) => (e?.kind === 'enemy' ? (e.type === 'skeleton' ? 'bones' : e.type === 'bandit' || e.type === 'crossbow' || e.type === 'sailor' ? 'man' : e.type === 'mimic' ? 'wood' : 'armour') : 'man');
 
     switch (ev.type) {
-      case 'swing':
-        this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'axe' ? 'swingAxe' : 'swing', find(ev.actorId), 0.8);
+      case 'swing': {
+        const from = find(ev.actorId);
+        const shape = from?.kind === 'enemy' && from.type === 'dutchman' ? attackOf(from).shape : undefined;
+        if (shape) this.play(shape === 'whirl' ? 'anchorSwing' : 'anchorThrow', from);
+        else if (ev.weapon === 'jaws') this.play('bite', from);
+        else this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'cutlass' || ev.weapon === 'hook' || ev.weapon === 'axe' ? 'swingAxe' : 'swing', from, 0.8);
         break;
+      }
       case 'hit': {
         const target = find(ev.targetId);
-        this.play(kind(target) === 'bones' ? 'hitBone' : ev.armored || kind(target) === 'armour' ? 'hitArmour' : 'hitFlesh', ev);
+        this.play(kind(target) === 'wood' ? 'boltStopped' : kind(target) === 'bones' ? 'hitBone' : ev.armored || kind(target) === 'armour' ? 'hitArmour' : 'hitFlesh', ev);
         if (target?.kind === 'player' && target.hp > 0) this.play('hurt', ev, 0.8);
         break;
       }
@@ -204,17 +258,51 @@ export class Sound {
         this.play('parry', ev, 1, ev.heavy ? 0.84 : 1);
         break;
       case 'death':
-        if (find(ev.actorId)?.kind === 'enemy' && (find(ev.actorId) as { type: string }).type === 'warlord') this.play('roar', ev, 0.8, 0.72);
-        this.play({ bones: 'dieBones', man: 'dieMan', armour: 'dieArmour' }[kind(find(ev.actorId))] as SoundName, ev);
+        if (isBoss(find(ev.actorId))) this.play('roar', ev, 0.8, 0.72);
+        this.play({ bones: 'dieBones', man: 'dieMan', wood: 'wallBreak', armour: 'dieArmour' }[kind(find(ev.actorId))] as SoundName, ev);
         break;
       case 'alert':
-        if ((find(ev.actorId) as { type?: string } | undefined)?.type === 'warlord') {
+        if (kind(find(ev.actorId)) === 'wood') break; // it has already made itself heard
+        if (isBoss(find(ev.actorId))) {
           this.play('roar', undefined, 0.8);
           break;
         }
-        this.play({ bones: 'alertBones', man: 'alertMan', armour: 'alertArmour' }[kind(find(ev.actorId))] as SoundName, find(ev.actorId), 0.9);
+        this.play({ bones: 'alertBones', man: 'alertMan', wood: 'mimicWake', armour: 'alertArmour' }[kind(find(ev.actorId))] as SoundName, find(ev.actorId), 0.9);
         break;
-      case 'roomEntered':
+      case 'rise':
+        this.play('riseUp', ev);
+        break;
+      case 'vanished':
+        this.play('ghostGo', ev);
+        break;
+      case 'appear':
+        this.play('ghostCome', ev);
+        break;
+      case 'broadside':
+        this.play('cannons');
+        break;
+      case 'chestOpened':
+        this.play('chestOpen', ev);
+        break;
+      case 'fragment':
+      case 'boon':
+      case 'denied':
+        this.play(ev.type);
+        break;
+      case 'mimic':
+        this.play('mimicWake', ev);
+        break;
+      case 'barrierOpened':
+        this.play(ev.kind === 'gate' ? 'gateOpen' : 'wallBreak', ev);
+        break;
+      case 'wallHit':
+        this.play('wallHit', ev);
+        break;
+      case 'trap':
+        this.play(ev.kind === 'spikes' ? 'spikesUp' : 'bladePass', ev, 0.8);
+        break;
+      case 'exitOpened':
+        this.play('exitOpen');
         break;
       case 'roomCleared':
         this.play('clear');
@@ -229,7 +317,8 @@ export class Sound {
   }
 
   /** Footsteps, fires, wind and dripping water. Called every frame. */
-  update(dt: number, ear: { x: number; y: number }, actors: Entity[], quiet: boolean, boss: boolean): void {
+  update(dt: number, ear: { x: number; y: number }, actors: Entity[], quiet: boolean, mood: Mood): void {
+    this.mood = mood;
     this.ear = ear;
     if (!quiet) {
       for (const a of actors) this.footstep(a);
@@ -248,11 +337,26 @@ export class Sound {
       const d = l.kind === 'moon' ? 99 : dist(l.x, l.y, ear.x, ear.y);
       if (d < near) [near, fire] = [d, l];
     }
-    this.blend('drums', boss && !quiet ? 0.5 : 0);
+    const loud: Record<TrackName, number> = {
+      explore: mood === 'none' ? 0.45 : mood === 'explore' ? 0.6 : mood === 'fight' ? 0.42 : 0,
+      fight: mood === 'fight' ? 0.5 : 0,
+      captain: mood === 'captain' ? 0.75 : 0,
+    };
+    for (const [name, gain] of this.music) {
+      const rising = loud[name] > gain.gain.value;
+      gain.gain.setTargetAtTime(loud[name] * (quiet && mood !== 'none' ? 0.4 : 1), this.ctx!.currentTime, rising ? 0.5 : 1.4);
+    }
     this.blend('wind', quiet ? 0 : open ? 0.3 : 0.03);
     this.blend('deep', quiet ? 0 : open ? 0.05 : 0.3);
     this.blend('fire', quiet || !fire ? 0 : 0.34 * (1 - near / 7) ** 1.5, fire ? (fire.x - ear.x) / 8 : 0);
     this.wet.gain.setTargetAtTime(open ? 0.05 : 0.24, this.ctx!.currentTime, 0.4);
+  }
+
+  /** Spikes rattle before they rise. Called every frame for the ones in view. */
+  warn(id: number, on: boolean, where: { x: number; y: number }): void {
+    if (on && !this.warned.has(id)) this.play('spikesWarn', where, 0.7);
+    if (on) this.warned.add(id);
+    else this.warned.delete(id);
   }
 
   private blend(name: LoopName, gain: number, side = 0): void {
@@ -275,9 +379,10 @@ export class Sound {
     const last = this.steps.get(a.id);
     this.steps.set(a.id, n);
     if (last === undefined || n === last || !a.moving) return;
+    const t = tileAt(this.dungeon, Math.floor(a.x), Math.floor(a.y));
+    if (t === Tile.Water) return this.play('stepWater', a, big ? 1.2 : 1, big ? 0.8 : 1);
     if (big) return this.play('stepHeavy', a, 0.9);
     if (a.kind === 'enemy' && a.type === 'skeleton') return this.play('stepBone', a);
-    const t = tileAt(this.dungeon, Math.floor(a.x), Math.floor(a.y));
     this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', a, a.kind === 'player' ? 1 : 0.7);
   }
 }

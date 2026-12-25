@@ -3,7 +3,7 @@ import { knock, setAction, stagger, walk } from './actor';
 import type { CollisionMap } from './collision';
 import { attackDuration, attackOf, attackPhase } from './combat';
 import { DIFFICULTIES } from './data/difficulty';
-import { CHARGE, ENEMIES, SLAM, SWEEP, type EnemyDef } from './data/enemies';
+import { CHARGE, CUT, ENEMIES, SLAM, SWEEP, THROW, WHIRL, type EnemyDef } from './data/enemies';
 import { angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
 import type { Nav } from './nav';
 import type { Room } from './dungeon/types';
@@ -49,8 +49,8 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): PlayerState | null 
     const d = dist(e.x, e.y, p.x, p.y);
     if (d >= bestD) continue;
     const intruder = inRoom(room, p.x, p.y, 0.4);
-    // The warlord waits for guests to come in.
-    const spotted = def.style !== 'boss' && d <= def.sight && ctx.map.lineOfSight(e.x, e.y, p.x, p.y);
+    // A boss waits for guests to come in.
+    const spotted = !def.boss && d <= def.sight && ctx.map.lineOfSight(e.x, e.y, p.x, p.y);
     if (intruder || spotted) {
       best = p;
       bestD = d;
@@ -97,6 +97,11 @@ export function updateEnemy(e: EnemyState, ctx: AiContext): void {
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;
+  if (e.action === 'sunk') return lieInWait(e, ctx);
+  if (e.action === 'rise') {
+    if (e.actionTime >= RISE_TIME) setAction(e, 'idle');
+    return;
+  }
 
   e.cooldown -= dt;
   e.think -= dt;
@@ -117,7 +122,7 @@ export function updateEnemy(e: EnemyState, ctx: AiContext): void {
       target = seen;
       // Shout to the others nearby.
       for (const ally of ctx.state.enemies) {
-        if (ally === e || ally.targetId !== null || ally.action === 'dead') continue;
+        if (ally === e || ally.targetId !== null || ally.action === 'dead' || ally.action === 'sunk') continue;
         if (ally.roomId === e.roomId && dist(e.x, e.y, ally.x, ally.y) < 7) alert(ally, seen, ctx);
       }
     }
@@ -132,7 +137,7 @@ export function updateEnemy(e: EnemyState, ctx: AiContext): void {
   const dy = target.y - e.y;
   const d = Math.hypot(dx, dy) || 1e-6;
   const toTarget = Math.atan2(dy, dx);
-  if (def.style === 'boss') {
+  if (def.style === 'boss' || def.style === 'captain') {
     holdHall(e, target, def, ctx);
     return;
   }
@@ -229,7 +234,7 @@ export function updateEnemy(e: EnemyState, ctx: AiContext): void {
 
   const length = Math.hypot(vx, vy);
   if (length > 0.01) {
-    walk(e, ctx.map, (vx / length) * speed, (vy / length) * speed, dt);
+    walk(e, ctx.map, (vx / length) * speed, (vy / length) * speed, dt, def.seaborn);
     if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
   } else {
     e.moving = false;
@@ -237,6 +242,32 @@ export function updateEnemy(e: EnemyState, ctx: AiContext): void {
   const heading = faceTarget || length <= 0.01 ? toTarget : Math.atan2(vy, vx);
   e.facing = turnTowards(e.facing, heading, (def.style === 'heavy' ? def.turnRate : 9) * dt);
   setAction(e, e.moving ? 'move' : 'idle');
+}
+
+/** How long a drowned sailor takes to come up out of the water. */
+export const RISE_TIME = 0.85;
+
+/** Under the water until someone wades close, or until he is the last one left in the room. */
+function lieInWait(e: EnemyState, ctx: AiContext): void {
+  const room = ctx.map.dungeon.rooms[e.roomId];
+  const mates = ctx.state.enemies.filter((o) => o.roomId === e.roomId && o.action !== 'dead');
+  // The captain's own men come when he calls, and not before.
+  if (mates.some((o) => ENEMIES[o.type].boss)) return;
+  const last = !mates.some((o) => o.action !== 'sunk');
+  for (const p of ctx.state.players) {
+    if (p.action === 'dead') continue;
+    if (dist(p.x, p.y, e.x, e.y) >= 2.8 && !(last && inRoom(room, p.x, p.y, 0.4))) continue;
+    e.targetId = p.id;
+    e.mode = 'chase';
+    e.facing = Math.atan2(p.y - e.y, p.x - e.x);
+    surface(e, ctx);
+    return;
+  }
+}
+
+function surface(e: EnemyState, ctx: AiContext): void {
+  setAction(e, 'rise');
+  ctx.events.push({ type: 'rise', actorId: e.id, x: e.x, y: e.y });
 }
 
 const RANGE = { flee: 3.4, near: 5, far: 8 };
@@ -303,9 +334,9 @@ function shootFrom(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiCon
 
 const ROAR = 1.15;
 
-/** The warlord: never leaves his hall, reads the distance, and gets worse when hurt. */
+/** What the bosses share: they never leave their hall, and mend when it empties. */
 function holdHall(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiContext): void {
-  const { dt, map, events } = ctx;
+  const { dt, map } = ctx;
   const hall = map.dungeon.rooms[e.roomId];
   // In his hall, or near enough to its door to be jabbing at him from outside.
   const inside = (p: PlayerState) => p.action !== 'dead' && (inRoom(hall, p.x, p.y, -0.4) || dist(e.x, e.y, p.x, p.y) < 3.4);
@@ -325,6 +356,15 @@ function holdHall(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiCont
     return;
   }
 
+  if (def.style === 'captain') captain(e, target, def, ctx, hall, inside);
+  else warlord(e, target, def, ctx, hall, inside);
+}
+
+type Inside = (p: PlayerState) => boolean;
+
+/** Reads the distance, and gets worse when hurt. */
+function warlord(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiContext, hall: Room, inside: Inside): void {
+  const { dt, map, events } = ctx;
   const dx = target.x - e.x;
   const dy = target.y - e.y;
   const d = Math.hypot(dx, dy) || 1e-6;
@@ -437,8 +477,167 @@ function holdHall(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiCont
 /** Close enough to try a blow. */
 const HAMMER_REACH = 2.1;
 
+/** How long the Dutchman takes to fade, and how long he is gone. */
+export const FADE_TIME = 0.45;
+const GONE_TIME = 1.35;
+const CALL_TIME = 1.3;
+/** Close enough for the cutlass. */
+const CUTLASS_REACH = 2.2;
+
+function vanish(e: EnemyState, ctx: AiContext): void {
+  e.moving = false;
+  setAction(e, 'vanish');
+  ctx.events.push({ type: 'vanished', actorId: e.id, x: e.x, y: e.y });
+}
+
+/** The ghost ship fires: three balls walking towards each player, and five anywhere in the hall. */
+function broadside(ctx: AiContext, hall: Room): void {
+  const { state } = ctx;
+  const drop = (x: number, y: number, late: number) => {
+    const total = 1.15 + late;
+    state.shells.push({ id: state.nextId++, x: clamp(x, hall.x0 + 0.6, hall.x1 + 0.4), y: clamp(y, hall.y0 + 0.6, hall.y1 + 0.4), r: 1.25, left: total, total });
+  };
+  for (const p of state.players) {
+    if (p.action === 'dead' || dist(p.x, p.y, (hall.x0 + hall.x1) / 2, (hall.y0 + hall.y1) / 2) > 16) continue;
+    drop(p.x, p.y, 0);
+    drop(p.x + between(ctx, -2.4, 2.4), p.y + between(ctx, -2.4, 2.4), 0.45);
+    drop(p.x + between(ctx, -2.4, 2.4), p.y + between(ctx, -2.4, 2.4), 0.9);
+  }
+  for (let i = 0; i < 5; i++) drop(between(ctx, hall.x0, hall.x1 + 1), between(ctx, hall.y0, hall.y1 + 1), 0.25 * i);
+}
+
+/** The Dutchman: cutlass up close, anchor further off, and gone into the fog when it suits him. */
+function captain(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiContext, hall: Room, inside: Inside): void {
+  const { dt, map, events, state } = ctx;
+  const dx = target.x - e.x;
+  const dy = target.y - e.y;
+  const d = Math.hypot(dx, dy) || 1e-6;
+  const toTarget = Math.atan2(dy, dx);
+  const stay = () => {
+    e.x = clamp(e.x, hall.x0 + e.radius, hall.x1 + 1 - e.radius);
+    e.y = clamp(e.y, hall.y0 + e.radius, hall.y1 + 1 - e.radius);
+  };
+  const begin = (move: number) => {
+    e.move = move;
+    e.struck = [];
+    e.moving = false;
+    e.action = 'attack'; // set directly: one blow may follow another
+    e.actionTime = 0;
+  };
+
+  if (e.action === 'vanish') {
+    e.moving = false;
+    if (e.actionTime < GONE_TIME) return;
+    // Behind you if there is room there, or as near to it as he can stand.
+    for (const turn of [0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, Math.PI]) {
+      const angle = target.facing + Math.PI + turn;
+      const x = target.x + Math.cos(angle) * 1.9;
+      const y = target.y + Math.sin(angle) * 1.9;
+      const within = x > hall.x0 + 0.7 && x < hall.x1 + 0.3 && y > hall.y0 + 0.7 && y < hall.y1 + 0.3;
+      if (within && map.isFree(x, y, e.radius) && map.lineOfSight(x, y, target.x, target.y)) {
+        e.x = x;
+        e.y = y;
+        break;
+      }
+    }
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+    events.push({ type: 'appear', actorId: e.id, x: e.x, y: e.y });
+    e.chain = 1;
+    begin(CUT);
+    return;
+  }
+  if (e.action === 'call') {
+    e.moving = false;
+    if (e.actionTime >= CALL_TIME) setAction(e, 'idle');
+    return;
+  }
+
+  if (e.enraged) {
+    e.guns -= dt;
+    if (e.guns <= 0) {
+      e.guns = between(ctx, 7, 9.5);
+      broadside(ctx, hall);
+      events.push({ type: 'broadside', actorId: e.id });
+    }
+  } else if (e.hp < e.maxHp / 2 && e.action !== 'attack') {
+    e.enraged = true;
+    e.poise = 0;
+    e.cooldown = 0.4;
+    e.guns = 0.9;
+    e.moving = false;
+    setAction(e, 'call');
+    events.push({ type: 'enraged', actorId: e.id, x: e.x, y: e.y });
+    for (const mate of state.enemies) {
+      if (mate.roomId !== e.roomId || mate.action !== 'sunk') continue;
+      mate.targetId = target.id;
+      surface(mate, ctx);
+    }
+    return;
+  }
+
+  if (e.action === 'attack') {
+    const move = attackOf(e);
+    const { phase, progress } = attackPhase(move, e.actionTime);
+    e.moving = false;
+    // The throw is aimed a moment before it comes, so there is time to step off the line.
+    if (move.windup - e.actionTime > (e.move === THROW ? 0.2 : 0)) e.facing = turnTowards(e.facing, toTarget, def.turnRate * (e.move === CUT ? 1.4 : 1) * dt);
+    whoosh(e, def, ctx);
+    if (e.move === CUT && phase !== 'recovery' && d > e.radius + target.radius + 0.35) {
+      const step = phase === 'windup' ? def.creep : def.lunge;
+      map.move(e, Math.cos(e.facing) * step * dt, Math.sin(e.facing) * step * dt);
+      stay();
+    } else if (e.move === WHIRL && phase === 'active') {
+      // Each time round it can catch you again.
+      if (Math.floor(progress * move.turns!) !== Math.floor(Math.max(0, progress - dt / move.active) * move.turns!)) e.struck = [];
+      map.move(e, (dx / d) * 1.1 * dt, (dy / d) * 1.1 * dt);
+      stay();
+    }
+    if (e.actionTime >= attackDuration(move)) {
+      const most = e.enraged ? 2 : 1;
+      if (e.move === CUT && e.chain < most && d < 3.2 && nextRandom(state) < 0.6) {
+        e.chain++;
+        begin(CUT);
+        e.actionTime = 0.1;
+        return;
+      }
+      e.chain = 0;
+      setAction(e, 'idle');
+      e.cooldown = rest(def, ctx) * (e.enraged ? 0.7 : 1);
+    }
+    return;
+  }
+
+  if (e.cooldown <= 0 && inside(target) && Math.abs(angleDiff(toTarget, e.facing)) < 0.55) {
+    const pick = nextRandom(state);
+    if (d - target.radius < CUTLASS_REACH) {
+      if (pick < 0.58) begin(CUT);
+      else if (pick < 0.84) begin(WHIRL);
+      else vanish(e, ctx);
+      return;
+    }
+    if (e.think <= 0) {
+      e.think = between(ctx, 0.3, 0.75);
+      const clear = map.clearShot(e.x, e.y, target.x, target.y, 0.4);
+      if (d < 8 && clear && pick < 0.42) return begin(THROW);
+      if (pick > 0.74) return vanish(e, ctx);
+    }
+  }
+
+  const speed = def.speed * (e.enraged ? 1.2 : 1);
+  let v: Vec = { x: 0, y: 0 };
+  if (d - target.radius > CUTLASS_REACH * 0.8) v = approach(e, target, ctx);
+  else if (e.cooldown > 0) v = { x: (-dy / d) * 0.45 * e.strafe, y: (dx / d) * 0.45 * e.strafe };
+  if (v.x || v.y) {
+    walk(e, map, v.x * speed, v.y * speed, dt, true);
+    stay();
+    if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
+  } else e.moving = false;
+  e.facing = turnTowards(e.facing, toTarget, 4.2 * dt);
+  setAction(e, e.moving ? 'move' : 'idle');
+}
+
 function goHome(e: EnemyState, def: EnemyDef, ctx: AiContext): void {
-  if (def.style === 'boss' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 90 * ctx.dt);
+  if (def.boss && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 90 * ctx.dt);
   const d = dist(e.x, e.y, e.homeX, e.homeY);
   if (e.mode === 'return' && d > 0.3) {
     const dir = approach(e, { x: e.homeX, y: e.homeY }, ctx);

@@ -1,17 +1,18 @@
 /** Draws the world a Session describes and feeds it the local player's input. */
 import Phaser from 'phaser';
 import { LocalSession } from '../../net/session';
-import { attackOf, attackPhase } from '../../sim/combat';
+import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import type { EnemyState, Entity, PlayerState, SimEvent } from '../../sim/types';
-import { Sound } from '../audio/sound';
+import { Sound, type Mood } from '../audio/sound';
 import { DEPTH, TILE } from '../config';
 import { saveSettings, settings } from '../settings';
 import { Controls } from '../input/controls';
 import { ActorView, headHeight } from '../render/actors';
 import { Effects } from '../render/effects';
-import { bakeGround } from '../render/ground';
+import { Fixtures, type Shown } from '../render/fixtures';
+import { bakeGround, type Ground } from '../render/ground';
 import { Lighting } from '../render/lighting';
 import { type Scenery, addScenery, makeSpot } from '../render/scenery';
 
@@ -23,6 +24,8 @@ export class DungeonScene extends Phaser.Scene {
   started = false;
   paused = false;
   private readonly views = new Map<number, ActorView>();
+  private ground!: Ground;
+  private fixtures!: Fixtures;
   private lighting!: Lighting;
   private scenery!: Scenery;
   private effects!: Effects;
@@ -39,9 +42,10 @@ export class DungeonScene extends Phaser.Scene {
   create(): void {
     this.session = new LocalSession();
     const dungeon = this.session.dungeon;
-    bakeGround(this, dungeon);
+    this.ground = bakeGround(this, dungeon);
     makeSpot(this, 'shadow', 64, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0)');
     this.scenery = addScenery(this, dungeon);
+    this.fixtures = new Fixtures(this, dungeon);
     this.lighting = new Lighting(this, dungeon);
     this.effects = new Effects(this);
     this.telegraphs = this.add.graphics().setDepth(DEPTH.decal + 5);
@@ -49,6 +53,7 @@ export class DungeonScene extends Phaser.Scene {
     this.bars = this.add.graphics().setDepth(DEPTH.health);
     this.controls = new Controls(this, () => this.unit());
     this.audio = new Sound(dungeon);
+    this.fixtures.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.game.events.on(Phaser.Core.Events.HIDDEN, () => this.audio.sleep(true));
     this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.audio.sleep(false));
     this.resetViews();
@@ -82,7 +87,13 @@ export class DungeonScene extends Phaser.Scene {
     saveSettings();
   }
 
-  /** Back to an untouched keep behind the title screen. */
+  setMusic(v: number): void {
+    settings.music = v;
+    this.audio.setMusic(v);
+    saveSettings();
+  }
+
+  /** Back to an untouched dungeon behind the title screen. */
   leave(): void {
     this.restart();
     this.started = false;
@@ -109,9 +120,32 @@ export class DungeonScene extends Phaser.Scene {
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
     const { players, enemies } = this.session.state;
-    for (const e of [...players, ...enemies]) {
-      this.views.set(e.id, new ActorView(this, e, e.kind === 'player' && e.playerId === this.session.localId));
-    }
+    for (const e of [...players, ...enemies]) this.viewOf(e);
+    this.fixtures.reset(this.session.state);
+    this.showSecret();
+  }
+
+  /** Someone's picture, made the first time it is wanted: foes can appear in the middle of a game. */
+  private viewOf(e: Entity): ActorView {
+    let view = this.views.get(e.id);
+    if (!view) this.views.set(e.id, (view = new ActorView(this, e, e.kind === 'player' && e.playerId === this.session.localId)));
+    return view;
+  }
+
+  private showSecret(): void {
+    const { opened } = this.session.state;
+    const found = this.session.dungeon.barriers.some((b) => b.kind === 'cracked' && opened.includes(b.id));
+    this.ground.reveal(found);
+    this.scenery.reveal(found);
+    this.lighting.revealed = found;
+  }
+
+  private mood(): Mood {
+    if (!this.started) return 'none';
+    if (this.boss()) return 'captain';
+    const me = this.me();
+    const hunted = this.session.state.enemies.some((e) => e.action !== 'dead' && e.targetId !== null && Math.hypot(e.x - me.x, e.y - me.y) < 13);
+    return hunted ? 'fight' : 'explore';
   }
 
   /** About 11.5 m from top to bottom on a wide screen, and never much less than 10 m across. */
@@ -148,13 +182,18 @@ export class DungeonScene extends Phaser.Scene {
     this.telegraphs.clear();
     this.trails.clear();
     this.bars.clear();
+    const shown: Shown[] = [];
     for (const e of [...players, ...enemies] as Entity[]) {
       const pos = this.session.positionOf(e);
-      this.views.get(e.id)?.update(e, pos, this.seconds, this.paused ? 0 : dt);
-      if (e.action === 'dead') continue;
+      shown.push({ e, x: pos.x * TILE, y: pos.y * TILE });
+      this.viewOf(e).update(e, pos, this.seconds, this.paused ? 0 : dt, this.fixtures.inWater(pos));
+      if (e.action === 'dead' || hidden(e)) continue;
       this.drawSwing(e, pos.x * TILE, pos.y * TILE);
-      if (e.kind === 'enemy' && ENEMIES[e.type].style !== 'boss' && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
+      if (e.kind === 'enemy' && !ENEMIES[e.type].boss && (e.hp < e.maxHp || e.targetId !== null)) this.drawHealth(e, pos.x * TILE, pos.y * TILE);
     }
+
+    this.fixtures.update(this.session.state, this.seconds, shown);
+    for (const s of this.session.state.shells) this.drawFall(s.x * TILE, s.y * TILE, s.r * TILE, 1 - s.left / s.total);
 
     for (const b of this.session.state.bolts) {
       const pos = this.session.positionOfBolt(b);
@@ -171,7 +210,7 @@ export class DungeonScene extends Phaser.Scene {
 
     const at = this.session.positionOf(me);
     this.follow(at.x * TILE, at.y * TILE, dt);
-    this.audio.update(dt, at, [...players, ...enemies], !this.started || this.paused, this.boss() !== null);
+    this.audio.update(dt, at, [...players, ...enemies], !this.started || this.paused, this.mood());
     this.scenery.update(this.seconds, { x: at.x * TILE, y: at.y * TILE });
     this.lighting.update(
       this.seconds,
@@ -196,6 +235,14 @@ export class DungeonScene extends Phaser.Scene {
     this.view.x += (tx - this.view.x) * k;
     this.view.y += (ty - this.view.y) * k;
     cam.centerOn(this.view.x, this.view.y);
+  }
+
+  /** Where a cannonball will land. The inner disc fills as it falls. */
+  private drawFall(x: number, y: number, r: number, progress: number): void {
+    const g = this.telegraphs;
+    g.fillStyle(0x8c1108, 0.14).fillCircle(x, y, r);
+    g.fillStyle(0xb0200f, 0.12 + 0.2 * progress).fillCircle(x, y, r * progress);
+    g.lineStyle(2.5, progress > 0.8 ? 0xf3dfb0 : 0xd23018, 0.4 + 0.5 * progress).strokeCircle(x, y, r);
   }
 
   /** The warning on the floor before a foe's blow, and the arc a blade leaves. */
@@ -227,6 +274,27 @@ export class DungeonScene extends Phaser.Scene {
         g.fillStyle(0x8c1108, 0.12).fillCircle(cx, cy, def.reach * TILE);
         g.fillStyle(0xb0200f, 0.1 + 0.2 * strength).fillCircle(cx, cy, def.reach * TILE * strength);
         g.lineStyle(2.5, 0xd23018, 0.35 + 0.5 * strength).strokeCircle(cx, cy, def.reach * TILE);
+        return;
+      }
+      if (def.shape === 'whirl') {
+        // A band, not a disc: right up against him is safe.
+        const r = def.ahead! * TILE;
+        const wide = (def.reach + 0.25) * 2 * TILE;
+        g.lineStyle(wide, 0xb0200f, 0.1 + 0.16 * strength).strokeCircle(x, y, r);
+        g.lineStyle(2, 0xd23018, 0.3 + 0.5 * strength)
+          .strokeCircle(x, y, r - wide / 2)
+          .strokeCircle(x, y, r + wide / 2);
+        return;
+      }
+      if (def.shape === 'throw') {
+        if (phase !== 'windup') return;
+        const [ux, uy] = [Math.cos(e.facing), Math.sin(e.facing)];
+        const wide = (def.reach + 0.2) * TILE;
+        const long = def.ahead! * TILE;
+        const corner = (along: number, side: number) => new Phaser.Math.Vector2(x + ux * along - uy * wide * side, y + uy * along + ux * wide * side);
+        const set = def.windup - e.actionTime <= 0.2; // his aim is fixed from here
+        g.fillStyle(0xb0200f, 0.08 + 0.2 * strength).fillPoints([corner(0, 1), corner(long * strength, 1), corner(long * strength, -1), corner(0, -1)], true);
+        g.lineStyle(2, set ? 0xf3dfb0 : 0xd23018, 0.3 + 0.5 * strength).strokePoints([corner(0, 1), corner(long, 1), corner(long, -1), corner(0, -1)], true);
         return;
       }
       if (def.shape === 'charge') {
@@ -301,11 +369,20 @@ export class DungeonScene extends Phaser.Scene {
 
   /** The boss, while he is up and fighting. */
   boss(): EnemyState | null {
-    return this.session.state.enemies.find((e) => ENEMIES[e.type].style === 'boss' && e.targetId !== null && e.action !== 'dead') ?? null;
+    return this.session.state.enemies.find((e) => ENEMIES[e.type].boss && e.targetId !== null && e.action !== 'dead') ?? null;
   }
 
   private react(ev: SimEvent): void {
     this.effects.handle(ev, this.session.state);
+    if (ev.type === 'barrierOpened') {
+      this.fixtures.open(ev.id);
+      this.showSecret();
+      this.cameras.main.shake(ev.kind === 'gate' ? 1600 : 320, ev.kind === 'gate' ? 0.0016 : 0.008);
+    } else if (ev.type === 'broadside') {
+      this.cameras.main.shake(500, 0.004);
+    } else if (ev.type === 'mimic') {
+      this.viewOf(this.session.state.enemies.find((e) => e.id === ev.actorId)!).hit();
+    }
     this.audio.handle(ev, this.session.state);
     const me = this.me();
     const cam = this.cameras.main;

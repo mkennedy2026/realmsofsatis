@@ -3,7 +3,6 @@
  * Every enemy chasing the same player shares one field.
  */
 import type { CollisionMap } from './collision';
-import { isFloor } from './dungeon/types';
 import type { Vec } from './math';
 
 const STEPS = [
@@ -18,7 +17,9 @@ const STEPS = [
 ] as const;
 
 export class Nav {
-  private readonly walkable: Uint8Array;
+  private walkable!: Uint8Array;
+  /** The state of the map's doors when `walkable` was worked out. */
+  private version = -1;
   private readonly fields = new Map<number, Int32Array>();
   private readonly w: number;
   private readonly h: number;
@@ -27,10 +28,19 @@ export class Nav {
     const d = map.dungeon;
     this.w = d.width;
     this.h = d.height;
+    this.survey();
+  }
+
+  /** Looks at the map again if a door has opened or a chest has gone. */
+  private survey(): void {
+    const { map } = this;
+    if (this.version === map.version) return;
+    this.version = map.version;
+    this.fields.clear();
     this.walkable = new Uint8Array(this.w * this.h);
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
-        if (!isFloor(d, x, y)) continue;
+        if (!map.isOpen(x, y)) continue;
         const blocked = map.propsAt(x, y)?.some((c) => Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) < c.r + 0.18);
         this.walkable[y * this.w + x] = blocked ? 0 : 1;
       }
@@ -84,6 +94,7 @@ export class Nav {
 
   /** The next point to walk towards on the way from a to b, or null if there is no way. */
   waypoint(ax: number, ay: number, bx: number, by: number): Vec | null {
+    this.survey();
     const sx = Math.floor(ax);
     const sy = Math.floor(ay);
     const field = this.field(Math.floor(by) * this.w + Math.floor(bx));

@@ -1,6 +1,6 @@
 /** Circles against the tile grid and against the solid parts of props. */
 import { clamp } from './math';
-import { type Dungeon, isFloor } from './dungeon/types';
+import { type Dungeon, Tile, isFloor, tileAt } from './dungeon/types';
 
 export interface Circle {
   x: number;
@@ -8,17 +8,26 @@ export interface Circle {
   r: number;
 }
 
+/** Tall enough to stop a bolt. */
+const TALL = new Set(['pillar', 'throne', 'mast', 'helm']);
+
 export class CollisionMap {
   /** Prop circles, bucketed by every tile they touch. */
   private readonly buckets = new Map<number, Circle[]>();
   /** The ones tall enough to stop a bolt. */
   private readonly tall: Circle[] = [];
+  /** Tiles shut off by a door or a cracked wall that still stands. */
+  private closed = new Set<number>();
+  /** Solid things that may go away again: chests. */
+  private loose: Circle[] = [];
+  /** Goes up whenever the way through changes, so that path finding knows to look again. */
+  version = 0;
 
   constructor(readonly dungeon: Dungeon) {
     for (const prop of dungeon.props) {
       for (const s of prop.solids) {
         const c = { x: prop.x + s.dx, y: prop.y + s.dy, r: s.r };
-        if (prop.kind === 'pillar' || prop.kind === 'throne') this.tall.push(c);
+        if (TALL.has(prop.kind)) this.tall.push(c);
         for (let ty = Math.floor(c.y - c.r); ty <= Math.floor(c.y + c.r); ty++) {
           for (let tx = Math.floor(c.x - c.r); tx <= Math.floor(c.x + c.r); tx++) {
             const key = ty * dungeon.width + tx;
@@ -31,8 +40,26 @@ export class CollisionMap {
     }
   }
 
+  setOpenings(closed: number[], loose: Circle[]): void {
+    this.closed = new Set(closed);
+    this.loose = loose;
+    this.version++;
+  }
+
+  /** Floor, and nothing shut across it. */
+  isOpen(tx: number, ty: number): boolean {
+    return isFloor(this.dungeon, tx, ty) && !this.closed.has(ty * this.dungeon.width + tx);
+  }
+
+  inWater(x: number, y: number): boolean {
+    return tileAt(this.dungeon, Math.floor(x), Math.floor(y)) === Tile.Water;
+  }
+
   propsAt(tx: number, ty: number): Circle[] | undefined {
-    return this.buckets.get(ty * this.dungeon.width + tx);
+    const fixed = this.buckets.get(ty * this.dungeon.width + tx);
+    if (!this.loose.length) return fixed;
+    const loose = this.loose.filter((c) => c.x + c.r >= tx && c.x - c.r <= tx + 1 && c.y + c.r >= ty && c.y - c.r <= ty + 1);
+    return loose.length ? [...(fixed ?? []), ...loose] : fixed;
   }
 
   /** True if a body of this radius can stand here. */
@@ -71,7 +98,7 @@ export class CollisionMap {
       const y1 = Math.floor(body.y + r);
       for (let ty = y0; ty <= y1; ty++) {
         for (let tx = x0; tx <= x1; tx++) {
-          if (!isFloor(this.dungeon, tx, ty)) {
+          if (!this.isOpen(tx, ty)) {
             const cx = clamp(body.x, tx, tx + 1);
             const cy = clamp(body.y, ty, ty + 1);
             const dx = body.x - cx;
@@ -86,10 +113,10 @@ export class CollisionMap {
             } else {
               // Centre is inside the tile: leave through the nearest side that opens onto floor.
               const exits = [
-                { d: body.x - tx, x: -1, y: 0, ok: isFloor(this.dungeon, tx - 1, ty) },
-                { d: tx + 1 - body.x, x: 1, y: 0, ok: isFloor(this.dungeon, tx + 1, ty) },
-                { d: body.y - ty, x: 0, y: -1, ok: isFloor(this.dungeon, tx, ty - 1) },
-                { d: ty + 1 - body.y, x: 0, y: 1, ok: isFloor(this.dungeon, tx, ty + 1) },
+                { d: body.x - tx, x: -1, y: 0, ok: this.isOpen(tx - 1, ty) },
+                { d: tx + 1 - body.x, x: 1, y: 0, ok: this.isOpen(tx + 1, ty) },
+                { d: body.y - ty, x: 0, y: -1, ok: this.isOpen(tx, ty - 1) },
+                { d: ty + 1 - body.y, x: 0, y: 1, ok: this.isOpen(tx, ty + 1) },
               ];
               for (const e of exits) {
                 if (e.ok && e.d + r > depth) {
@@ -150,7 +177,7 @@ export class CollisionMap {
     let mx = dx !== 0 ? (dx > 0 ? tx + 1 - ax : ax - tx) * ddx : Infinity;
     let my = dy !== 0 ? (dy > 0 ? ty + 1 - ay : ay - ty) * ddy : Infinity;
     for (let guard = 0; guard < 256; guard++) {
-      if (!isFloor(this.dungeon, tx, ty)) return false;
+      if (!this.isOpen(tx, ty)) return false;
       if (tx === ex && ty === ey) return true;
       if (mx < my) {
         mx += ddx;

@@ -6,16 +6,18 @@
 import { slideFromKnockback } from './actor';
 import { inRoom, updateEnemy, type AiContext } from './ai';
 import { CollisionMap } from './collision';
-import { attackOf, attackPhase, inSwing, strike, untouchable } from './combat';
+import { attackOf, attackPhase, hurt, inSwing, strike, untouchable } from './combat';
 import { CLASSES } from './data/classes';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
-import type { Dungeon } from './dungeon/types';
+import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { cleanInput } from './input';
+import { placeChests, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
-import type { ClassId, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
+import { runTraps } from './traps';
+import type { Action, Chest, ClassId, EnemyState, Entity, PlayerId, PlayerInput, PlayerState, SimEvent, WorldState } from './types';
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -23,6 +25,8 @@ export const TICK = 1 / TICK_RATE;
 /** Health restored to the living, and to the fallen, when a room is cleared. */
 const CLEAR_HEAL = 0.35;
 const REVIVE_HEALTH = 0.4;
+/** What a cannonball does to whoever it lands on. */
+const SHELL_DAMAGE = 26;
 
 export class Simulation {
   readonly map: CollisionMap;
@@ -33,8 +37,8 @@ export class Simulation {
     readonly dungeon: Dungeon,
     seed = 1,
     difficulty: DifficultyId = 'knight',
+    level = 1,
   ) {
-    const level = DIFFICULTIES[difficulty];
     this.map = new CollisionMap(dungeon);
     this.nav = new Nav(this.map);
     this.state = {
@@ -46,30 +50,46 @@ export class Simulation {
       players: [],
       enemies: [],
       bolts: [],
+      shells: [],
+      level,
+      chests: [],
+      opened: [],
+      traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
+      fragments: 0,
+      exitOpen: false,
       rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false })),
     };
-    for (const spawn of dungeon.enemySpawns) {
-      const def = ENEMIES[spawn.type];
-      this.state.enemies.push({
-        ...this.body(spawn.x, spawn.y, def.radius, Math.round(def.maxHp * level.health), spawn.facing),
-        kind: 'enemy',
-        type: spawn.type,
-        roomId: spawn.roomId,
-        homeX: spawn.x,
-        homeY: spawn.y,
-        mode: 'idle',
-        targetId: null,
-        think: 0,
-        cooldown: 0,
-        strafe: 1,
-        poise: 0,
-        unseen: 0,
-        move: 0,
-        chain: 0,
-        might: level.might,
-        enraged: false,
-      });
-    }
+    for (const spawn of dungeon.enemySpawns) this.spawnEnemy(spawn);
+    this.state.chests = placeChests(dungeon, this.state);
+    updateOpenings(this.state, this.map);
+  }
+
+  private spawnEnemy(spawn: EnemySpawn): EnemyState {
+    const def = ENEMIES[spawn.type];
+    const level = DIFFICULTIES[this.state.difficulty];
+    const enemy: EnemyState = {
+      ...this.body(spawn.x, spawn.y, def.radius, Math.round(def.maxHp * level.health), spawn.facing),
+      kind: 'enemy',
+      type: spawn.type,
+      roomId: spawn.roomId,
+      homeX: spawn.x,
+      homeY: spawn.y,
+      mode: 'idle',
+      targetId: null,
+      think: 0,
+      cooldown: 0,
+      strafe: 1,
+      poise: 0,
+      unseen: 0,
+      move: 0,
+      chain: 0,
+      might: level.might,
+      guns: 0,
+      enraged: false,
+    };
+    if (def.lurks && this.map.inWater(spawn.x, spawn.y)) enemy.action = 'sunk';
+    this.state.enemies.push(enemy);
+    return enemy;
   }
 
   private body(x: number, y: number, radius: number, hp: number, facing: number) {
@@ -81,7 +101,7 @@ export class Simulation {
       facing,
       hp,
       maxHp: hp,
-      action: 'idle' as const,
+      action: 'idle' as Action,
       actionTime: 0,
       staggerFor: 0,
       kx: 0,
@@ -121,6 +141,9 @@ export class Simulation {
       flasks: cls.flask.count + level.flasks,
       drunk: false,
       drinkHeld: false,
+      useHeld: false,
+      boons: [],
+      offer: null,
       dodgeHeld: false,
       dodgeBuffer: 0,
     };
@@ -142,6 +165,7 @@ export class Simulation {
 
   restore(state: WorldState): void {
     this.state = structuredClone(state);
+    updateOpenings(this.state, this.map);
   }
 
   /** Advances one tick. Players without an input stand still. */
@@ -150,9 +174,12 @@ export class Simulation {
     const s = this.state;
     s.tick++;
 
+    const loot: LootContext = { state: s, map: this.map, events, wake: (chest) => this.wakeMimic(chest, events) };
     for (const p of s.players) {
       const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
-      updatePlayer(p, cleanInput(raw, p.facing), this.map, dt, events);
+      const input = cleanInput(raw, p.facing);
+      updatePlayer(p, input, this.map, dt, events);
+      useThings(p, input, loot);
     }
 
     const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt };
@@ -162,7 +189,9 @@ export class Simulation {
     const living = everyone.filter((a) => a.action !== 'dead');
     for (const a of everyone) slideFromKnockback(a, this.map, dt);
     this.separate(living);
-    this.resolveSwings(living, events);
+    this.resolveSwings(living, events, loot);
+    runTraps(s, this.dungeon.traps, living, events);
+    this.dropShells(living, dt, events);
     this.flyBolts(living, dt, events);
     this.updateRooms(events);
     return events;
@@ -191,12 +220,41 @@ export class Simulation {
     }
   }
 
-  private resolveSwings(living: Entity[], events: SimEvent[]): void {
+  /** The chest was alive all along. */
+  private wakeMimic(chest: Chest, events: SimEvent[]): void {
+    const near = this.state.players.filter((p) => p.action !== 'dead').sort((a, b) => dist(a.x, a.y, chest.x, chest.y) - dist(b.x, b.y, chest.x, chest.y))[0];
+    const facing = near ? Math.atan2(near.y - chest.y, near.x - chest.x) : Math.PI / 2;
+    const mimic = this.spawnEnemy({ type: 'mimic', x: chest.x, y: chest.y, roomId: chest.roomId, facing });
+    mimic.targetId = near?.id ?? null;
+    mimic.mode = 'chase';
+    mimic.cooldown = 0.15;
+    events.push({ type: 'mimic', actorId: mimic.id, x: mimic.x, y: mimic.y });
+  }
+
+  private dropShells(living: Entity[], dt: number, events: SimEvent[]): void {
+    this.state.shells = this.state.shells.filter((shell) => {
+      shell.left -= dt;
+      if (shell.left > 0) return true;
+      events.push({ type: 'slam', actorId: shell.id, x: shell.x, y: shell.y });
+      for (const a of living) {
+        if (a.action === 'dead' || untouchable(a) || (a.kind === 'enemy' && ENEMIES[a.type].boss)) continue;
+        if (dist(a.x, a.y, shell.x, shell.y) - a.radius >= shell.r) continue;
+        hurt(a, SHELL_DAMAGE * DIFFICULTIES[this.state.difficulty].might, Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
+      }
+      return false;
+    });
+  }
+
+  private resolveSwings(living: Entity[], events: SimEvent[], loot: LootContext): void {
     for (const a of living) {
       if (a.action !== 'attack') continue;
       const def = attackOf(a);
       if (def.ranged) continue;
       if (attackPhase(def, a.actionTime).phase !== 'active') continue;
+      if (a.kind === 'player' && !a.struck.includes(-1)) {
+        a.struck.push(-1); // walls and chests feel each swing once
+        strikeThings(a, def.reach, def.arc, loot);
+      }
       for (const b of living) {
         if (a.action !== 'attack') break; // parried halfway through
         if (b.kind === a.kind || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
@@ -261,6 +319,16 @@ export class Simulation {
     if (s.players.length > 0 && s.players.every((p) => p.action === 'dead')) {
       s.phase = 'defeat';
       events.push({ type: 'defeat' });
+    } else if (this.dungeon.exit) {
+      const { x, y } = this.dungeon.exit;
+      if (!s.exitOpen && s.enemies.filter((e) => ENEMIES[e.type].boss).every((e) => e.action === 'dead')) {
+        s.exitOpen = true;
+        events.push({ type: 'exitOpened', x, y });
+      }
+      if (s.exitOpen && s.players.some((p) => p.action !== 'dead' && dist(p.x, p.y, x, y) < 0.75)) {
+        s.phase = 'victory';
+        events.push({ type: 'victory' });
+      }
     } else if (s.enemies.length > 0 && s.enemies.every((e) => e.action === 'dead')) {
       s.phase = 'victory';
       events.push({ type: 'victory' });
