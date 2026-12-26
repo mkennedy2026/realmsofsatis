@@ -14,5 +14,5 @@ one() {
   esac > "/tmp/bake_$1.log" 2>&1 && echo "$(date +%T) $1" || echo "$(date +%T) $1 FAILED, see /tmp/bake_$1.log"
 }
 export -f one
-[ $# -gt 0 ] || set -- knight paladin mage archer skeleton bandit armored crossbow warlord bonecaller twin thief dutchman sailor trader mimic flagstone planks earth wall_cap walls arms hall wild ship relics
+[ $# -gt 0 ] || set -- knight paladin mage archer skeleton bandit armored crossbow warlord bonecaller twin thief dutchman sailor trader smith sergeant hermit mimic flagstone planks earth wall_cap walls arms hall wild ship relics
 printf '%s\n' "$@" | xargs -P "${JOBS:-2}" -I{} bash -c 'one {}'

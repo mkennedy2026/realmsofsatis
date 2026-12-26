@@ -1,12 +1,12 @@
 /** The inventory page, and the row of arms to start with on the title screen. */
-import { BASES, TRAITS, choices, type BaseId } from '../../sim/data/arms';
+import { BASES, choices, type BaseId } from '../../sim/data/arms';
 import { CLASS_IDS } from '../../sim/data/classes';
 import { BAG } from '../../sim/gear';
 import { kitOf, outfit, plain } from '../../sim/items';
 import type { ClassId, Gear, Item, Slot } from '../../sim/types';
 import { ARMS_COLUMNS, ARMS_ROWS, armsPicture } from '../config';
 import { el } from './el';
-import { burden, burdenNote, compare, kindOf, type Pack } from './pack';
+import { abilities, burden, burdenNote, compare, gives, kindOf, type Pack } from './pack';
 
 /** Its picture, from the sheet the floor uses too. */
 export function icon(base: BaseId, classId: ClassId): HTMLElement {
@@ -43,7 +43,8 @@ export interface BagActions {
 /** useKey: the name of the key that equips, or empty where there are no keys. */
 export function bagPage(pack: Pack, picked: Item | null, useKey: string, on: BagActions): HTMLElement {
   const cell = (item: Item, wide: string | null) => {
-    const props = { type: 'button', class: `cell ${item.rarity}`, 'aria-pressed': String(item === picked), 'aria-label': `${item.name}, ${kindOf(item)}`, 'data-key': `item${item.id}`, click: () => on.pick(item) };
+    const about = `${item.name}, ${kindOf(item)}${gives(item)}`;
+    const props = { type: 'button', class: `cell ${item.rarity}`, title: about, 'aria-pressed': String(item === picked), 'aria-label': about, 'data-key': `item${item.id}`, click: () => on.pick(item) };
     return el('button', props, icon(item.base, pack.classId), ...(wide === null ? [] : [el('span', { class: 'words' }, el('small', {}, wide), el('b', {}, item.name))]));
   };
   const { classId, gear, bag } = pack;
@@ -68,7 +69,7 @@ function card(pack: Pack, item: Item, useKey: string, on: BagActions): HTMLEleme
   const held = pack.holds(item);
   const words = el('div', { class: 'words' }, el('h3', { class: item.rarity }, item.name), el('p', {}, kindOf(item)));
   const page = el('article', { class: 'item' }, el('header', {}, icon(item.base, classId), words), el('p', { class: 'note' }, base.note));
-  if (item.traits.length) page.append(el('ul', {}, ...item.traits.map((t) => el('li', {}, TRAITS[t.id].text(t.value)))));
+  if (item.traits.length) page.append(el('ul', {}, ...abilities(item).map((a) => el('li', {}, a))));
   if (!held) {
     const buttons = el('div', { class: 'acts' });
     if (pack.usable(item)) buttons.append(el('button', { type: 'button', class: 'go', 'data-key': 'equip', click: () => on.equip(item) }, useKey ? `Equip (${useKey})` : 'Equip'));

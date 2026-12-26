@@ -17,14 +17,14 @@ import { actionFor, hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
 import { coins, isSkilled, type Tab } from '../menu/camp';
 import { Menu, type MenuScreen } from '../menu/menu';
-import { Pack, glance, kindOf } from '../menu/pack';
+import { Pack, glance, gives, kindOf } from '../menu/pack';
 import { FAMILY_COLORS, RARITY_COLORS, familiesOf } from '../config';
 import { Chart } from './chart';
 import { Compare } from './compare';
 import { Pen, Words } from './pen';
 import { progress, rescued, watchProgress } from '../progress';
 import { SIGNS } from '../signs';
-import { settings } from '../settings';
+import { settings, saveSettings } from '../settings';
 import type { Game } from '../game';
 
 const TITLE = 'Cinzel, "Trajan Pro", Georgia, serif';
@@ -176,6 +176,10 @@ export class Hud {
       leave: () => void this.leave(),
       volume: (v) => this.world.setVolume(v),
       fov: (v) => this.world.setFov(v),
+      mapSize: (v) => {
+        settings.mapSize = v;
+        saveSettings();
+      },
       music: (v) => this.world.setMusic(v),
       choose: (index) => {
         this.resume();
@@ -328,7 +332,7 @@ export class Hud {
     } else if (ev.type === 'boon' && mine) {
       this.announce('', `${BOONS[ev.id].name}. ${boonNote(ev.id, isSkilled(me.classId))}`);
     } else if (ev.type === 'taken' && mine) {
-      this.announce('', `${ev.item.name}. ${kindOf(ev.item)}.${this.whereItWent()}`);
+      this.announce('', `${ev.item.name}. ${kindOf(ev.item)}${gives(ev.item)}.${this.whereItWent()}`);
     } else if (ev.type === 'bought' && mine) {
       const { ware } = ev;
       this.announce('', ware.kind === 'item' ? `${ware.item.name} is in your bag.${this.whereItWent()}` : ware.kind === 'boon' ? `${BOONS[ware.id].name}. ${boonNote(ware.id, isSkilled(me.classId))}` : `One more ${CLASSES[me.classId].flask.prayer ? 'prayer' : 'flask'}.`);
@@ -338,6 +342,8 @@ export class Hud {
       this.announce('', 'The curse has lifted.');
     } else if (ev.type === 'drank' && mine) {
       this.announce('', 'You are whole again.');
+    } else if (ev.type === 'smashed' && mine && ev.found === 'flask') {
+      this.announce('', CLASSES[me.classId].flask.prayer ? 'Something within. One more prayer.' : 'A flask, tucked inside.');
     } else if (ev.type === 'coins') {
       this.float(`+${ev.amount}`, ev.x, ev.y, '#e8c27a');
     } else if (ev.type === 'scrap' && mine) {
@@ -349,11 +355,12 @@ export class Hud {
     } else if (ev.type === 'doused') {
       this.announce('', 'The flame has died.');
     } else if (ev.type === 'solved') {
-      this.announce('Solved', 'The chest is unsealed, and a power has been left for you.');
+      this.announce('Solved', 'The chest is unsealed.');
     } else if (ev.type === 'shown') {
       this.announce('', 'Remember the way.');
     } else if (ev.type === 'undone') {
-      this.announce('', 'Wrong bell. Something heard it.');
+      const { kind } = dungeon.puzzles[ev.puzzle];
+      this.announce('', kind === 'bells' || kind === 'echo' || kind === 'count' ? 'Wrong bell. Something heard it.' : 'That was not the way. Something heard it.');
     } else if (ev.type === 'escaped') {
       this.announce('', 'He is gone, and the coins with him.');
     } else if (ev.type === 'alert') {
@@ -484,7 +491,7 @@ export class Hud {
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
     if (playing) this.chart.look(state);
-    const area = this.chart.drawCorner(state, this.world.session.positionOf(me), width - m, m + 22 * u, u, playing);
+    const area = this.chart.drawCorner(state, this.world.session.positionOf(me), width - m, m + 22 * u, u, playing, settings.mapSize);
     this.world.controls.mapArea = playing ? area : null;
     const { found, all } = explored(state, this.world.session.dungeon);
     this.roomsLabel
@@ -614,6 +621,11 @@ export class Hud {
     if (thing.kind === 'altar') return { text: `Give ${tollOf(me)} of your ${me.maxHp} health for a power`, more: 'You will not get it back until the run ends.', pad: 'GIVE', color: 0xd9705c };
     if (thing.kind === 'fountain') return { text: 'Drink from the spring', more: 'It mends everything, once.', pad: 'DRINK' };
     if (thing.kind === 'tablet') return { text: 'Read the tablet', pad: 'READ' };
+    if (thing.kind === 'slab') return { text: 'Turn over the stone', pad: 'FLIP' };
+    if (thing.kind === 'lever') return { text: 'Pull the lever', pad: 'PULL' };
+    if (thing.kind === 'skull') return { text: 'Pick up the skull', pad: 'TAKE' };
+    if (thing.kind === 'ossuary') return { text: 'Lay the skulls to rest', pad: 'LAY' };
+    if (thing.kind === 'scrap') return { text: 'Read the scrap of paper', pad: 'READ' };
     if (thing.kind === 'station') return { text: TRADES[STATIONS[thing.mark]], more: `You have ${coins(progress.coins)} to spend here.`, pad: 'TRADE' };
     return { text: 'Take a power', pad: 'TAKE' };
   }

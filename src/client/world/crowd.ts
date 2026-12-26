@@ -36,6 +36,11 @@ export class Crowd {
     this.shown = '';
   }
 
+  /** Something noted down has been changed: hand it all over afresh next time. */
+  stir(): void {
+    this.shown = '';
+  }
+
   add(part: string, matrix: THREE.Matrix4, tone = 1): Copy {
     const key = Math.floor(matrix.elements[14] / CELL) * 1000 + Math.floor(matrix.elements[12] / CELL);
     let cell = this.cells.get(key);

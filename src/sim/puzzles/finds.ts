@@ -4,7 +4,7 @@ import { updateOpenings, type LootContext } from '../loot';
 import type { PlayerState, PuzzleState, Thing } from '../types';
 import { eventOf, partsOf, solve, wrong, type PuzzleContext } from './common';
 
-/** Seconds two stones that do not match are left showing. */
+/** Seconds two stones that do not match are left showing, before every stone turns back. */
 export const PEEK = 1.2;
 
 export function strikeStatue(spot: PuzzleSpot, now: PuzzleState, t: Thing, ctx: LootContext): void {
@@ -45,8 +45,9 @@ export function mindPairs(spot: PuzzleSpot, now: PuzzleState, ctx: PuzzleContext
   if (now.solved || now.rest <= 0) return;
   now.rest = Math.max(0, now.rest - ctx.dt);
   if (now.rest > 0) return;
+  // One wrong stone and they all go over, those already paired among them.
   for (const t of partsOf(spot, ctx, 'slab')) {
-    if (t.id !== now.step && t.id !== now.round) continue;
+    if (!t.on) continue;
     t.on = false;
     ctx.events.push({ type: 'turned', ...eventOf(t) });
   }

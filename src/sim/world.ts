@@ -18,7 +18,7 @@ import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
 import { kitOf, outfit } from './items';
-import { distanceTo, explored, flaskHeal, placeChests, rob, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { distanceTo, explored, flaskHeal, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { updatePlayer } from './player';
@@ -97,6 +97,7 @@ export class Simulation {
       fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
       nextItem: 1,
       opened: [],
+      smashed: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
       fragments: 0,
       read: [],
@@ -573,6 +574,8 @@ export class Simulation {
       }
       b.x = nx;
       b.y = ny;
+      // An arrow or a bolt of fire breaks what it passes through of the barrels, and flies on.
+      if (shot) pierce(nx, ny, b.ownerId, loot);
       if (shot && s.chests.some((c) => c.kind === 'mimic' && dist(nx, ny, c.x, c.y) < 0.45)) {
         if (!shot.blast) strikeSpot(nx, ny, 0.1, false, loot);
         return burst();

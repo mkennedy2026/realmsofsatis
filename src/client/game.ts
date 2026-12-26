@@ -171,7 +171,8 @@ export class Game {
     const all = enemies.filter((e) => e.type === up.type && e.roomId === up.roomId);
     const sum = (of: (e: EnemyState) => number) => all.reduce((n, e) => n + of(e), 0);
     const { name } = ENEMIES[up.type];
-    return { name: all.length > 1 ? `${name}s` : name, hp: sum((e) => Math.max(0, e.hp)), maxHp: sum((e) => e.maxHp), enraged: all.some((e) => e.enraged && e.action !== 'dead') };
+    // Where there are two of them, the name already says so.
+    return { name, hp: sum((e) => Math.max(0, e.hp)), maxHp: sum((e) => e.maxHp), enraged: all.some((e) => e.enraged && e.action !== 'dead') };
   }
 
   private mood(): Mood {

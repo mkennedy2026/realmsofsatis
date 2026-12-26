@@ -7,8 +7,12 @@
 export const RATE = 32000;
 type Samples = Float32Array;
 
+/** Which take is being made: it moves the noise about and, but for tuned things, the pitch. */
+let take = 0;
+let tune = 1;
+
 function rng(seed: number): () => number {
-  let s = seed | 0;
+  let s = (seed + take * 7919) | 0;
   return () => {
     s = (s + 0x6d2b79f5) | 0;
     let t = Math.imul(s ^ (s >>> 15), s | 1);
@@ -53,7 +57,7 @@ function modes(seconds: number, list: [freq: number, gain: number, ring: number]
   const out = blank(seconds);
   for (const [f, g, ring] of list) {
     if (f > RATE * 0.45) continue;
-    const w = (2 * Math.PI * f) / RATE;
+    const w = (2 * Math.PI * f * tune) / RATE;
     const k = Math.exp(-6.9 / (ring * RATE));
     for (let i = 0, a = g; i < out.length && a > 1e-5; i++, a *= k) out[i] += a * Math.sin(w * i);
   }
@@ -66,7 +70,7 @@ function thump(seconds: number, from: number, to: number, ring: number): Samples
   let phase = 0;
   for (let i = 0; i < out.length; i++) {
     const t = i / RATE;
-    phase += (2 * Math.PI * (to + (from - to) * Math.exp(-t * 28))) / RATE;
+    phase += (2 * Math.PI * tune * (to + (from - to) * Math.exp(-t * 28))) / RATE;
     out[i] = Math.sin(phase) * decay(ring)(t);
   }
   return out;
@@ -131,7 +135,7 @@ function voice(seconds: number, pitch: Curve, formants: [number, number, number]
   let wobble = 0;
   for (let i = 0; i < src.length; i++) {
     wobble += ((r() * 2 - 1) * rough - wobble) * 0.004;
-    phase = (phase + (at(pitch, i / RATE) * (1 + wobble * 6)) / RATE) % 1;
+    phase = (phase + (at(pitch, i / RATE) * tune * (1 + wobble * 6)) / RATE) % 1;
     src[i] = (1 - phase) ** 3 * 2 - 0.5 + (r() * 2 - 1) * breath;
   }
   for (let k = 0; k < 2; k++) src.set(filter(src, 'low', 2600));
@@ -193,37 +197,143 @@ function boot(seconds: number, seed: number, heel: number, toe: number, weight: 
   );
 }
 
-/** A blade through the air, with the faintest ring of the steel itself. */
-const sing = (seconds: number, low: number, high: number, seed: number, ring: number) =>
-  mix(seconds, [swoosh(seconds, low, high, seed), 1], [shape(steel(seconds, ring, seconds, 0.3), swell(seconds * 0.45, seconds)), 0.012]);
+/* What is struck, and with what. Iron rings low, rough and briefly; bone cracks dry; flesh is dull and wet. */
 
-/** One-shot sounds. Several variants where a sound is heard over and over. */
-export const SOUNDS = {
+/** A plate or a mail coat taking a blow. Its partials are out of tune with each other, as sheet iron's are, and die quickly. */
+const plate = (seconds: number, f: number, ring: number): Samples =>
+  modes(seconds, [[f, 1, ring], [f * 1.61, 0.8, ring * 0.75], [f * 2.63, 0.55, ring * 0.55], [f * 3.87, 0.4, ring * 0.4], [f * 5.71, 0.2, ring * 0.25]]);
+
+type Target = 'flesh' | 'bone' | 'iron';
+type Striker = 'edge' | 'blunt' | 'point' | 'fire';
+
+/** The thing that is struck. */
+function body(target: Target, s: number): [Samples, number, number?][] {
+  if (target === 'flesh') return [[thump(0.2, 150 + s * 9, 58, 0.11), 0.9], [burst(0.14, s + 300, 'low', 850, 0.08), 0.8], [burst(0.07, s + 303, 'band', 1500, 0.04, 1.4), 0.3, 0.012]];
+  if (target === 'bone') return [[burst(0.03, s + 310, 'band', 2300, 0.012, 1.1), 0.9], [modes(0.12, [[340 + s * 23, 1, 0.05], [610 + s * 31, 0.7, 0.035], [1170, 0.35, 0.022]]), 0.9], [rattle(0.18, 4, s + 313, 600, 1400, 0.025, 2.4), 0.55, 0.02], [thump(0.09, 260, 140, 0.05), 0.35]];
+  return [[plate(0.4, 310 + s * 27, 0.2), 0.7], [burst(0.025, s + 320, 'high', 1900, 0.012), 0.55], [thump(0.14, 170, 85, 0.08), 0.6]];
+}
+
+/** What it is struck with. */
+function blow(striker: Striker, target: Target, s: number): [Samples, number, number?][] {
+  // Steel drawn across it: cloth and meat part with a wet hiss, iron shrieks briefly, bone is chopped.
+  if (striker === 'edge')
+    return target === 'iron'
+      ? [[shape(filter(noise(0.16, s + 330), 'band', (t) => 3100 - 7000 * t, 3), swell(0.01, 0.16)), 0.45], [plate(0.25, 720 + s * 40, 0.09), 0.2]]
+      : target === 'bone'
+        ? [[burst(0.02, s + 333, 'high', 2600, 0.01), 0.8], [burst(0.05, s + 336, 'low', 1900, 0.025), 0.5]]
+        : [[shape(filter(noise(0.11, s + 339), 'band', (t) => 2900 - 14000 * t, 1.3), swell(0.012, 0.11)), 0.55], [burst(0.12, s + 342, 'low', 1400, 0.07), 0.3, 0.03]];
+  // Weight behind it: a heavier, lower blow, and things give under it.
+  if (striker === 'blunt')
+    return [[thump(0.26, target === 'iron' ? 120 : 108, 40, 0.17), 1.1], [burst(0.07, s + 345, 'low', target === 'iron' ? 1100 : 520, 0.045), 0.8], ...(target === 'bone' ? [[grains(0.2, 11, s + 348, 500, 1900, 0.018), 0.8, 0.008] as [Samples, number, number]] : [])];
+  // A point going in: a sharp tick, and the shaft quivering after it.
+  if (striker === 'point') return [[burst(0.012, s + 351, 'high', 3200, 0.006), 0.6], [modes(0.2, [[196 + s * 11, 1, 0.09], [523, 0.3, 0.05]]), 0.5, 0.008]];
+  // Fire: it spits and sizzles against whatever it meets.
+  return [[shape(filter(noise(0.35, s + 354), 'high', (t) => 2600 - 3000 * t), swell(0.02, 0.35, 2)), 0.3], [rattle(0.3, 9, s + 357, 900, 2600, 0.008, 1.5), 0.25]];
+}
+
+const struck = (striker: Striker, target: Target) => [0, 1, 2, 3].map((s) => () => finish(mix(0.45, ...body(target, s), ...blow(striker, target, s)), 0.66));
+
+/* Each kind of foe has a throat of its own, or the want of one, and three takes of being hurt and of dying. */
+
+type Throat = { pitch: number; formants: [number, number, number]; breath: number; rough: number };
+const cry = (t: Throat, seconds: number, fall: number, s: number) =>
+  shape(voice(seconds, (at) => t.pitch * (1 + (s % 3) * 0.06 - 0.06) - (at / seconds) * fall, t.formants, t.breath, t.rough, 400 + s * 7 + t.pitch), swell(0.018, seconds, 1.2));
+
+const hurtBy = (t: Throat, more: (s: number) => [Samples, number, number?][] = () => []) =>
+  [0, 1, 2].map((s) => () => finish(mix(0.45, [cry(t, 0.2 + s * 0.035, t.pitch * 0.3, s), 1], ...more(s)), 0.46));
+
+/** A cry, and then the weight of them meeting the floor. */
+const fallOf = (t: Throat, long: number, more: (s: number) => [Samples, number, number?][] = () => []) =>
+  [0, 1, 2].map((s) => () =>
+    finish(mix(long + 0.55, [cry(t, long + s * 0.06, t.pitch * 0.55, s + 3), 0.85], [thump(0.35, 118 + s * 9, 46, 0.24), 1, long * 0.8], [burst(0.2, 430 + s, 'low', 650, 0.13), 0.65, long * 0.8], ...more(s)), 0.62));
+
+/** A frame of dry bones: no voice, only the knock of one against another, and a jaw clacking. */
+const clatter = (s: number, count: number, seconds: number, low: number): Samples =>
+  mix(seconds, [rattle(seconds, count, s + 440, low, low * 3.4, 0.04, 1.5), 1], [modes(0.05, [[1450 + s * 90, 1, 0.02]]), 0.7], [modes(0.05, [[1310 + s * 70, 1, 0.02]]), 0.6, 0.07]);
+/** Harness and plate shifting. */
+const harness = (s: number, f: number, seconds: number): Samples => mix(seconds, [plate(seconds, f + s * 19, seconds * 0.4), 0.6], [grains(seconds * 0.8, 14, s + 450, 1800, 4200, 0.014), 0.5, 0.02]);
+/** Through an iron helm, only the low of a voice comes out. */
+const helmed = (a: Samples): Samples => filter(a, 'low', 900, 1.6);
+const gurgle = (s: number, seconds: number): Samples => shape(filter(noise(seconds, s + 460), 'band', (t) => 380 + 170 * Math.sin(t * 61 + s) + 90 * Math.sin(t * 23), 5), swell(0.05, seconds));
+
+const MAN: Throat = { pitch: 132, formants: [610, 1050, 2400], breath: 0.5, rough: 0.6 };
+const THIN: Throat = { pitch: 168, formants: [700, 1350, 2700], breath: 0.6, rough: 0.5 };
+const DEEP: Throat = { pitch: 92, formants: [480, 880, 2150], breath: 0.55, rough: 0.9 };
+const DROWNED: Throat = { pitch: 74, formants: [390, 760, 1900], breath: 0.9, rough: 1.3 };
+const QUICK: Throat = { pitch: 196, formants: [760, 1500, 2850], breath: 0.7, rough: 0.4 };
+const HOARSE: Throat = { pitch: 112, formants: [430, 1200, 2500], breath: 1.6, rough: 1.7 };
+
+/** One-shot sounds, as first written. Every one of them is given at least three takes, below. */
+const WRITTEN = {
+  hurt_skeleton: [0, 1, 2].map((s) => () => finish(clatter(s, 6, 0.3, 700), 0.46)),
+  die_skeleton: [0, 1, 2].map((s) => () => finish(mix(1.15, [clatter(s, 27, 1.1, 560), 1], [thump(0.2, 200, 90, 0.12), 0.55, 0.14 + s * 0.02]), 0.62)),
+  hurt_bonecaller: hurtBy(HOARSE, (s) => [[clatter(s, 4, 0.2, 900), 0.45]]),
+  die_bonecaller: fallOf(HOARSE, 0.9, (s) => [[clatter(s + 5, 18, 0.9, 640), 0.7, 0.55]]),
+  hurt_bandit: hurtBy(MAN),
+  die_bandit: fallOf(MAN, 0.55),
+  hurt_crossbow: hurtBy(THIN),
+  die_crossbow: fallOf(THIN, 0.5, (s) => [[rattle(0.3, 4, s + 470, 300, 900, 0.05, 1), 0.5, 0.5]]),
+  hurt_sailor: hurtBy(DEEP),
+  die_sailor: fallOf(DEEP, 0.65, (s) => [[gurgle(s, 0.4), 0.5, 0.35]]),
+  hurt_thief: hurtBy(QUICK),
+  die_thief: fallOf(QUICK, 0.4, (s) => [[grains(0.3, 14, s + 480, 3200, 6500, 0.02), 0.45, 0.4]]),
+  hurt_armored: [0, 1, 2].map((s) => () => finish(mix(0.45, [helmed(cry(DEEP, 0.24, 30, s)), 1], [harness(s, 430, 0.3), 0.4]), 0.5)),
+  die_armored: [0, 1, 2].map((s) => () => finish(mix(1.5, [helmed(cry(DEEP, 0.55, 45, s + 3)), 0.9], [thump(0.5, 118, 42, 0.4), 1.1, 0.45], [harness(s, 250, 0.8), 0.85, 0.45], [harness(s + 4, 410, 0.4), 0.45, 0.68 + s * 0.03]), 0.74)),
+  hurt_warlord: hurtBy(DEEP, (s) => [[harness(s, 330, 0.25), 0.35]]),
+  die_warlord: fallOf({ ...DEEP, pitch: 84 }, 1.1, (s) => [[harness(s, 210, 0.9), 0.7, 0.9]]),
+  hurt_twin: [0, 1, 2].map((s) => () => finish(mix(0.45, [helmed(cry(MAN, 0.22, 35, s + 6)), 1], [plate(0.3, 520 + s * 40, 0.13), 0.35]), 0.5)),
+  die_twin: fallOf({ ...MAN, pitch: 108 }, 0.8, (s) => [[plate(0.6, 190 + s * 14, 0.35), 0.6, 0.66], [harness(s, 360, 0.5), 0.5, 0.7]]),
+  hurt_dutchman: hurtBy(DROWNED, (s) => [[gurgle(s, 0.3), 0.6]]),
+  die_dutchman: fallOf(DROWNED, 1.5, (s) => [[gurgle(s + 3, 1.2), 0.8, 0.5], [burst(0.7, s + 490, 'low', 420, 0.5), 0.7, 1.3]]),
+  hurt_mimic: [0, 1, 2].map((s) => () => finish(mix(0.4, [modes(0.25, [[190 + s * 22, 1, 0.09], [410, 0.6, 0.06]]), 0.9], [shape(filter(noise(0.3, s + 500), 'band', (t) => 260 + 700 * t + s * 40, 8), swell(0.04, 0.3)), 1.4]), 0.52)),
+  die_mimic: [0, 1, 2].map((s) => () => finish(mix(1.2, [thump(0.5, 170, 50, 0.3), 1], [rattle(1, 24, s + 510, 230, 1200, 0.05, 1.8), 0.75], [shape(voice(0.7, (t) => 96 - t * 50 + s * 6, [500, 1350, 2700], 1, 1.6, 513 + s), swell(0.03, 0.7)), 0.5]), 0.72)),
+
+  hitFleshEdge: struck('edge', 'flesh'),
+  hitFleshBlunt: struck('blunt', 'flesh'),
+  hitFleshPoint: struck('point', 'flesh'),
+  hitFleshFire: struck('fire', 'flesh'),
+  hitBoneEdge: struck('edge', 'bone'),
+  hitBoneBlunt: struck('blunt', 'bone'),
+  hitBonePoint: struck('point', 'bone'),
+  hitBoneFire: struck('fire', 'bone'),
+  hitIronEdge: struck('edge', 'iron'),
+  hitIronBlunt: struck('blunt', 'iron'),
+  hitIronPoint: struck('point', 'iron'),
+  hitIronFire: struck('fire', 'iron'),
+  /** A mimic, or anything else of boards. */
+  hitWood: [0, 1, 2].map((s) => () => finish(mix(0.35, [modes(0.25, [[172 + s * 19, 1, 0.1], [384 + s * 11, 0.55, 0.06], [792, 0.25, 0.03]]), 1], [burst(0.04, s + 520, 'low', 2300, 0.02), 0.7]), 0.55)),
+  /** A barrel or a box bursting: the boards crack and the pieces fall. */
+  smash: [0, 1, 2].map((s) => () => finish(mix(0.9, [burst(0.05, s + 530, 'low', 3200, 0.025), 0.9], [modes(0.3, [[138 + s * 13, 1, 0.14], [305, 0.6, 0.09]]), 1], [grains(0.3, 26, s + 533, 500, 2600, 0.022), 0.9], [rattle(0.8, 9, s + 536, 240, 760, 0.07, 1), 0.55, 0.08]), 0.7)),
+
+  // The blow drawn back and ready: nothing rings. A glove creaks tight on the grip and the weight settles.
+  chargedSword: [0, 1, 2].map((s) => () => finish(mix(0.42, [shape(filter(noise(0.26, s + 540), 'band', (t) => 420 + 380 * t + 90 * Math.sin(t * 190), 4), swell(0.1, 0.26)), 1], [thump(0.14, 105, 62, 0.09), 0.8, 0.2], [burst(0.03, s + 543, 'low', 1300, 0.015), 0.35, 0.2]), 0.34)),
+  chargedMace: [0, 1, 2].map((s) => () => finish(mix(0.45, [shape(filter(noise(0.3, s + 550), 'band', (t) => 300 + 260 * t + 70 * Math.sin(t * 160), 4), swell(0.12, 0.3)), 1], [thump(0.2, 88, 46, 0.14), 1, 0.22], [grains(0.1, 5, s + 553, 1400, 2600, 0.012), 0.2, 0.22]), 0.36)),
+  chargedBow: [0, 1, 2].map((s) => () => finish(mix(0.5, [shape(filter(noise(0.4, s + 560), 'band', (t) => 260 + 420 * t + 110 * Math.sin(t * 95 + s), 9), swell(0.2, 0.4)), 1], [rattle(0.3, 5, s + 563, 380, 700, 0.02, 0.8), 0.25, 0.1]), 0.3)),
+  chargedStaff: [0, 1, 2].map((s) => () => finish(mix(0.6, [shape(filter(noise(0.55, s + 570), 'low', (t) => 180 + 1100 * t), swell(0.3, 0.55)), 1], [rattle(0.45, 12, s + 573, 700, 1700, 0.009, 0.8), 0.25, 0.1]), 0.32)),
+
   swing: [
-    () => finish(swoosh(0.24, 420, 1630, 1), 0.4),
-    () => finish(swoosh(0.19, 620, 2150, 2), 0.36),
-    () => finish(swoosh(0.29, 330, 1350, 3), 0.42),
-    () => finish(sing(0.25, 500, 1850, 120, 1900), 0.4),
-    () => finish(sing(0.21, 700, 2400, 121, 2350), 0.35),
+    () => finish(swoosh(0.22, 320, 1250, 1), 0.4),
+    () => finish(swoosh(0.18, 430, 1600, 2), 0.36),
+    () => finish(swoosh(0.27, 250, 1050, 3), 0.42),
+    () => finish(mix(0.25, [swoosh(0.23, 300, 1400, 120), 1], [swoosh(0.16, 120, 420, 121), 0.7, 0.04]), 0.4),
+    () => finish(mix(0.23, [swoosh(0.19, 500, 1750, 122), 1], [grains(0.1, 6, 123, 900, 2200, 0.014), 0.12]), 0.36),
+    () => finish(mix(0.28, [swoosh(0.25, 280, 1150, 124), 1], [burst(0.07, 125, 'band', 700, 0.05, 2), 0.18]), 0.4),
   ],
   /** The cut back the other way. */
   swingBack: [
-    () => finish(swoosh(0.2, 760, 1900, 122), 0.36),
-    () => finish(sing(0.23, 620, 2250, 123, 2100), 0.37),
-    () => finish(mix(0.27, [swoosh(0.15, 500, 1500, 124), 0.7], [swoosh(0.19, 800, 2300, 125), 1, 0.07]), 0.38),
+    () => finish(swoosh(0.2, 520, 1450, 126), 0.36),
+    () => finish(swoosh(0.23, 390, 1700, 127), 0.37),
+    () => finish(mix(0.27, [swoosh(0.15, 340, 1100, 128), 0.7], [swoosh(0.19, 560, 1650, 129), 1, 0.07]), 0.38),
+    () => finish(mix(0.24, [swoosh(0.21, 460, 1300, 130), 1], [swoosh(0.13, 140, 500, 131), 0.6, 0.06]), 0.38),
   ],
   swingAxe: [() => finish(swoosh(0.26, 320, 1100, 4), 0.42), () => finish(swoosh(0.31, 250, 900, 5), 0.45), () => finish(swoosh(0.22, 400, 1320, 126), 0.4)],
   swingHeavy: [() => finish(swoosh(0.42, 170, 760, 6), 0.62), () => finish(swoosh(0.48, 140, 620, 7), 0.66), () => finish(swoosh(0.36, 220, 900, 127), 0.56)],
-  hitFlesh: [1, 2, 3].map((s) => () => finish(mix(0.24, [thump(0.24, 190, 62, 0.16), 1], [burst(0.16, s, 'low', 1100, 0.09), 0.9], [burst(0.1, s + 9, 'band', 2100, 0.05, 1.2), 0.35]), 0.72)),
-  hitBone: [1, 2, 3].map((s) => () => finish(mix(0.26, [rattle(0.2, 7, s, 900, 2300, 0.035, 2.2), 1], [thump(0.14, 420, 210, 0.07), 0.7], [burst(0.05, s, 'high', 1800, 0.03), 0.3]), 0.62)),
-  hitArmour: [1, 2, 3].map((s) => () => finish(mix(0.5, [steel(0.5, 330 + s * 22, 0.32, 0.62), 0.7], [burst(0.06, s, 'high', 1600, 0.03), 0.6], [thump(0.2, 200, 90, 0.12), 0.7]), 0.6)),
   block: [1, 2, 3].map((s) => () => finish(mix(0.4, [modes(0.3, [[164, 1, 0.16], [271, 0.7, 0.13], [418, 0.5, 0.1], [655, 0.3, 0.07]]), 1], [steel(0.4, 540 + s * 30, 0.22, 0.5), 0.3], [burst(0.07, s, 'low', 2400, 0.04), 0.8]), 0.68)),
   guardBreak: [() => finish(mix(0.7, [thump(0.4, 230, 60, 0.3), 1], [burst(0.35, 3, 'low', 1800, 0.22), 0.9], [steel(0.7, 300, 0.45, 0.6), 0.5], [rattle(0.5, 9, 4, 500, 1500, 0.05), 0.5, 0.05]), 0.85)],
-  parry: [0, 1].map((s) => () => finish(mix(1.5, [steel(1.5, 1040 + s * 55, 1.35, 0.72), 1], [steel(0.8, 1562, 0.7, 0.6), 0.4], [burst(0.05, 8 + s, 'high', 2600, 0.03), 0.9], [thump(0.16, 260, 110, 0.1), 0.6]), 0.8)),
+  // A blade turned aside: iron biting iron, a hard clank and a scrape as it slides off.
+  parry: [0, 1, 2].map((s) => () => finish(mix(0.7, [plate(0.6, 470 + s * 43, 0.34), 1], [plate(0.3, 1130 + s * 61, 0.15), 0.45, 0.006], [burst(0.03, 8 + s, 'high', 2200, 0.016), 0.9], [thump(0.16, 210, 90, 0.1), 0.7], [shape(filter(noise(0.22, 640 + s), 'band', (t) => 2600 - 5200 * t, 5), swell(0.02, 0.22)), 0.3, 0.03]), 0.8)),
   hurt: [0, 1].map((s) => () => finish(shape(voice(0.26, (t) => 142 - s * 14 - t * 130, [620, 1080, 2400], 0.5, 0.5, 11 + s), swell(0.015, 0.26, 1.2)), 0.5)),
-  dieMan: [0, 1].map((s) => () => finish(mix(0.95, [shape(voice(0.6, (t) => 150 - s * 22 - t * 95, [590, 960, 2300], 0.7, 0.8, 21 + s), swell(0.02, 0.6, 1.1)), 0.8], [thump(0.35, 130, 52, 0.25), 1, 0.5], [burst(0.2, 23, 'low', 700, 0.14), 0.7, 0.5]), 0.6)),
   dieBones: [() => finish(mix(1.1, [rattle(1.05, 26, 31, 600, 2300, 0.045, 1.5), 1], [thump(0.2, 210, 90, 0.12), 0.6, 0.12]), 0.62)],
-  dieArmour: [() => finish(mix(1.5, [shape(voice(0.5, (t) => 104 - t * 60, [420, 860, 2100], 0.6, 0.9, 41), swell(0.03, 0.5)), 0.5], [thump(0.5, 120, 44, 0.4), 1.1, 0.48], [steel(0.9, 240, 0.4, 0.66), 0.6, 0.48], [rattle(0.8, 11, 42, 700, 2600, 0.09, 1.3), 0.55, 0.52]), 0.78)],
   stepStone: [1, 2, 3, 4, 5].map((s) => () => finish(mix(0.17, [boot(0.16, s, 1300 + s * 110, 1900, 0.8), 1], [grains(0.1, 3, s + 130, 2200, 3600, 0.012), 0.12, 0.05]), 0.25)),
   stepWood: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [modes(0.17, [[118 + s * 11, 1, 0.11], [236 + s * 7, 0.45, 0.07], [410, 0.16, 0.04]]), 1], [boot(0.16, s + 4, 900, 1400, 0.3), 0.7]), 0.27)),
   stepEarth: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [boot(0.18, s + 8, 480, 650, 0.6), 1], [grains(0.14, 14, s + 140, 900, 2600, 0.01), 0.2, 0.02]), 0.24)),
@@ -238,7 +348,6 @@ export const SOUNDS = {
   drink: [() => finish(mix(1, [thump(0.07, 900, 420, 0.05), 0.35], ...[0.24, 0.44, 0.63].map((at, i): [Samples, number, number] => [shape(filter(thump(0.13, 250 - i * 14, 470, 0.12), 'low', 900), (t) => Math.min(1, t / 0.02)), 0.9, at]), [burst(0.6, 88, 'band', 700, 0.5, 1), 0.12, 0.2]), 0.42)],
   heal: [() => finish(mix(1.3, [bell(1.2, 392), 0.6], [bell(1.2, 588), 0.4, 0.07]), 0.22)],
   swingBig: [1, 2].map((s) => () => finish(mix(0.4, [swoosh(0.36, 240, 1250, s + 80), 1], [shape(voice(0.2, (t) => 150 - t * 120, [600, 1040, 2300], 0.6, 0.5, 83 + s), swell(0.02, 0.2)), 0.35]), 0.62)),
-  charged: [() => finish(steel(0.7, 1480, 0.55, 0.45), 0.2)],
   aim: [() => finish(mix(0.3, [rattle(0.2, 3, 91, 1300, 2100, 0.03, 1), 0.7], [shape(filter(noise(0.28, 92), 'band', (t) => 500 + t * 900, 6), swell(0.12, 0.28)), 0.5]), 0.26)],
   shot: [1, 2].map((s) => () => finish(mix(0.4, [modes(0.34, [[146 + s * 6, 1, 0.16], [293, 0.6, 0.11], [441, 0.35, 0.08], [760, 0.2, 0.05]]), 1], [burst(0.05, 93 + s, 'low', 2600, 0.03), 0.9], [swoosh(0.3, 700, 1700, 95 + s), 0.5, 0.03]), 0.6)),
   boltStopped: [1, 2].map((s) => () => finish(mix(0.24, [modes(0.2, [[310 + s * 24, 1, 0.09], [690, 0.4, 0.06]]), 1], [burst(0.05, 97 + s, 'low', 3000, 0.03), 0.8], [steel(0.2, 900, 0.12, 0.4), 0.15]), 0.4)),
@@ -304,6 +413,33 @@ export const SOUNDS = {
   drip: [0, 1].map((s) => () => finish(shape(modes(0.3, [[980 + s * 260, 1, 0.12], [1890 + s * 300, 0.35, 0.07]]), (t) => Math.min(1, t / 0.004)), 0.16)),
 } satisfies Record<string, (() => Samples)[]>;
 
+export type SoundName = keyof typeof WRITTEN;
+
+/** How far each further take of a thing is pitched from the first. */
+const TUNES = [1, 0.93, 1.065];
+/** These are played at pitches that have to be told apart by ear, so no take of them is tuned away. */
+const PITCHED: ReadonlySet<SoundName> = new Set(['toll']);
+
+function again(make: () => Samples, n: number, tuned: boolean): () => Samples {
+  return () => {
+    [take, tune] = [n, tuned ? TUNES[n % TUNES.length] : 1];
+    try {
+      return make();
+    } finally {
+      [take, tune] = [0, 1];
+    }
+  };
+}
+
+/** Never fewer than three of anything: the ear soon knows a sound it has heard twice over. */
+export const SOUNDS = Object.fromEntries(
+  (Object.entries(WRITTEN) as [SoundName, (() => Samples)[]][]).map(([name, list]) => [
+    name,
+    list.length >= 3 ? list : Array.from({ length: 3 }, (_, i) => (i < list.length ? list[i] : again(list[i % list.length], i, !PITCHED.has(name)))),
+  ]),
+) as Record<SoundName, (() => Samples)[]>;
+
+
 /** Sounds that run on without a seam. */
 export const LOOPS = {
   wind: () => {
@@ -326,7 +462,6 @@ export const LOOPS = {
   },
 } satisfies Record<string, () => Samples>;
 
-export type SoundName = keyof typeof SOUNDS;
 export type LoopName = keyof typeof LOOPS;
 
 /** The echo of a stone hall, for a convolver. */

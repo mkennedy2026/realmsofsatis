@@ -1,7 +1,7 @@
 {
   "name": "realms-of-satis",
   "private": true,
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Realms of Satis: a top-down medieval dungeon crawler.",
   "type": "module",
   "scripts": {

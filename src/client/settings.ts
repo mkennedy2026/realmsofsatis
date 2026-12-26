@@ -14,6 +14,8 @@ export interface Settings {
   music: number;
   /** How far back the camera stands: 0 closest, 1 furthest. */
   fov: number;
+  /** How big the corner map is drawn: 0 smallest, 1 largest. */
+  mapSize: number;
   difficulty: DifficultyId;
   classId: ClassId;
   /** What each class goes down with. */
@@ -36,11 +38,12 @@ function readLoadouts(raw: unknown): Settings['loadouts'] {
 /** Makes settings out of whatever was saved, by this version or any other. */
 export function readSettings(raw: unknown): Settings {
   const saved = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const { volume, music, fov, difficulty, classId } = saved;
+  const { volume, music, fov, mapSize, difficulty, classId } = saved;
   return {
     volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : 0.8,
     music: typeof music === 'number' && music >= 0 && music <= 1 ? music : 0.7,
     fov: typeof fov === 'number' && fov >= 0 && fov <= 1 ? fov : 0.5,
+    mapSize: typeof mapSize === 'number' && mapSize >= 0 && mapSize <= 1 ? mapSize : 0.4,
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
     loadouts: readLoadouts(saved.loadouts),

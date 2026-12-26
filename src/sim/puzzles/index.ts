@@ -16,7 +16,7 @@
  * wisp    kept company with a light that will not stay still.
  * beam    mirrors turned until the light finds the eye.
  * impostor the one suit of armour that breathes.
- * pairs   stones turned over two at a time until all match.
+ * pairs   stones turned over two at a time until all match; a wrong one turns them all back.
  * skulls  bones brought back to their box from other rooms.
  */
 import type { LootContext } from '../loot';

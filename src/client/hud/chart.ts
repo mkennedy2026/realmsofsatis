@@ -151,8 +151,8 @@ export class Chart {
   }
 
   /** The part of the map you are in, drawn down from the given corner. Returns where it is, so that it can be tapped. */
-  drawCorner(state: WorldState, me: { x: number; y: number }, right: number, top: number, u: number, visible: boolean): Rect {
-    const s = 2.3 * u;
+  drawCorner(state: WorldState, me: { x: number; y: number }, right: number, top: number, u: number, visible: boolean, size = 0.4): Rect {
+    const s = 2.3 * u * (0.6 + size);
     const area = { x: right - ACROSS * s, y: top, w: ACROSS * s, h: DOWN * s };
     if (!visible) return area;
     const [x0, y0] = [me.x - ACROSS / 2, me.y - DOWN / 2];

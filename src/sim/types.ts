@@ -411,6 +411,8 @@ export interface WorldState {
   nextItem: number;
   /** Ids of the barriers that no longer stand. */
   opened: number[];
+  /** Which barrels and boxes have been broken, by their place among the map's props. */
+  smashed: number[];
   /** One for each trap of the map, in the same order. */
   traps: TrapState[];
   /** Pieces of the key found so far. */
@@ -489,6 +491,8 @@ export type SimEvent =
   | { type: 'barrierOpened'; id: number; kind: Barrier['kind']; x: number; y: number }
   | { type: 'note'; actorId: number; id: NoteId; fresh: boolean }
   | { type: 'wallHit'; x: number; y: number }
+  /** A barrel or box gives way, and sometimes there was something in it. */
+  | { type: 'smashed'; actorId: number; prop: number; x: number; y: number; found: 'coins' | 'flask' | null }
   | { type: 'trap'; id: number; kind: 'spikes' | 'blade'; x: number; y: number }
   | { type: 'exitOpened'; x: number; y: number }
   | { type: 'victory' }

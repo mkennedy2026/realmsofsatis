@@ -18,15 +18,20 @@ export class CollisionMap {
   private readonly tall: Circle[] = [];
   /** Tiles shut off by a door or a cracked wall that still stands. */
   private closed = new Set<number>();
+  /** What has been broken up and stands in the way no longer. */
+  private readonly gone = new Set<Circle>();
+  private readonly ofProp: Circle[][] = [];
   /** Solid things that may go away again: chests. */
   private loose: Circle[] = [];
   /** Goes up whenever the way through changes, so that path finding knows to look again. */
   version = 0;
 
   constructor(readonly dungeon: Dungeon) {
-    for (const prop of dungeon.props) {
+    for (const [i, prop] of dungeon.props.entries()) {
+      this.ofProp[i] = [];
       for (const s of prop.solids) {
         const c = { x: prop.x + s.dx, y: prop.y + s.dy, r: s.r };
+        this.ofProp[i].push(c);
         if (TALL.has(prop.kind)) this.tall.push(c);
         for (let ty = Math.floor(c.y - c.r); ty <= Math.floor(c.y + c.r); ty++) {
           for (let tx = Math.floor(c.x - c.r); tx <= Math.floor(c.x + c.r); tx++) {
@@ -40,7 +45,9 @@ export class CollisionMap {
     }
   }
 
-  setOpenings(closed: number[], loose: Circle[]): void {
+  setOpenings(closed: number[], loose: Circle[], smashed: readonly number[] = []): void {
+    this.gone.clear();
+    for (const i of smashed) for (const c of this.ofProp[i] ?? []) this.gone.add(c);
     this.closed = new Set(closed);
     this.loose = loose;
     this.version++;
@@ -56,7 +63,8 @@ export class CollisionMap {
   }
 
   propsAt(tx: number, ty: number): Circle[] | undefined {
-    const fixed = this.buckets.get(ty * this.dungeon.width + tx);
+    let fixed = this.buckets.get(ty * this.dungeon.width + tx);
+    if (this.gone.size) fixed = fixed?.filter((c) => !this.gone.has(c));
     if (!this.loose.length) return fixed;
     const loose = this.loose.filter((c) => c.x + c.r >= tx && c.x - c.r <= tx + 1 && c.y + c.r >= ty && c.y - c.r <= ty + 1);
     return loose.length ? [...(fixed ?? []), ...loose] : fixed;

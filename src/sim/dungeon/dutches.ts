@@ -268,6 +268,8 @@ function dressRoad(b: DungeonBuilder, road: Placed): void {
   b.note('carter', x + 4.4, y + 3.2);
   // The trades of the camp, in the order of STATIONS.
   for (const [i, [dx, dy]] of [[2.2, 5.4], [11.2, 4.9], [12.9, 3], [5.4, 5.3]].entries()) b.thing('station', x + dx, y + dy, 0, i);
+  // And someone to mind each of them, standing a little behind: the sergeant, the smith, the hermit and the sutler.
+  for (const [i, [dx, dy]] of [[1.0, 4.9], [12.5, 5.4], [13.9, 2.4], [5.4, 4.3]].entries()) b.prop('keeper', x + dx, y + dy, i);
 }
 
 function dressHall(b: DungeonBuilder, hall: Placed, id: number): void {

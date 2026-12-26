@@ -63,6 +63,7 @@ describe('settings', () => {
     // The camera starts further back than the test room did, and remembers where you put it.
     expect(fresh.fov).toBe(0.5);
     expect(readSettings({ fov: 1 })).toMatchObject({ fov: 1 });
+    expect([fresh.mapSize, readSettings({ mapSize: 1 }).mapSize, readSettings({ mapSize: 9 }).mapSize]).toEqual([0.4, 1, 0.4]);
     expect(readSettings({ classId: 'mage' }).classId).toBe('mage');
     expect(readSettings({ music: 0 }).music).toBe(0);
     expect(readSettings({ volume: 0, difficulty: 'lord' })).toMatchObject({ volume: 0, difficulty: 'lord' });

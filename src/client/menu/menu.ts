@@ -39,6 +39,7 @@ export interface MenuActions {
   music(v: number): void;
   /** How far back the camera stands, 0..1. */
   fov(v: number): void;
+  mapSize(v: number): void;
   /** One of the offered boons, by its place in the list, or 3 to see others. */
   choose(index: number): void;
   /** Any click or key in the menu: a chance to start the sound. */
@@ -481,7 +482,7 @@ export class Menu {
       });
       return el('label', { class: 'sound' }, el('span', {}, name), input, shown);
     };
-    return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music), slider('FOV', settings.fov, this.on.fov));
+    return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music), slider('FOV', settings.fov, this.on.fov), slider('Map size', settings.mapSize, this.on.mapSize));
   }
 
   /** What the buttons do for the class that is picked. */

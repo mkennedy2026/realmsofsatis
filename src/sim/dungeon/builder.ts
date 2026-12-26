@@ -56,6 +56,7 @@ export const SOLIDS: Record<PropKind, { dx: number; dy: number; r: number }[]> =
   ],
   wreckage: [],
   trader: [{ dx: 0, dy: 0, r: 0.45 }],
+  keeper: [{ dx: 0, dy: 0, r: 0.38 }],
   helm: [
     { dx: -0.4, dy: -0.05, r: 0.5 },
     { dx: 0.4, dy: -0.05, r: 0.5 },

@@ -1,5 +1,5 @@
 /** What the inventory page knows: what is held and carried, and what has been decided about it. No page, so it can be tested without one. */
-import { BASES, RARITIES, type Make } from '../../sim/data/arms';
+import { BASES, RARITIES, type Make, TRAITS } from '../../sim/data/arms';
 import { kitOf, type Kit } from '../../sim/items';
 import type { ClassId, Gear, Item, Order, Slot } from '../../sim/types';
 
@@ -122,14 +122,19 @@ export function compare(classId: ClassId, gear: Gear, item: Item): Row[] {
 }
 
 /** Such as "Rare shortsword". */
+/** Everything a thing gives beyond its figures. */
+export const abilities = (item: Item): string[] => item.traits.map((t) => TRAITS[t.id].text(t.value));
+/** The same after a name, on one line: ". Every kill gives back 4 health. ..." */
+export const gives = (item: Item): string => abilities(item).map((a) => `. ${a}`).join('');
+
 export const kindOf = (item: Item): string => `${RARITIES[item.rarity].name} ${BASES[item.base].name.toLowerCase()}`;
 
 /** The one line shown over something on the floor. */
 export function glance(classId: ClassId, gear: Gear, item: Item): string {
-  if (!BASES[item.base].for.includes(classId)) return kindOf(item);
+  if (!BASES[item.base].for.includes(classId)) return `${kindOf(item)}${gives(item)}`;
   const rows = compare(classId, gear, item);
   const brief = [rows[0], rows.find((r) => r.label === 'Weight')!].map((r) => `${r.label.toLowerCase()} ${r.value}${r.change ? ` (${r.change})` : ''}`);
-  return [kindOf(item), ...brief].join(', ');
+  return `${[kindOf(item), ...brief].join(', ')}${gives(item)}`;
 }
 
 /** How the whole load feels, in a word. */

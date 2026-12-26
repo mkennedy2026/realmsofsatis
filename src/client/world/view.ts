@@ -53,6 +53,12 @@ export interface Step {
   y: number;
 }
 
+/** How far round a hidden room the light is worked out again once it is opened: as far as a torch throws. */
+const SPILL = 8;
+
+/** Who stands by each of the camp's trades, in the order of STATIONS. */
+const KEEPERS = ['sergeant', 'smith', 'hermit', 'trader'] as const;
+
 export class WorldView {
   readonly stage: Stage;
   effects!: Effects;
@@ -73,7 +79,7 @@ export class WorldView {
   private dungeon: Dungeon | null = null;
   private readonly figures = new Map<number, Figure | MimicFigure>();
   private seconds = 0;
-  private readonly traders: { figure: Figure; pack: THREE.Object3D; x: number; y: number }[] = [];
+  private readonly traders: { figure: Figure; pack: THREE.Object3D | null; x: number; y: number }[] = [];
   /** Lamps lit since the level was put up. */
   private readonly added: Lamp[] = [];
 
@@ -118,7 +124,7 @@ export class WorldView {
     this.pieces?.dispose();
     for (const t of this.traders.splice(0)) {
       t.figure.dispose();
-      t.pack.removeFromParent();
+      t.pack?.removeFromParent();
     }
     this.dungeon = d;
     if (!stands) {
@@ -141,18 +147,20 @@ export class WorldView {
     await this.field.light(level.d, level.lamps, level.blocks(), null, rest);
   }
 
-  /** Merchants, who stand by their wares. */
+  /** Merchants, who stand by their wares, and those who mind the camp's trades. */
   private async man(d: Dungeon): Promise<void> {
-    const places = d.props.filter((p) => p.kind === 'trader');
-    if (!places.length) return;
-    const who = await cast('trader', this.stage.env);
-    for (const p of places) {
-      const figure = new Figure(who, this.arms, { facing: Math.PI / 2 });
-      const pack = piece(this.kit, 'relics', 'traderpack');
-      pack.position.set(p.x, 0, p.y);
-      pack.rotation.y = -Math.PI / 2;
+    for (const p of d.props) {
+      if (p.kind !== 'trader' && p.kind !== 'keeper') continue;
+      const figure = new Figure(await cast(p.kind === 'trader' ? 'trader' : KEEPERS[p.variant], this.stage.env), this.arms, { facing: Math.PI / 2 });
       figure.group.position.set(p.x, 0, p.y);
-      this.stage.scene.add(figure.group, pack);
+      this.stage.scene.add(figure.group);
+      // Only a travelling merchant has a pack beside them; in the camp the counter is already there.
+      const pack = p.kind === 'trader' ? piece(this.kit, 'relics', 'traderpack') : null;
+      if (pack) {
+        pack.position.set(p.x, 0, p.y);
+        pack.rotation.y = -Math.PI / 2;
+        this.stage.scene.add(pack);
+      }
       this.traders.push({ figure, pack, x: p.x, y: p.y });
     }
   }
@@ -172,7 +180,21 @@ export class WorldView {
 
   /** Shows or hides what lies behind a cracked wall. */
   private unveil(state: WorldState): void {
-    this.level?.reveal(this.dungeon!.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id)));
+    const level = this.level;
+    if (!level) return;
+    const on = this.dungeon!.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id));
+    if (on === level.revealed) return;
+    level.reveal(on);
+    // The light was worked out with that room still solid rock. Work it out again there, or it is pitch black inside.
+    const rooms = level.whole.rooms.filter((r) => level.whole.secretRooms.includes(r.id));
+    if (!rooms.length) return;
+    const area = {
+      x0: Math.max(0, Math.min(...rooms.map((r) => r.x0)) - SPILL),
+      y0: Math.max(0, Math.min(...rooms.map((r) => r.y0)) - SPILL),
+      x1: Math.min(level.whole.width, Math.max(...rooms.map((r) => r.x1)) + 1 + SPILL),
+      y1: Math.min(level.whole.height, Math.max(...rooms.map((r) => r.y1)) + 1 + SPILL),
+    };
+    void this.field?.light(level.d, level.lamps, level.blocks(), area);
   }
 
   /** Someone's figure, made when they first come near the screen. Null while it is still on its way. */
@@ -244,9 +266,10 @@ export class WorldView {
     this.fixtures.tells = m.tells;
     for (const t of this.traders) {
       const inside = t.x > v.x0 - ROOM && t.x < v.x1 + ROOM && t.y > v.y0 - ROOM && t.y < v.y1 + ROOM;
-      t.figure.group.visible = t.pack.visible = inside;
+      t.figure.group.visible = inside;
+      if (t.pack) t.pack.visible = inside;
       if (!inside) continue;
-      // He turns to whoever comes near.
+      // Whoever it is turns to anyone who comes near.
       const off = Math.hypot(me.x - t.x, me.y - t.y);
       t.figure.still(null, seconds, off < 6 ? Math.atan2(me.y - t.y, me.x - t.x) : Math.PI / 2);
       marks.shining(false).gleam(t.x, 0.012, t.y + 0.04, 0.8, 0.76, [0, 0, 0], 0.62, false);
@@ -255,6 +278,7 @@ export class WorldView {
     this.pieces.update(state, seconds, dt, v, me.classId, me.id, marks, over);
     this.bolts.update(state.bolts, m.boltAt, seconds, dt, marks);
     if (level) {
+      level.smash(state.smashed);
       level.update(v);
       for (const f of level.fires) if (f.x > v.x0 && f.x < v.x1 && f.y > v.y0 && f.y < v.y1) flames.push({ x: f.x, y: f.h, z: f.y, size: f.size, seed: (f.x * 0.618 + f.y * 0.37) % 1 });
     }

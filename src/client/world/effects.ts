@@ -236,6 +236,9 @@ export class Effects {
         specks.burst('dust', 8, ev.x, 0.9, ev.y, undefined, 1.5);
         specks.burst('stones', 8, ev.x, 0.9, ev.y);
         return void specks.burst('sparks', 8, ev.x, 1, ev.y);
+      case 'smashed':
+        specks.burst('splinters', 16, ev.x, 0.5, ev.y, undefined, 1.6);
+        return void specks.burst('dust', 8, ev.x, 0.4, ev.y, undefined, 1.4);
       case 'barrierOpened': {
         const half = ev.kind === 'gate' ? 1.8 : 0.9;
         for (let dx = -half; dx <= half; dx += 0.45) {

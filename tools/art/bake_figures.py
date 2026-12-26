@@ -37,7 +37,8 @@ import crew          # noqa: E402  (they pose their figures as they are read)
 import ship          # noqa: E402
 import swings        # noqa: E402
 
-NAMES = ("knight", "paladin", "mage", "archer", "skeleton", "bandit", "armored", "crossbow", "warlord", "bonecaller", "twin", "thief", "dutchman", "sailor", "trader", "mimic")
+NAMES = ("knight", "paladin", "mage", "archer", "skeleton", "bandit", "armored", "crossbow", "warlord", "bonecaller", "twin", "thief", "dutchman", "sailor", "trader", "smith", "sergeant", "hermit", "mimic")
+KEEPERS = ("trader", "smith", "sergeant", "hermit")       # they stand about, and fight nobody
 SMALL = ("breath", "pivot", "fletch", "nose", "string", "cord", "buckle", "patella", "nut", "toe", "toes", "finger", "nail", "stud", "claw", "groove", "lump", "keyhole", "boss", "weed", "shell", "rivet", "ear")
 SHARES = {"hip_h", "hip_w", "thigh", "shin", "ankle", "spine", "shoulder", "neck", "upper", "fore"}
 P = animations.P
@@ -75,7 +76,7 @@ def main(name, size, mesh_only):
     beast = name == "mimic"
     rig = ship.Mimic() if beast else characters.CAST[name]()
     clips, alts = {}, {}
-    if name == "trader":
+    if name in KEEPERS:
         clips = bargaining()
     elif not beast:
         clips = dict(animations.CLIPS[name]())

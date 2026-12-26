@@ -49,7 +49,9 @@ export type PropKind =
   | 'cannon'
   | 'wreckage'
   | 'helm'
-  | 'trader';
+  | 'trader'
+  /** Whoever minds one of the camp's trades: variant says which, in the order of STATIONS. */
+  | 'keeper';
 
 export interface Prop {
   kind: PropKind;

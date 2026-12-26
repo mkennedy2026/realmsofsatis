@@ -150,6 +150,9 @@ export class Level {
   private readonly wetMap: THREE.DataTexture;
   private readonly wet: Record<string, THREE.IUniform>;
   private readonly made: Record<string, THREE.Material>;
+  /** Where each barrel and box was put, so that it can be taken away again, and which have been. */
+  private readonly standing = new Map<number, { matrix: THREE.Matrix4 }>();
+  private smashed = new Set<number>();
   /** The level as it is shown: with its secrets, or without. */
   d: Dungeon;
   revealed = false;
@@ -439,16 +442,18 @@ export class Level {
       return this.lamps.length - 1;
     };
     const near = (kind: string, x: number, y: number) => whole.lights.some((l) => l.kind === kind && Math.hypot(l.x - x, l.y - y) < 0.8);
-    for (const p of whole.props) {
+    this.standing.clear();
+    for (const [index, p] of whole.props.entries()) {
       const look = LOOKS[p.kind];
-      if (!look || hidden(p.x, p.y)) continue;
+      if (!look || hidden(p.x, p.y) || this.smashed.has(index)) continue;
       const pick = hash(p.x, p.y, 3);
       const turn = look.turn === 'any' ? pick * Math.PI * 2 : look.turn === 'little' ? (pick - 0.5) * 0.22 : 0;
       const parts = this.kit.sheets[look.sheet].parts;
       const part = look.part ?? (parts[`${p.kind}${p.variant}`] ? `${p.kind}${p.variant}` : `${p.kind}0`);
       // What hangs on a wall hangs on its face
       const y = p.kind === 'banner' || p.kind === 'chains' ? Math.round(p.y) + 0.06 : p.y;
-      put(look.sheet, part, p.x, 0, y, turn, look.scale);
+      const copy = put(look.sheet, part, p.x, 0, y, turn, look.scale);
+      if (p.kind === 'barrel' || p.kind === 'crate') this.standing.set(index, copy);
       if (p.kind === 'lantern') {
         // The lamp hangs clear of its post, from the hook at the end of the arm.
         const [x, z] = [p.x + Math.cos(turn) * 0.305, p.y - Math.sin(turn) * 0.305];
@@ -507,6 +512,14 @@ export class Level {
       for (const b of LOOKS[p.kind]?.block ?? []) out.push({ x: p.x, y: p.y, ...b });
     }
     return out;
+  }
+
+  /** Takes away what has been broken. */
+  smash(broken: readonly number[]): void {
+    if (broken.length === this.smashed.size) return;
+    this.smashed = new Set(broken);
+    for (const i of broken) this.standing.get(i)?.matrix.makeScale(0, 0, 0).setPosition(this.whole.props[i].x, 0, this.whole.props[i].y);
+    for (const c of Object.values(this.crowds)) c.stir();
   }
 
   /** Shows what lies behind the cracked walls. */

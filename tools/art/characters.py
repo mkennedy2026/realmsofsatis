@@ -938,6 +938,49 @@ class Trader(Bandit):
                  put(lathe("medal", [(0.030, -0.004), (0.030, 0.004)], gold, seg=16, smooth=False), (0.170, 0, 0.040), (0, 80, 0)))
 
 
+# --------------------------------------------------------------------------
+# Those who keep the camp: the smith by the weapon rack, the old sergeant by the armour, the hermit by the lectern
+# --------------------------------------------------------------------------
+class Smith(Bandit):
+    hood_colour = (0.050, 0.046, 0.042)
+    gambeson_colour = (0.105, 0.085, 0.066)
+    jerkin_colour = (0.052, 0.032, 0.022)
+
+    def arm(self, iron, dl):
+        hide = leather("smith_apron", (0.105, 0.052, 0.028))
+        self.add("chest", ellipsoid("girth", (0.160, 0.195, 0.175), hide, seg=22, rings=14, zmin=-0.95, zmax=0.7))
+        skirt(self, "apron_skirt", hide, waist=(0.150, 0.175), hem=(0.185, 0.215), top=-0.05, length=0.42, folds=5, fold=0.006)
+        wd = wood("smith_haft", (0.120, 0.070, 0.038))
+        self.add("weapon", put(capsule("haft", 0.019, 0.018, 0.40, wd, seg=9), (0, 0, -0.08)),
+                 put(box("hammer", (0.150, 0.075, 0.080), steel("hammer_iron", 0.20, 0.55, 0.6), bevel=0.014), (0.012, 0, 0.330)))
+
+
+class Sergeant(Bandit):
+    hood_colour = (0.085, 0.082, 0.078)
+    gambeson_colour = (0.150, 0.040, 0.030)
+    jerkin_colour = (0.070, 0.045, 0.030)
+
+    def arm(self, iron, dl):
+        helm = steel("kettle", 0.30, 0.42, 0.7)
+        self.add("head", lathe("kettle_hat", [(0.168, 0.078), (0.158, 0.090), (0.112, 0.100), (0.106, 0.140), (0.078, 0.176), (0.040, 0.192), (0.003, 0.197)], helm, seg=28, sx=1.08))
+        wd = wood("spear_haft", (0.085, 0.052, 0.030))
+        self.add("weapon", put(capsule("haft", 0.0165, 0.0155, 1.55, wd, seg=8), (0, 0, -0.78)),
+                 put(blade("spearhead", 0.0, 0.17, 0.040, 0.026, 0.010, helm, tip=0.45), (0, 0, 0.77)))
+
+
+class Hermit(Bandit):
+    hood_colour = (0.030, 0.036, 0.050)
+    gambeson_colour = (0.048, 0.050, 0.064)
+    jerkin_colour = (0.040, 0.034, 0.030)
+
+    def arm(self, iron, dl):
+        robe = cloth("robe", self.gambeson_colour, scale=6)
+        skirt(self, "robe_skirt", robe, waist=(0.138, 0.162), hem=(0.235, 0.260), top=0.08, length=0.80, folds=11, fold=0.022)
+        wd = wood("crook", (0.070, 0.046, 0.028))
+        self.add("weapon", put(capsule("stick", 0.019, 0.016, 1.45, wd, seg=8), (0, 0, -0.78)),
+                 put(ellipsoid("knot", (0.036, 0.034, 0.048), wd, seg=12, rings=8), (0, 0, 0.69)))
+
+
 # The four that can be played (knight, paladin, mage, archer) come with empty hands: see arms.py.
 CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord,
-        "bonecaller": Bonecaller, "twin": Twin, "thief": Thief, "trader": Trader}
+        "bonecaller": Bonecaller, "twin": Twin, "thief": Thief, "trader": Trader, "smith": Smith, "sergeant": Sergeant, "hermit": Hermit}

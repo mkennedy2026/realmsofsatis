@@ -218,8 +218,9 @@
   margin-top: 6px;
 }
 #menu label.sound > span {
-  width: 3.6em;
+  width: 5.2em;
   text-align: right;
+  white-space: nowrap;
 }
 #menu .next {
   color: var(--bone);

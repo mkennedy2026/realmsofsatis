@@ -4,7 +4,7 @@ import { CHEST_COINS, CURSED_COINS, ELITE_PURSE, PURSE } from './data/coins';
 import { CURSED_FOR, CURSE_IDS } from './data/hazards';
 import { BAG, dropNear, lootChest, pickUp } from './gear';
 import { kitOf } from './items';
-import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot } from './dungeon/types';
+import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot, Prop } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
 import { decide, offer } from './offers';
 import { HANDLED, handle, soundNear } from './puzzles';
@@ -88,7 +88,29 @@ export function updateOpenings(state: WorldState, map: CollisionMap): void {
   }
   for (const t of state.things) if (t.kind === 'block') closed.push(Math.floor(t.y) * width + Math.floor(t.x));
   const solid = state.things.flatMap((t) => (GIRTH[t.kind] ? [{ x: t.x, y: t.y, r: GIRTH[t.kind]! }] : []));
-  map.setOpenings(closed, [...state.chests.map((c) => ({ x: c.x, y: c.y, r: CHEST_RADIUS })), ...solid]);
+  map.setOpenings(closed, [...state.chests.map((c) => ({ x: c.x, y: c.y, r: CHEST_RADIUS })), ...solid], state.smashed);
+}
+
+/** Of the barrels and boxes broken, the share with something inside: coins as often as a flask. */
+const STOWED = 0.2;
+const BREAKS: Partial<Record<Prop['kind'], number>> = { barrel: 0.34, crate: 0.42 };
+
+/** Breaks every barrel and box that `met` says was met. */
+function smash(met: (x: number, y: number, r: number) => boolean, by: number, ctx: LootContext): void {
+  const { state, events } = ctx;
+  ctx.map.dungeon.props.forEach((prop, i) => {
+    const r = BREAKS[prop.kind];
+    if (r === undefined || state.smashed.includes(i) || !met(prop.x, prop.y, r)) return;
+    state.smashed.push(i);
+    const dice = { rng: state.fortune };
+    const found = nextRandom(dice) >= STOWED ? null : nextRandom(dice) < 0.5 ? 'coins' : 'flask';
+    const coins = found === 'coins' ? 5 + Math.floor(nextRandom(dice) * 6) : 0;
+    state.fortune = dice.rng;
+    events.push({ type: 'smashed', actorId: by, prop: i, x: prop.x, y: prop.y, found });
+    if (coins) pay(state, coins, { id: -1, x: prop.x, y: prop.y }, events);
+    if (found === 'flask') for (const p of state.players) if (p.id === by) p.flasks++;
+    updateOpenings(state, ctx.map);
+  });
 }
 
 export function distanceTo(b: Barrier, x: number, y: number): number {
@@ -218,6 +240,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
 export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: LootContext): void {
   soundNear(p.x, p.y, reach, ctx, { facing: p.facing, width: arc }, p.id);
   const facing = (x: number, y: number, slack: number) => Math.abs(angleDiff(Math.atan2(y - p.y, x - p.x), p.facing)) < arc / 2 + slack;
+  smash((x, y, r) => dist(p.x, p.y, x, y) - r <= reach && facing(x, y, 0.3), p.id, ctx);
   for (const c of [...ctx.state.chests]) {
     if (c.kind === 'mimic' && dist(p.x, p.y, c.x, c.y) - CHEST_RADIUS <= reach && facing(c.x, c.y, 0.3)) wakeMimic(c, ctx);
   }
@@ -231,9 +254,15 @@ export function strikeThings(p: PlayerState, reach: number, arc: number, ctx: Lo
   }
 }
 
+/** What a flying thing passes through of the barrels and boxes. */
+export const pierce = (x: number, y: number, by: number, ctx: LootContext): void => smash((px, py, r) => dist(x, y, px, py) <= r + 0.12, by, ctx);
+
 /** The same for things that fly: whatever is within `r` of where one came down. True if it met a chest that was not one. */
-export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx: LootContext): boolean {
-  if (r > 0.2) soundNear(x, y, r, ctx);
+export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx: LootContext, by = -1): boolean {
+  if (r > 0.2) {
+    soundNear(x, y, r, ctx);
+    smash((px, py, pr) => dist(x, y, px, py) <= r + pr, by, ctx);
+  }
   const mimic = ctx.state.chests.find((c) => c.kind === 'mimic' && dist(x, y, c.x, c.y) <= r + CHEST_RADIUS);
   if (mimic) wakeMimic(mimic, ctx);
   for (const b of ctx.map.dungeon.barriers) {

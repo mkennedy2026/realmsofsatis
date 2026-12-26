@@ -112,6 +112,17 @@ export class Controls {
       if (this.stick?.id === e.pointerId) this.stick = null;
       for (const name of PRESSES) if (this.fingers[name] === e.pointerId) this.fingers[name] = null;
     };
+    // A phone browser may make a gesture of a tap (a magnifying glass, a double tap) and keep the next touches
+    // for itself. And should it ever fail to say a finger has lifted, no finger down means nothing is held.
+    const claim = (e: TouchEvent) => e.cancelable && e.preventDefault();
+    for (const type of ['touchstart', 'touchmove', 'touchend'] as const) canvas.addEventListener(type, claim, { passive: false });
+    const lifted = (e: TouchEvent) => {
+      if (e.touches.length) return;
+      this.stick = null;
+      for (const name of PRESSES) this.fingers[name] = null;
+    };
+    window.addEventListener('touchend', lifted);
+    window.addEventListener('touchcancel', lifted);
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
     window.addEventListener('blur', () => this.release());

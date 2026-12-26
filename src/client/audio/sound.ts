@@ -32,6 +32,13 @@ interface Ambience {
   pan: StereoPannerNode;
 }
 
+/** Whether a blow comes as an edge, a weight, a point or a flame. */
+function strikerOf(e?: Entity): 'Edge' | 'Blunt' | 'Point' | 'Fire' {
+  if (e?.kind === 'player' && e.action === 'skill' && CLASSES[e.classId].skill?.weapon === 'kick') return 'Blunt';
+  const weapon = e?.kind === 'player' ? CLASSES[e.classId].weapon : e?.kind === 'enemy' ? ENEMIES[e.type].weapon : 'sword';
+  return weapon === 'mace' ? 'Blunt' : weapon === 'bow' || weapon === 'crossbow' ? 'Point' : weapon === 'staff' ? 'Fire' : 'Edge';
+}
+
 const prays = (e?: Entity): boolean => e?.kind === 'player' && CLASSES[e.classId].flask.prayer !== undefined;
 const isBoss = (e?: Entity): boolean => e?.kind === 'enemy' && ENEMIES[e.type].boss === true;
 
@@ -99,11 +106,18 @@ export class Sound {
     void ctx.resume();
     // Prepared a few at a time so the first frame does not stall.
     const names = Object.keys(SOUNDS) as SoundName[];
+    // The first take of everything, then the loops, and the other takes after them.
+    const most = Math.max(...names.map((n) => SOUNDS[n].length));
+    const queue = Array.from({ length: most }, (_, take) => names.filter((n) => take < SOUNDS[n].length).map((n) => [n, take] as const)).flat();
+    let looping = false;
     const prepare = () => {
       const until = performance.now() + 6;
-      while (names.length && performance.now() < until) this.load(names.shift()!);
-      if (names.length) setTimeout(prepare, 8);
-      else this.startLoops();
+      while (queue.length && performance.now() < until) this.load(...queue.shift()!);
+      if (!looping && (queue[0]?.[1] ?? 1) > 0) {
+        looping = true;
+        this.startLoops();
+      }
+      if (queue.length) setTimeout(prepare, 8);
     };
     prepare();
   }
@@ -128,10 +142,11 @@ export class Sound {
     return b;
   }
 
-  private load(name: SoundName): AudioBuffer[] {
+  /** One take, made the first time it is wanted: making every take of a long sound at once would hold up a frame. */
+  private load(name: SoundName, take: number): AudioBuffer {
     let list = this.buffers.get(name);
-    if (!list) this.buffers.set(name, (list = SOUNDS[name].map((make) => this.toBuffer(make()))));
-    return list;
+    if (!list) this.buffers.set(name, (list = []));
+    return (list[take] ??= this.toBuffer(SOUNDS[name][take]()));
   }
 
   private startLoops(): void {
@@ -199,13 +214,13 @@ export class Sound {
     if (now - (this.lastAt.get(name) ?? -1) < 0.025) return;
     this.lastAt.set(name, now);
 
-    const list = this.load(name);
+    const takes = SOUNDS[name].length;
     const src = ctx.createBufferSource();
     // Never the same take twice running
-    let take = Math.floor(Math.random() * list.length);
-    if (take === this.lastTake.get(name)) take = (take + 1) % list.length;
+    let take = Math.floor(Math.random() * takes);
+    if (take === this.lastTake.get(name)) take = (take + 1) % takes;
     this.lastTake.set(name, take);
-    src.buffer = list[take];
+    src.buffer = this.load(name, take);
     src.playbackRate.value = pitch * (where ? 0.94 + Math.random() * 0.12 : 1);
     const g = ctx.createGain();
     g.gain.value = loud;
@@ -241,8 +256,14 @@ export class Sound {
       case 'hit': {
         const target = find(ev.targetId);
         if (ev.element) break; // a power is heard when it goes off, and burning and bleeding are not heard at all
-        this.play(kind(target) === 'wood' ? 'boltStopped' : kind(target) === 'bones' ? 'hitBone' : ev.armored || kind(target) === 'armour' ? 'hitArmour' : 'hitFlesh', ev);
+        // What was struck, and with what.
+        // A knight and a paladin go about in iron.
+        const mailed = target?.kind === 'player' && (target.classId === 'knight' || target.classId === 'paladin');
+        const made = kind(target) === 'bones' ? 'Bone' : ev.armored || mailed || kind(target) === 'armour' ? 'Iron' : 'Flesh';
+        this.play(kind(target) === 'wood' ? 'hitWood' : `hit${made}${strikerOf(find(ev.sourceId))}`, ev);
         if (target?.kind === 'player' && target.hp > 0) this.play('hurt', ev, 0.8);
+        // And what it says about it, but not on top of its dying.
+        else if (target?.kind === 'enemy' && target.hp > 0) this.play(`hurt_${target.type}`, ev, 0.65);
         break;
       }
       case 'block':
@@ -275,8 +296,14 @@ export class Sound {
         if (ev.kind === 'bone') this.play('stepBone', ev, 1.6);
         else if (ev.kind !== 'ember' && ev.kind !== 'wave') this.play('boltStopped', ev);
         break;
-      case 'charged':
-        this.play('charged', find(ev.actorId));
+      case 'charged': {
+        const who = find(ev.actorId);
+        const weapon = who?.kind === 'player' ? CLASSES[who.classId].weapon : 'sword';
+        this.play(({ sword: 'chargedSword', mace: 'chargedMace', bow: 'chargedBow', staff: 'chargedStaff' } as const)[weapon], who);
+        break;
+      }
+      case 'smashed':
+        this.play('smash', ev);
         break;
       case 'drink':
         // A prayer is heard when it is answered.
@@ -288,10 +315,13 @@ export class Sound {
       case 'parry':
         this.play('parry', ev, 1, ev.heavy ? 0.84 : 1);
         break;
-      case 'death':
+      case 'death': {
         if (isBoss(find(ev.actorId))) this.play('roar', ev, 0.8, 0.72);
-        this.play({ bones: 'dieBones', man: 'dieMan', wood: 'wallBreak', armour: 'dieArmour' }[kind(find(ev.actorId))] as SoundName, ev);
+        const dead = find(ev.actorId);
+        if (dead?.kind === 'enemy') this.play(`die_${dead.type}`, ev);
+        else this.play('die_bandit', ev);
         break;
+      }
       case 'alert':
         if (kind(find(ev.actorId)) === 'wood') break; // it has already made itself heard
         if (isBoss(find(ev.actorId))) {

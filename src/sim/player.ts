@@ -10,6 +10,9 @@ import type { PlayerInput, PlayerState, SimEvent } from './types';
 /** Raising the shield again sooner than this only blocks. */
 const PARRY_REST = 0.6;
 
+/** Stamina a second it costs to keep a blow drawn back once it is ready. */
+export const HOLDING = 10;
+
 /** Pressing dodge this long before you are free to move still counts. */
 const DODGE_BUFFER = 0.18;
 
@@ -123,8 +126,12 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     p.staminaDelay = Math.max(p.staminaDelay, 0.3);
     const ready = p.actionTime >= cls.chargeTime;
     if (ready && p.actionTime - dt < cls.chargeTime) events.push({ type: 'charged', actorId: p.id });
+    if (ready) p.stamina = Math.max(0, p.stamina - HOLDING * dt);
     if (input.block) setAction(p, 'idle'); // think better of it
-    else if (!input.attack) {
+    else if (ready && p.stamina <= 0) {
+      setAction(p, 'idle'); // the arm gives out
+      p.staminaDelay = 0.8;
+    } else if (!input.attack) {
       p.heavy = ready && p.stamina >= cls.heavyStamina * 0.6;
       setAction(p, 'attack');
       if (p.heavy) p.stamina = Math.max(0, p.stamina - cls.heavyStamina);

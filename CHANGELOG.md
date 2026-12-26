@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.2 (2026-12-25)
+
+- On a touch screen, the phone's own gestures no longer take a press away and leave you unable to move.
+- A setting chooses how large the map in the corner is.
+- A weapon's abilities are told wherever the item is, and long comparisons no longer print over each other.
+- Paired stones ask to be turned over, and a wrong pair turns every stone back.
+- Barrels and boxes sometimes hold a few coins or a flask.
+- A blow held back drains stamina, and gives out when it is gone.
+- Every foe has its own cries. Blows sound by what strikes and what is struck. There are at least three takes
+  of every sound, and a blow drawn back no longer chimes.
+- A hidden room is lit once you break into it.
+- A sergeant, a smith, a hermit and a sutler stand by the camp's trades.
+- The Iron Twins are no longer named "The Iron Twinss".
+
 ## 1.7.1 (2026-12-25)
 
 - On a touch screen the button for opening, reading and taking says what it will do again.

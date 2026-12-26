@@ -14,7 +14,7 @@ import { keeping, progress } from '../progress';
 import { settings } from '../settings';
 import { icon, loadoutPicker, portrait } from './bag';
 import { el } from './el';
-import { kindOf } from './pack';
+import { gives, kindOf } from './pack';
 
 export const TABS = ['class', 'arm', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
@@ -91,7 +91,7 @@ export function armsPicker(state: CampState, on: CampActions): HTMLElement {
     const input: HTMLInputElement = el('input', { type: 'checkbox', 'data-key': 'bring', ...(can ? {} : { disabled: '' }) });
     input.addEventListener('change', () => on.bring(input.checked));
     input.checked = can && settings.brings;
-    const words = el('span', { class: 'words' }, el('small', {}, can ? 'From your strongbox' : `In your strongbox. The ${CLASSES[classId].name.toLowerCase()} cannot use it.`), el('b', { class: kept.rarity }, kept.name), el('small', {}, `${kindOf(kept)}${can ? '. Take it with you' : ''}`));
+    const words = el('span', { class: 'words' }, el('small', {}, can ? 'From your strongbox' : `In your strongbox. The ${CLASSES[classId].name.toLowerCase()} cannot use it.`), el('b', { class: kept.rarity }, kept.name), el('small', {}, `${kindOf(kept)}${gives(kept)}${can ? '. Take it with you' : ''}`));
     box.append(el('label', { class: 'kept' }, input, icon(kept.base, classId), words));
   }
   return box;
@@ -198,6 +198,6 @@ export function boonList(ids: readonly BoonId[], classId: ClassId): HTMLElement 
 
 /** One thing to put in the strongbox, out of all that was carried out. */
 export function keepPage(items: readonly Item[], picked: Item | null, before: Item | null, classId: ClassId, pick: (item: Item) => void): HTMLElement {
-  const cells = el('div', { class: 'cells' }, ...items.map((i) => el('button', { type: 'button', class: `cell ${i.rarity}`, 'aria-pressed': String(i === picked), 'aria-label': `${i.name}, ${kindOf(i)}`, 'data-key': `keep${i.id}`, click: () => pick(i) }, icon(i.base, classId))));
-  return el('fieldset', { class: 'keep' }, el('p', { class: 'label' }, 'Strongbox: keep one thing for next time'), cells, el('p', { class: 'note' }, picked ? `${picked.name}. ${kindOf(picked)}.${before ? ` It takes the place of ${before.name}.` : ''}` : before ? `${before.name} is in there now. Pick something else to take its place.` : 'Pick one, or leave it all behind.'));
+  const cells = el('div', { class: 'cells' }, ...items.map((i) => el('button', { type: 'button', class: `cell ${i.rarity}`, title: `${i.name}, ${kindOf(i)}${gives(i)}`, 'aria-pressed': String(i === picked), 'aria-label': `${i.name}, ${kindOf(i)}${gives(i)}`, 'data-key': `keep${i.id}`, click: () => pick(i) }, icon(i.base, classId))));
+  return el('fieldset', { class: 'keep' }, el('p', { class: 'label' }, 'Strongbox: keep one thing for next time'), cells, el('p', { class: 'note' }, picked ? `${picked.name}. ${kindOf(picked)}${gives(picked)}.${before ? ` It takes the place of ${before.name}.` : ''}` : before ? `${before.name} is in there now. Pick something else to take its place.` : 'Pick one, or leave it all behind.'));
 }

@@ -82,7 +82,7 @@ describe('the inventory page', () => {
     pack.drop(pack.gear.weapon);
     expect(pack.orders()).toEqual([]);
     expect(kindOf(pack.bag[0])).toBe('Rare ashwood wand');
-    expect(glance('knight', me.gear, pack.bag[0])).toBe('Rare ashwood wand');
+    expect(glance('knight', me.gear, pack.bag[0])).toMatch(/^Rare ashwood wand\. 24% more damage/);
   });
 });
 

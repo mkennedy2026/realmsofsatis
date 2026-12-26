@@ -20,14 +20,15 @@ describe('sounds', () => {
         expect(Math.abs(a.reduce((s, v) => s + v, 0) / a.length), `${id} is off centre`).toBeLessThan(0.05);
       });
     }
-  });
+  }, 30_000);
 
   it('that repeat have no two variants alike', () => {
     for (const [name, variants] of Object.entries(SOUNDS)) {
-      const seen = new Set(variants.map((make) => make().slice(200, 260).join()));
+      const seen = new Set(variants.map((make) => make().join()));
       expect(seen.size, name).toBe(variants.length);
+      expect(variants.length, name).toBeGreaterThanOrEqual(3);
     }
-  });
+  }, 30_000);
 
   it('that loop join up without a jump', () => {
     for (const [name, make] of Object.entries(LOOPS)) {

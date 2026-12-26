@@ -6,7 +6,7 @@ import { type Model, type Skin, model, skin } from './load';
 import { AT, type ClothShape, type Pose, type Raw, type RigShape, toPose } from './rig';
 import { lit } from './shade';
 
-export type CastId = ClassId | EnemyTypeId | 'trader';
+export type CastId = ClassId | EnemyTypeId | 'trader' | 'smith' | 'sergeant' | 'hermit';
 
 interface Meta {
   bones: string[];
