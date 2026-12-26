@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3 (2026-12-25)
+
+- The version number is shown at the bottom left of the title and pause screens.
+
 ## 1.7.2 (2026-12-25)
 
 - On a touch screen, the phone's own gestures no longer take a press away and leave you unable to move.

@@ -20,6 +20,9 @@ import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coi
 import { el } from './el';
 import type { Pack } from './pack';
 
+/** From package.json, put in by the build (see vite.config.ts). */
+declare const __VERSION__: string;
+
 export type MenuScreen = 'title' | 'pause' | 'bag' | 'boon' | 'note' | 'tablet' | 'camp' | 'victory' | 'defeat';
 
 export interface MenuActions {
@@ -179,6 +182,8 @@ export class Menu {
       this.root.replaceChildren(scroll, ...(this.page === 'main' ? [this.enter()] : []));
       scroll.scrollTop = at;
     } else this.root.replaceChildren(page);
+    // In the bottom left corner of the two screens the game can always be got back to, so a report can say which game it was.
+    if ((this.screen === 'title' || this.screen === 'pause') && this.page === 'main') this.root.append(el('small', { class: 'version' }, `v${__VERSION__}`));
     if (keep) this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`)?.focus({ preventScroll: true });
   }
 
