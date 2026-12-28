@@ -12,7 +12,7 @@ import { BAG } from '../../sim/gear';
 import { kitOf } from '../../sim/items';
 import { FRAGMENTS, explored, inReach } from '../../sim/loot';
 import { tollOf, wareName } from '../../sim/things';
-import type { EnemyTypeId, PlayerState, SimEvent, Ware } from '../../sim/types';
+import type { EnemyTypeId, PlayerState, SimEvent, Ware, WorldState } from '../../sim/types';
 import { actionFor, hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
 import { coins, isSkilled, type Tab } from '../menu/camp';
@@ -24,7 +24,8 @@ import { Compare } from './compare';
 import { PartyView } from './party';
 import { fallenNear, means } from '../../sim/revive';
 import { Pen, Words } from './pen';
-import { progress, rescued, watchProgress } from '../progress';
+import { train } from '../../meta/characters';
+import { change, progress, rescued, watchProgress } from '../progress';
 import { SIGNS } from '../signs';
 import { settings, saveSettings } from '../settings';
 import type { Game } from '../game';
@@ -116,6 +117,8 @@ export class Hud {
   private healthLabel!: Words;
   private stamina!: Words;
   private staminaLabel!: Words;
+  /** The ability's key, and how soon it can be used again. */
+  private abilityLabel!: Words;
   private heading!: Words;
   private note!: Words;
   private padLabels: Words[] = [];
@@ -133,7 +136,8 @@ export class Hud {
   /** Whether the window that compares things is up. */
   private compared = false;
   private bossName!: Words;
-  private flaskCount = 0;
+  /** The flask on the floor they were last told they have no room for. */
+  private passed = -1;
   /** Coins, and any curse. */
   private purse!: Words;
   private curse!: Words;
@@ -176,18 +180,27 @@ export class Hud {
     this.healthLabel = text(12, '#d99a8c', BODY).setOrigin(1, 0);
     this.stamina = text(12, '#cbbfa6');
     this.staminaLabel = text(12, '#c4b274', BODY).setOrigin(1, 0);
+    this.abilityLabel = text(12, '#f0e2bf', BODY).setOrigin(1, 0);
     this.foes = text(13, '#cbbfa6').setOrigin(1, 0);
     this.level = text(12, '#cbbfa6').setOrigin(0, 1);
     this.xpLabel = text(12, '#c9b3da', BODY).setOrigin(1, 1);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setItalic().setAlign('center');
-    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'BAG'].map((s) => make(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
+    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'BAG', 'ABILITY'].map((s) => make(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
 
     this.menu = new Menu({
       play: () => void this.play(),
       again: () => void this.play(),
       picked: () => void (this.screen === 'camp' ? this.refit() : this.showClass()),
       bought: () => this.world.audio.play('coins'),
+      train: (order) => {
+        const { online } = this.world;
+        // The host does it there, and its answer is what is shown.
+        if (online) return online.train(settings.classId, order);
+        change((p) => train(p.characters, settings.classId, order));
+        void (this.screen === 'camp' ? this.refit() : this.showClass());
+      },
+      restored: (characters) => this.world.online?.restore(characters),
       resume: () => this.resume(),
       bag: () => this.openBag(),
       packed: (orders) => {
@@ -280,7 +293,7 @@ export class Hud {
     this.shownHp = 1;
     this.shownLevel = 0;
     this.chart.begin(this.world.session.dungeon);
-    this.flaskCount = 0;
+    this.passed = -1;
     this.taken = 0;
     this.met.clear();
   }
@@ -371,7 +384,7 @@ export class Hud {
       this.announce(name, mod ? `${MODS[mod].name}. ${MODS[mod].note}` : known ? 'Ring them in the order you read on the tablet.' : (NOTES[name] ?? ''));
     } else if (ev.type === 'roomCleared') {
       const barred = dungeon.barriers.some((b) => b.kind === 'bars' && b.roomId === ev.roomId);
-      this.announce('', barred ? 'The gates go up. You catch your breath.' : 'The room is yours. You catch your breath.');
+      this.announce('', `${barred ? 'The gates go up.' : 'The room is yours.'}${ev.mends ? ' You catch your breath, and some of your wounds close.' : ''}`);
     } else if (ev.type === 'locked') {
       const { name, mod, role } = room!;
       this.announce(name, `The gates drop. ${mod ? MODS[mod].note : role === 'lair' ? NOTES[name] : 'Nobody leaves until one side is dead.'}`);
@@ -411,13 +424,13 @@ export class Hud {
       this.announce('', 'The curse has lifted.');
     } else if (ev.type === 'drank' && mine) {
       this.announce('', 'You are whole again.');
-    } else if (ev.type === 'smashed' && mine && ev.found === 'flask') {
-      this.announce('', CLASSES[me.classId].flask.prayer ? 'Something within. One more prayer.' : 'A flask, tucked inside.');
+    } else if (ev.type === 'flask' && mine) {
+      this.float(CLASSES[me.classId].flask.prayer ? '+1 prayer' : '+1 flask', ev.x, ev.y, '#d99a8c');
     } else if (ev.type === 'coins') {
       this.float(`+${ev.amount}`, ev.x, ev.y, '#e8c27a');
     } else if (ev.type === 'xp') {
       // Above the coins that come from the same foe.
-      if (this.world.standing()) this.float(`+${ev.amount} XP`, ev.x, ev.y, '#c9b3da', 20);
+      this.float(`+${ev.amount} XP`, ev.x, ev.y, '#c9b3da', 20);
     } else if (ev.type === 'scrap' && mine) {
       const spot = dungeon.puzzles[ev.puzzle];
       this.announce('A scrap of paper', HINTS[spot.kind][ev.mark]);
@@ -479,6 +492,7 @@ export class Hud {
       case 'whole': return near && 'thing' in near && near.thing.kind === 'ware' ? 'You have that already.' : 'You are not hurt. It will still be here when you are.';
       case 'begun': return 'Too late for that now.';
       case 'stone': return 'You need a revival stone.';
+      case 'flasks': return `You can carry no more than ${me.flaskCap}.`;
     }
   }
 
@@ -564,11 +578,23 @@ export class Hud {
         this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 45 * u, barW + 6 * u, 5 * u);
         this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(m, y + 45.5 * u, barW * ready, 3 * u);
       }
-      for (let i = 0; i < this.flaskCount; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * 21) * u, y + 62 * u, u, i < me.flasks);
-      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + this.flaskCount * 21) * u, y + 60 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
+      const step = Math.min(21, 126 / me.flaskCap);
+      for (let i = 0; i < me.flaskCap; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * step) * u, y + 62 * u, u, i < me.flasks);
+      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + me.flaskCap * step) * u, y + 60 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
     }
 
-    this.flaskCount = Math.max(this.flaskCount, me.flasks);
+    const { ability } = kitOf(me);
+    this.world.controls.canAct = playing && ability !== null;
+    this.abilityLabel.setVisible(playing && ability !== null && !this.world.controls.touch);
+    if (ability) {
+      const waits = me.abilityRest > 0;
+      this.abilityLabel
+        .setFontSize(Math.round(12 * u))
+        .setPosition(m + barW, top0 + 77 * u)
+        .setColor(waits || me.stamina < ability.stamina ? '#8d836f' : '#f0e2bf')
+        .setText(`${hint(settings.bindings, 'ability', this.menu.layout)}  ${ability.pad}${waits ? ` ${Math.ceil(me.abilityRest)}` : ''}`);
+    }
+    this.mindPhials(state, me, playing);
     const learning = this.drawLearning(m, top0, barW, u, playing);
     this.drawErrand(m, top0 + (learning ? 128 : 96) * u, u, playing);
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
@@ -607,16 +633,25 @@ export class Hud {
     }
   }
 
+  /** Says once of each flask walked over why it stays where it is. */
+  private mindPhials(state: WorldState, me: PlayerState, playing: boolean): void {
+    if (!playing || me.action === 'dead' || me.flasks < me.flaskCap) return;
+    const under = state.phials.find((o) => Math.hypot(o.x - me.x, o.y - me.y) < 0.65);
+    if (!under || under.id === this.passed) return;
+    this.passed = under.id;
+    this.announce('', `${this.refusal('flasks', me)} It will still be here.`);
+  }
+
   /** The level, and under the flasks a thin line for how far it is to the next. True if there is anything to show. */
   private drawLearning(x: number, top: number, w: number, u: number, playing: boolean): boolean {
     const now = this.world.standing();
-    this.level.setVisible(playing && !!now);
-    this.xpLabel.setVisible(playing && !!now);
-    if (!playing || !now) return false;
+    this.level.setVisible(playing);
+    this.xpLabel.setVisible(playing);
+    if (!playing) return false;
     const { level, into, next } = now;
     if (level !== this.shownLevel) {
       if (this.shownLevel && level > this.shownLevel) {
-        this.announce('Level up', `Your ${CLASSES[this.world.me().classId].name} is now level ${level}.`);
+        this.announce('Level up', `Your ${CLASSES[this.world.me().classId].name} is now level ${level}, with a skill point to spend at the camp.`);
         this.world.audio.play('levelUp');
       }
       this.shownXp = this.shownLevel ? 0 : into / (next || 1);
@@ -735,10 +770,10 @@ export class Hud {
     const offered = !usable ? null : 'drop' in usable ? { item: usable.drop.item } : 'thing' in usable && usable.thing.kind === 'ware' && usable.thing.ware!.kind === 'item' ? { item: usable.thing.ware!.item, price: usable.thing.ware!.price } : null;
     this.compared = offered ? this.compare.draw(me, offered.item, offered.price, x, this.errandFoot + 8 * u, u) : false;
     controls.canUse = usable !== null || fallen !== null;
-    // Someone lying here comes before anything else in reach. While they are being raised the bar says it all.
+    // Someone lying here who can be raised comes before anything else in reach. While they are being raised the bar says it all.
     const name = fallen && this.world.online?.members.find((o) => o.id === fallen.playerId)?.name;
     const how = fallen && means(me, state);
-    const prompt: Prompt | null = fallen
+    const prompt: Prompt | null = fallen && (how || !usable)
       ? me.raising ? null : { text: how ? `Hold to bring back ${name}` : `${name} has fallen`, more: how === 'rite' ? 'Your rite. It will be three minutes before you can again.' : how === 'stone' ? 'It takes the revival stone.' : 'You need a revival stone.', pad: 'RAISE' }
       : usable && this.promptFor(usable, me);
     this.padLabels[4].setText(prompt?.pad ?? (fallen ? 'RAISE' : ''));
@@ -878,14 +913,22 @@ export class Hud {
     const controls = this.world.controls;
     const { moves, skill } = CLASSES[this.world.me().classId];
     const tired = skill !== undefined && this.world.me().skillRest > 0;
-    (['attack', 'block', 'dodge', 'drink', 'use', 'bag'] as const).forEach((name, i) => {
-      if (name === 'use' && !controls.canUse) return void this.padLabels[i].setVisible(false);
+    const me = this.world.me();
+    const { ability } = kitOf(me);
+    (['attack', 'block', 'dodge', 'drink', 'use', 'bag', 'ability'] as const).forEach((name, i) => {
+      if ((name === 'use' && !controls.canUse) || (name === 'ability' && !ability)) return void this.padLabels[i].setVisible(false);
       const b = buttons[name];
       const on = name !== 'bag' && controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);
       g.lineStyle(2 * u, 0x9a8c70, 0.8).strokeCircle(b.x, b.y, b.r);
       this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y).setAlpha(name === 'block' && tired ? 0.35 : 1);
-      if (name !== 'use' && name !== 'bag') this.padLabels[i].setText(moves[name].pad);
+      if (name === 'ability') {
+        const { pad, rest } = ability!;
+        const waits = me.abilityRest > 0;
+        // The rim fills as it comes back.
+        if (waits) g.lineStyle(4 * u, 0x7f98a6, 0.9).strokeShare(b.x, b.y, b.r, 1 - me.abilityRest / rest);
+        this.padLabels[i].setText(waits ? String(Math.ceil(me.abilityRest)) : pad).setAlpha(!waits && me.stamina < ability!.stamina ? 0.45 : 1);
+      } else if (name !== 'use' && name !== 'bag') this.padLabels[i].setText(moves[name].pad);
     });
     const stick = controls.stick;
     const ox = stick?.ox ?? 82 * u;

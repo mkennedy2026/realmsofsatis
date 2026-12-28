@@ -3,6 +3,7 @@
  * It is kept in the player's own browser, and can be carried to another as a short code.
  * Nothing here touches a page or a disk, so that a server could keep it instead one day.
  */
+import { skillsFor, type SkillId } from '../sim/data/skills';
 import { BASES, BASE_IDS, USUAL, choices, type BaseId } from '../sim/data/arms';
 import { BOONS, BOON_IDS, GIFT_IDS, POWER_IDS, type BoonId, type PowerId } from '../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../sim/data/classes';
@@ -55,6 +56,7 @@ export const ROLL: readonly Unlock[] = [
   'perk:chart', 'perk:dice', 'perk:token', 'perk:ware', 'perk:strongbox',
   'perk:rite',
   'class:warlock', 'arm:bonerod', 'arm:reaper', 'arm:deathshead', 'arm:soullantern', 'power:gravebound', 'power:siphon',
+  'perk:belt', 'perk:satchel',
 ];
 
 export const kindOf = (u: Unlock): UnlockKind => u.slice(0, u.indexOf(':')) as UnlockKind;
@@ -167,7 +169,8 @@ export function keep(p: Profile, item: Item | null): void {
 }
 
 const MOST = 9_999_999;
-const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(MOST, Math.max(0, Math.floor(v))) : 0);
+/** A sound number out of anything. */
+export const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(MOST, Math.max(0, Math.floor(v))) : 0);
 
 /** Makes a profile out of whatever was saved, by this version or any other. */
 export function cleanProfile(raw: unknown): Profile {
@@ -216,6 +219,13 @@ function unpack(text: string): Uint8Array | null {
   return Uint8Array.from(out);
 }
 
+/** Skills as a letter each, by their place in the class's list. */
+const places = (classId: ClassId, ids: readonly SkillId[]): string => ids.map((id) => LETTERS[skillsFor(classId).indexOf(id)]).join('');
+const skillsAt = (classId: string, text: unknown): SkillId[] => {
+  const known = CLASS_IDS.find((c) => c === classId);
+  return known && typeof text === 'string' ? [...text].map((c) => skillsFor(known)[LETTERS.indexOf(c)]).filter((id) => id !== undefined) : [];
+};
+
 /** The whole of it as something short enough to paste into a message. A run under way is counted as if it stopped here. */
 export function toCode(profile: Profile): string {
   const p = cleanProfile(profile);
@@ -224,8 +234,8 @@ export function toCode(profile: Profile): string {
   const hex = (marks.match(/.{1,4}/g) ?? []).map((four) => parseInt(four.padEnd(4, '0'), 2).toString(16)).join('');
   const { kept } = p;
   const item = kept ? [kept.base, kept.rarity, kept.name, kept.weight, kept.rolls, kept.traits.map((t) => [t.id, t.value])] : 0;
-  // By name, so that classes can come and go. Codes from before there were levels end sooner.
-  const learned = p.characters.length ? [Object.fromEntries(p.characters.map((c) => [c.classId, c.xp]))] : [];
+  // By name, so that classes can come and go. Codes from before there were levels end sooner, and those from before there were skills have only a number for each.
+  const learned = p.characters.length ? [Object.fromEntries(p.characters.map((c) => [c.classId, c.learned.length ? [c.xp, places(c.classId, c.learned), c.ability ? places(c.classId, [c.ability]) : ''] : c.xp]))] : [];
   const body = pack(new TextEncoder().encode(JSON.stringify([p.coins, p.earned, p.runs, p.wins, hex, ...(item || learned.length ? [item] : []), ...learned])));
   return `${PREFIX}${body}.${sum(body)}`;
 }
@@ -241,7 +251,7 @@ export function fromCode(text: string): Profile | null {
     const list: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (!Array.isArray(list) || typeof list[4] !== 'string' || !/^[0-9a-f]*$/.test(list[4])) return null;
     const [coins, earned, runs, wins, hex, item, learned] = list as [unknown, unknown, unknown, unknown, string, unknown, unknown];
-    const characters = typeof learned === 'object' && learned !== null ? Object.entries(learned).map(([classId, xp]: [string, unknown]) => ({ classId, xp })) : [];
+    const characters = typeof learned === 'object' && learned !== null ? Object.entries(learned).map(([classId, v]: [string, unknown]) => (Array.isArray(v) ? { classId, xp: v[0] as unknown, learned: skillsAt(classId, v[1]), ability: skillsAt(classId, v[2])[0] } : { classId, xp: v })) : [];
     const marks = [...hex].map((h) => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
     const i = Array.isArray(item) ? item : null;
     const kept = i && { base: i[0], rarity: i[1], name: i[2], weight: i[3], rolls: i[4], traits: Array.isArray(i[5]) ? i[5].map((t: unknown) => (Array.isArray(t) ? { id: t[0], value: t[1] } : t)) : [] };

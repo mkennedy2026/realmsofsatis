@@ -1,8 +1,8 @@
 /** What each trade in the camp outside deals in, by its mark. */
 export const STATIONS = ['class', 'arm', 'power', 'perk'] as const;
 
-/** Comforts bought for good in the camp. They open more choices; none of them makes anyone stronger by itself. */
-export type PerkId = 'dice' | 'token' | 'ware' | 'chart' | 'strongbox' | 'rite';
+/** Comforts bought for good in the camp. They open more choices, or give you room for more. */
+export type PerkId = 'dice' | 'token' | 'ware' | 'chart' | 'strongbox' | 'rite' | 'belt' | 'satchel';
 
 export interface PerkDef {
   name: string;
@@ -13,6 +13,8 @@ export interface PerkDef {
 }
 
 export const PERKS: Record<PerkId, PerkDef> = {
+  belt: { name: 'Flask Belt', note: 'Carry one more flask, or prayer, than you could.', price: 150 },
+  satchel: { name: 'Padded Satchel', note: 'And one more again.', price: 300 },
   chart: { name: "Surveyor's Chart", note: 'The merchant, the puzzles and the lairs are on your map from the start.', price: 120 },
   dice: { name: 'Loaded Dice', note: 'Twice in a run, turn down what you are offered and see something else.', price: 200 },
   token: { name: 'Parting Token', note: 'Choose one of three gifts as you go in.', price: 250, retired: true },

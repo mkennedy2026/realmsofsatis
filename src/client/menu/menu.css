@@ -324,7 +324,7 @@
 #menu .face {
   aspect-ratio: 200 / 236;
   background: var(--portraits), var(--portraits), var(--portraits);
-  background-size: 400% 700%;
+  background-size: 500% 700%;
 }
 #menu .classes .face {
   width: min(100%, 120px, 26vh);
@@ -1052,4 +1052,97 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 1px 0 rgb(255 255 255 / 0.25));
+}
+/* What a class can learn: three branches, side by side where there is room. */
+#menu > section.camp.skill,
+#menu.title .scroll > section.camp.skill {
+  width: min(100%, 980px);
+}
+#menu .free strong {
+  color: #e8c878;
+}
+#menu .branches {
+  display: grid;
+  gap: 22px 16px;
+  margin-top: 18px;
+}
+#menu .branch h3 {
+  margin: 0;
+  color: var(--bone);
+  font: 600 19px/1.3 Cinzel, Georgia, serif;
+}
+#menu .branch .spent {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+#menu .branch ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#menu .branch li {
+  padding: 10px 12px 12px;
+  border: 1px solid rgb(125 114 95 / 0.45);
+  background: rgb(18 14 12 / 0.8);
+  text-align: left;
+}
+#menu .branch li.able {
+  border-left: 3px solid #7f98a6;
+}
+#menu .branch li.had {
+  border-color: #a07c35;
+}
+#menu .branch li.shut {
+  background: rgb(18 14 12 / 0.45);
+}
+#menu .branch li.shut :is(strong, p) {
+  color: #978c77;
+}
+#menu .branch .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#menu .branch strong {
+  color: var(--bone);
+  font: 600 16px/1.3 Cinzel, Georgia, serif;
+}
+#menu .branch li p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#menu .branch li > .tick {
+  display: block;
+  margin-top: 4px;
+}
+#menu .pips {
+  display: flex;
+  gap: 5px;
+}
+#menu .pips i {
+  width: 11px;
+  height: 11px;
+  border: 1px solid #a07c35;
+  transform: rotate(45deg) scale(0.8);
+}
+#menu .pips i.on {
+  background: #d9a940;
+}
+#menu button.points {
+  display: block;
+  min-height: 40px;
+  margin: 6px auto 0;
+  padding: 4px 16px;
+  border: 1px solid #a07c35;
+  color: #f1dba6;
+  font-size: 15px;
+}
+@media (min-width: 760px) {
+  #menu .branches {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

@@ -11,6 +11,9 @@ import { arena } from './arena';
 
 const TOP = Array.from({ length: LEVEL_CAP - 1 }, (_, i) => levelCost(i + 1)).reduce((a, b) => a + b);
 
+/** Nothing learned. */
+const bare = { learned: [], ability: null };
+
 describe('levels', () => {
   it('come out of the total, and stop at the highest', () => {
     expect(standing(0)).toEqual({ level: 1, into: 0, next: 190 });
@@ -96,14 +99,14 @@ describe('what each class has learned', () => {
     carry(p, 10, 40);
     carry(p, 12, 90);
     finish(p, 12, false, 100);
-    expect(p.characters).toEqual([{ classId: 'mage', xp: 100 }]);
+    expect(p.characters).toEqual([{ classId: 'mage', xp: 100, ...bare }]);
     expect([settle(p), xpOf(p.characters, 'mage')]).toEqual([0, 100]);
     setOut(p, false, 'mage');
     carry(p, 3, 25);
     settle(p);
     setOut(p, false, 'knight');
     finish(p, 0, true, 7);
-    expect(p.characters).toEqual([{ classId: 'mage', xp: 125 }, { classId: 'knight', xp: 7 }]);
+    expect(p.characters).toEqual([{ classId: 'mage', xp: 125, ...bare }, { classId: 'knight', xp: 7, ...bare }]);
     expect([p.coins, p.runs, p.wins]).toEqual([115, 2, 1]);
   });
 
@@ -113,7 +116,7 @@ describe('what each class has learned', () => {
     carry(p, 20, 60);
     const back = cleanProfile(JSON.parse(JSON.stringify(p)));
     settle(back);
-    expect([back.coins, back.characters]).toEqual([20, [{ classId: 'archer', xp: 60 }]]);
+    expect([back.coins, back.characters]).toEqual([20, [{ classId: 'archer', xp: 60, ...bare }]]);
   });
 
   it('begins at nothing for whoever played before there were levels, with all else as it was', () => {
@@ -125,7 +128,7 @@ describe('what each class has learned', () => {
 
   it('is made sound, whatever was saved', () => {
     const count = (v: unknown) => (typeof v === 'number' && v > 0 ? Math.floor(v) : 0);
-    expect(cleanCharacters([{ classId: 'mage', xp: 5.5 }, { classId: 'mage', xp: 3 }, { classId: 'god', xp: 9 }, null, 4, { classId: 'knight', xp: 'x' }], count)).toEqual([{ classId: 'mage', xp: 5 }]);
+    expect(cleanCharacters([{ classId: 'mage', xp: 5.5 }, { classId: 'mage', xp: 3 }, { classId: 'god', xp: 9 }, null, 4, { classId: 'knight', xp: 'x' }], count)).toEqual([{ classId: 'mage', xp: 5, ...bare }]);
     expect(cleanCharacters('no', count)).toEqual([]);
     const all: Character[] = [];
     teach(all, 'knight', 0);
@@ -134,7 +137,7 @@ describe('what each class has learned', () => {
   });
 
   it('travels in a code, with or without something in the strongbox', () => {
-    const p = { ...fresh(), coins: 9, characters: [{ classId: 'knight' as const, xp: 1234 }, { classId: 'warlock' as const, xp: 5 }] };
+    const p = { ...fresh(), coins: 9, characters: [{ classId: 'knight' as const, xp: 1234, ...bare }, { classId: 'warlock' as const, xp: 5, ...bare }] };
     expect(fromCode(toCode(p))).toEqual(p);
     // A run under way counts as if it stopped here.
     setOut(p, false, 'knight');

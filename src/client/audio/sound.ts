@@ -2,7 +2,9 @@
 import { attackOf } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
+import type { AbilityKind } from '../../sim/data/skills';
 import { Tile, tileAt, type Dungeon } from '../../sim/dungeon/types';
+import { kitOf } from '../../sim/items';
 import { dist } from '../../sim/math';
 import type { Entity, SimEvent, WorldState } from '../../sim/types';
 import { settings } from '../settings';
@@ -27,6 +29,11 @@ function resample(a: Float32Array, ratio: number): Float32Array {
   return out;
 }
 
+/** What is heard as each ability goes off. Those not here have been heard already, or are heard in what they do. */
+const CALLS: Partial<Record<AbilityKind, SoundName>> = {
+  judge: 'judge', shout: 'rally', shelter: 'shelter', hands: 'prayer', flame: 'flame', freeze: 'freeze', rain: 'arrowRain', snare: 'snareSet', frenzy: 'raiseDead', harvest: 'harvest', dread: 'dread',
+};
+
 interface Ambience {
   gain: GainNode;
   pan: StereoPannerNode;
@@ -35,6 +42,7 @@ interface Ambience {
 /** Whether a blow comes as an edge, a weight, a point or a flame. */
 function strikerOf(e?: Entity): 'Edge' | 'Blunt' | 'Point' | 'Fire' {
   if (e?.kind === 'player' && e.action === 'skill' && CLASSES[e.classId].skill?.weapon === 'kick') return 'Blunt';
+  if (e?.kind === 'player' && e.action === 'ability' && kitOf(e).ability?.kind === 'rush') return 'Blunt';
   const weapon = e?.kind === 'player' ? CLASSES[e.classId].weapon : e?.kind === 'enemy' ? ENEMIES[e.type].weapon : 'sword';
   return weapon === 'mace' ? 'Blunt' : weapon === 'bow' || weapon === 'crossbow' ? 'Point' : weapon === 'staff' ? 'Fire' : 'Edge';
 }
@@ -297,6 +305,24 @@ export class Sound {
         if (ev.kind === 'bone') this.play('stepBone', ev, 1.6);
         else if (ev.kind !== 'ember' && ev.kind !== 'hex' && ev.kind !== 'wave') this.play('boltStopped', ev);
         break;
+      case 'readied': {
+        const who = find(ev.actorId);
+        // Those that are a movement are heard as it begins.
+        if (ev.kind === 'rush') this.play('rush', who);
+        else if (ev.kind === 'step') this.play('step', who, 1, 0.82);
+        else if (ev.kind === 'spring') this.play('roll', who);
+        else if (ev.kind === 'thrust' || ev.kind === 'judge') this.play('swingBig', who, 0.8, ev.kind === 'judge' ? 0.85 : 1);
+        else if (ev.kind === 'rain') this.play('aim', who);
+        return;
+      }
+      case 'ability': {
+        const name = CALLS[ev.kind];
+        if (name) this.play(name, ev);
+        return;
+      }
+      case 'snapped':
+        this.play('snareShut', ev);
+        return;
       case 'charged': {
         const who = find(ev.actorId);
         const weapon = who?.kind === 'player' ? CLASSES[who.classId].weapon : 'sword';
@@ -357,6 +383,7 @@ export class Sound {
         if (ev.item.rarity === 'rare' || ev.item.rarity === 'legendary') this.play('treasure', ev, 1, ev.item.rarity === 'legendary' ? 0.75 : 1);
         break;
       case 'taken':
+      case 'flask':
         this.play('take', ev);
         break;
       case 'equipped':

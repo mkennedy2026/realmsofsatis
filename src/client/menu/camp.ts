@@ -6,9 +6,11 @@
 import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
+import { holdOn, pointsAt, rankOf, spentIn } from '../../sim/build';
+import { BRANCHES, SIX, SKILLS, skillNote, skillsFor, type SkillId } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
-import { xpOf } from '../../meta/characters';
+import { characterOf, xpOf, type Training } from '../../meta/characters';
 import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId, Item, Slot } from '../../sim/types';
 import { familiesOf } from '../config';
@@ -18,9 +20,9 @@ import { icon, loadoutPicker, portrait } from './bag';
 import { el } from './el';
 import { gives, kindOf } from './pack';
 
-export const TABS = ['class', 'arm', 'power', 'perk', 'save'] as const;
+export const TABS = ['class', 'skill', 'arm', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { class: 'Classes', arm: 'Arms', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+const TAB_NAMES: Record<Tab, string> = { class: 'Classes', skill: 'Skills', arm: 'Arms', power: 'Powers', perk: 'Comforts', save: 'Save code' };
 
 export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
 
@@ -34,6 +36,8 @@ export interface CampActions {
   choose(classId: ClassId): void;
   hold(slot: Slot, id: BaseId): void;
   bring(on: boolean): void;
+  /** Learn something, put it on the button, or forget it all. line: what to say of it. */
+  train(order: Training, line: string): void;
   copy(from: HTMLTextAreaElement): void;
   /** Read a code that was typed or pasted. */
   read(code: string): void;
@@ -137,6 +141,48 @@ function powersPage(on: CampActions): HTMLElement[] {
   ];
 }
 
+/** Points this class has earned and not yet spent. */
+export function pointsLeft(classId: ClassId): number {
+  const { xp, learned } = characterOf(progress.characters, classId);
+  return pointsAt(standing(xp).level) - learned.length;
+}
+
+const points = (n: number): string => `${n} ${n === 1 ? 'point' : 'points'}`;
+
+/** Three branches side by side, each from the top down in the order it opens. */
+function skillsPage(on: CampActions): HTMLElement[] {
+  const { classId } = settings;
+  const { name } = CLASSES[classId];
+  const { xp, learned, ability } = characterOf(progress.characters, classId);
+  const free = pointsLeft(classId);
+  const line = (id: SkillId): HTMLElement[] => {
+    const { ranks, needs, branch, ability: able } = SKILLS[id];
+    const rank = rankOf(learned, id);
+    const had = able && rank ? [ability === id ? el('span', { class: 'tick' }, 'On your ability button') : el('button', { type: 'button', class: 'buy plain', 'data-key': `use-${id}`, click: () => on.train({ act: 'choose', id }, `${SKILLS[id].name} is on your ability button.`) }, 'Put on the button')] : [];
+    const why = holdOn(classId, xp, learned, id);
+    if (why === 'full') return had.length ? had : [el('span', { class: 'tick' }, 'Learned')];
+    if (why === 'branch') return [el('p', { class: 'short' }, `Opens after ${points(needs - spentIn(learned, classId, branch))} more here`)];
+    if (why === 'points') return rank ? [el('span', { class: 'tick' }, 'Learned once')] : [];
+    return [el('button', { type: 'button', class: 'buy', 'data-key': `learn-${id}`, 'aria-label': `Learn ${SKILLS[id].name}`, click: () => on.train({ act: 'learn', id }, `You have learned ${SKILLS[id].name}.`) }, ranks > 1 && rank ? 'Learn again' : 'Learn')];
+  };
+  const card = (id: SkillId) => {
+    const { name: called, ranks, ability: able } = SKILLS[id];
+    const rank = rankOf(learned, id);
+    const pips = el('span', { class: 'pips', role: 'img', 'aria-label': `${rank} of ${ranks} learned` }, ...Array.from({ length: ranks }, (_, i) => el('i', i < rank ? { class: 'on' } : {})));
+    const state = rank ? 'had' : holdOn(classId, xp, learned, id) === 'branch' ? 'shut' : '';
+    return el('li', { class: `${state}${able ? ' able' : ''}` }, el('div', { class: 'top' }, el('strong', {}, called), pips), ...(able ? [el('span', { class: 'kin' }, `Ability. ${able.stamina ? `${able.stamina} stamina` : 'Costs no stamina'}, ready again in ${able.rest} seconds`)] : []), el('p', {}, skillNote(id, rank)), ...line(id));
+  };
+  const all = skillsFor(classId);
+  const branch = (title: string, i: number) => el('section', { class: 'branch' }, el('h3', {}, title), el('p', { class: 'spent' }, `${points(spentIn(learned, classId, i))} spent`), el('ul', {}, ...all.slice(i * SIX, (i + 1) * SIX).sort((a, b) => SKILLS[a].needs - SKILLS[b].needs).map(card)));
+  const reset = el('button', { type: 'button', class: 'buy plain', 'data-key': 'forget', click: () => on.train({ act: 'reset' }, `The ${name.toLowerCase()} has forgotten every skill, and has the points back.`) }, `Forget them all and take back ${points(learned.length)}`);
+  return [
+    el('p', { class: 'free' }, `${name}, level ${standing(xp).level}. `, el('strong', {}, free ? `${points(free)} to spend` : 'No points to spend')),
+    el('p', {}, 'Every level gives one point. You can take them all back whenever you are out of the dungeon, at no cost. Pick another class to see its skills.'),
+    el('div', { class: 'branches' }, ...BRANCHES[classId].map(branch)),
+    ...(learned.length ? [reset] : []),
+  ];
+}
+
 function perksPage(on: CampActions): HTMLElement[] {
   return [
     el('p', {}, 'Bought once, and yours in every run from then on.'),
@@ -182,7 +228,7 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
 
 export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
   const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
-  const body = tab === 'class' ? [classPicker(state, on)] : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. Pick another class to see its arms.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  const body = tab === 'class' ? [classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. Pick another class to see its arms.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
   return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
 }
 

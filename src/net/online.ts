@@ -3,6 +3,7 @@
  * the player's input and draws what comes back. So that your own hero answers at once, their
  * movement is also worked out here, then put right by what the host says.
  */
+import type { Character, Training } from '../meta/characters';
 import { slideFromKnockback } from '../sim/actor';
 import type { CollisionMap } from '../sim/collision';
 import type { DifficultyId } from '../sim/data/difficulty';
@@ -46,6 +47,11 @@ export class OnlineSession implements Session {
   /** A new dungeon, or the same one seen for the first time. */
   onWorld: (started: boolean, fresh: boolean) => void = () => {};
   onParty: () => void = () => {};
+  /** The host has said what you have learned. */
+  onRecord: (characters: Character[]) => void = () => {};
+  /** How much experience the run had given before you were in it, and how much of it is already in that record. */
+  private since = 0;
+  private counted = 0;
   onRefused: (why: 'full' | 'version') => void = () => {};
 
   private sim!: Simulation;
@@ -91,7 +97,11 @@ export class OnlineSession implements Session {
       this.localId = message.id;
       this.host = message.host;
     } else if (message.t === 'refused') this.onRefused(message.why);
-    else if (message.t === 'party') {
+    else if (message.t === 'record') {
+      this.since = message.from;
+      this.counted = message.at;
+      this.onRecord(message.characters);
+    } else if (message.t === 'party') {
       this.members = message.members;
       this.started = message.started;
       this.onParty();
@@ -230,6 +240,24 @@ export class OnlineSession implements Session {
 
   loadout(loadout: Loadout): void {
     this.line.send({ t: 'loadout', ...loadout });
+  }
+
+  /** What this run has taught that the record does not have yet. */
+  get learning(): number {
+    return this.started ? Math.max(0, this.state.xp - this.counted) : 0;
+  }
+
+  /** All that this run has taught. */
+  get learned(): number {
+    return this.started ? Math.max(this.state.xp, this.counted) - this.since : 0;
+  }
+
+  train(classId: ClassId, order: Training): void {
+    this.line.send({ t: 'train', classId, order });
+  }
+
+  restore(characters: unknown): void {
+    this.line.send({ t: 'restore', characters });
   }
 
   enter(): void {

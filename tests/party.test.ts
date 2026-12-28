@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { OnlineSession } from '../src/net/online';
 import type { ToHost, ToPlayer } from '../src/net/protocol';
-import { Room, type Send } from '../src/net/room';
+import { Room, type Book, type Send } from '../src/net/room';
 import { BOON_IDS } from '../src/sim/data/boons';
+import { kitOf } from '../src/sim/items';
+import { begun } from '../src/sim/things';
 import { TICK } from '../src/sim/world';
 import type { ClassId, PlayerInput } from '../src/sim/types';
+import { characterOf, cleanCharacters, teach, xpOf, type Character } from '../src/meta/characters';
+import { count } from '../src/meta/profile';
 
-const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
+const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
 
 /** A room and those playing in it, joined by lines that hold everything back a set number of ticks, and speak only JSON. */
 class Table {
-  readonly room = new Room('v', 'key', () => 12345);
+  readonly room: Room;
+  constructor(book?: Book) {
+    this.room = new Room('v', 'key', () => 12345, 1, book);
+  }
   private now = 0;
   private readonly post: { at: number; deliver: () => void }[] = [];
 
@@ -26,7 +33,8 @@ class Table {
     };
     const session = new OnlineSession({ send: say });
     say({ t: 'hello', version: 'v', token: name, hostKey: host ? 'key' : undefined, classId });
-    const seat = { session, input: idle, events: [] as string[], drop: () => ((open = false), this.room.leave(send)) };
+    const seat = { session, input: idle, events: [] as string[], told: [] as Character[], drop: () => ((open = false), this.room.leave(send)) };
+    session.onRecord = (all) => (seat.told = all);
     this.seats.push(seat);
     return seat;
   }
@@ -255,5 +263,180 @@ describe('a warlock in a party', () => {
       const seen = s.session.positionOf(s.session.state.servants[0]);
       expect(Math.hypot(seen.x - bound.x, seen.y - bound.y)).toBeLessThan(0.3);
     }
+  });
+});
+
+/** What the host has written down of everyone. */
+class Pages implements Book {
+  readonly all: Record<string, Character[]> = {};
+  of(name: string): Character[] {
+    return this.all[name] ?? [];
+  }
+  teach(name: string, classId: ClassId, xp: number): void {
+    teach((this.all[name] ??= []), classId, xp);
+  }
+  set(name: string, characters: unknown): void {
+    this.all[name] = cleanCharacters(characters, count);
+  }
+}
+
+describe('what a hosted game teaches', () => {
+  /** Two in a dungeon together. */
+  function company(book = new Pages()) {
+    const t = new Table(book);
+    const host = t.seat('Ann', 0, true);
+    const guest = t.seat('Bo', 5);
+    t.run(30);
+    host.session.restart('knight');
+    t.run(30);
+    host.session.enter();
+    guest.session.enter();
+    t.run(30);
+    const earn = (n: number) => void (t.room.state.xp += n);
+    const xp = (name: string, classId: ClassId = 'knight') => xpOf(book.of(name), classId);
+    return { t, book, host, guest, earn, xp };
+  }
+
+  it('is written down for all who went in, once, whether they stand or have fallen', () => {
+    const { t, host, earn, xp } = company();
+    earn(100);
+    told(t, 'p2').action = 'dead';
+    t.room.close();
+    t.room.close();
+    expect([xp('Ann'), xp('Bo')]).toEqual([100, 100]);
+    earn(30);
+    host.session.stop();
+    t.run(20);
+    expect([xp('Ann'), xp('Bo')]).toEqual([130, 130]);
+    t.room.close();
+    expect([xp('Ann'), xp('Bo')]).toEqual([130, 130]);
+  });
+
+  it('is kept by whoever drops out, and not paid again when they come back', () => {
+    const { t, guest, earn, xp } = company();
+    earn(80);
+    guest.drop();
+    t.run(5);
+    expect([xp('Ann'), xp('Bo')]).toEqual([0, 80]);
+    earn(40);
+    t.seat('Bo', 5);
+    t.run(20);
+    t.room.close();
+    expect([xp('Ann'), xp('Bo')], 'nothing for what was done without them').toEqual([120, 80]);
+    earn(10);
+    t.room.close();
+    expect([xp('Ann'), xp('Bo')]).toEqual([130, 90]);
+  });
+
+  it('is not lost when the last one leaves, or when the host begins again', () => {
+    const { t, host, guest, earn, xp } = company();
+    earn(50);
+    host.session.restart('knight');
+    t.run(20);
+    expect([xp('Ann'), xp('Bo')]).toEqual([50, 50]);
+    host.session.enter();
+    guest.session.enter();
+    t.run(20);
+    expect(t.room.state.xp).toBe(0);
+    earn(25);
+    guest.drop();
+    host.drop();
+    expect([xp('Ann'), xp('Bo')]).toEqual([75, 75]);
+  });
+
+  it('gives someone who comes in late only what is learned from then on', () => {
+    const { t, earn, xp } = company();
+    earn(70);
+    const late = t.seat('Cy', 5);
+    t.run(20);
+    t.room.close();
+    expect([xp('Ann'), xp('Cy')]).toEqual([70, 0]);
+    earn(5);
+    late.session.enter();
+    t.run(20);
+    earn(20);
+    t.room.close();
+    t.run(20);
+    expect([xp('Ann'), xp('Cy')], 'and nothing for what went on while they stood at the door').toEqual([95, 20]);
+    expect(xpOf(late.told, 'knight')).toBe(20);
+  });
+
+  it('is for the class they went in as', () => {
+    const book = new Pages();
+    const t = new Table(book);
+    const host = t.seat('Ann', 0, true, 'archer');
+    t.run(10);
+    host.session.restart('knight');
+    t.run(10);
+    host.session.enter();
+    t.run(5);
+    t.room.state.xp += 60;
+    t.room.close();
+    expect(book.of('Ann')).toMatchObject([{ classId: 'archer', xp: 60 }]);
+  });
+
+  it('is spent by the host\'s own reckoning, and everyone sees the same of it', () => {
+    const book = new Pages();
+    book.teach('Bo', 'knight', 900);
+    const t = new Table(book);
+    const host = t.seat('Ann', 0, true);
+    const guest = t.seat('Bo', 5);
+    t.run(30);
+    host.session.restart('knight');
+    t.run(30);
+    const before = told(t, 'p2').maxHp;
+    guest.session.train('knight', { act: 'learn', id: 'k_health' });
+    guest.session.train('knight', { act: 'learn', id: 'k_health' });
+    guest.session.train('knight', { act: 'learn', id: 'k_wide' as never });
+    guest.session.train('mage', { act: 'learn', id: 'm_quick' });
+    t.run(40);
+    expect(characterOf(book.of('Bo'), 'knight').learned).toEqual(['k_health', 'k_health']);
+    expect(characterOf(book.of('Bo'), 'mage').learned).toEqual([]);
+    expect(told(t, 'p2').maxHp).toBe(before + 12);
+    for (const s of [host.session, guest.session]) {
+      expect(of(s, 'p2').maxHp).toBe(before + 12);
+      expect(kitOf(of(s, 'p2'))).toEqual(kitOf(told(t, 'p2')));
+    }
+    expect(characterOf(guest.told, 'knight').learned).toEqual(['k_health', 'k_health']);
+  });
+
+  it('cannot be spent or replaced once in the dungeon and moving', () => {
+    const book = new Pages();
+    book.teach('Bo', 'knight', 900);
+    const { t, guest } = company(book);
+    guest.input = { ...idle, moveY: -1 };
+    t.run(200);
+    guest.input = idle;
+    expect(begun(t.room.state)).toBe(true);
+    guest.session.train('knight', { act: 'learn', id: 'k_health' });
+    guest.session.restore([{ classId: 'knight', xp: 9e6, learned: [], ability: null }]);
+    t.run(30);
+    expect(book.of('Bo')).toEqual([{ classId: 'knight', xp: 900, learned: [], ability: null }]);
+  });
+
+  it('gives way to a save code only when that is asked for, and then only to what is sound', () => {
+    const book = new Pages();
+    const t = new Table(book);
+    const guest = t.seat('Bo');
+    t.run(10);
+    guest.session.restore([{ classId: 'mage', xp: 500, learned: ['k_rush', 'm_quick'] as never, ability: 'k_rush' }]);
+    t.run(10);
+    expect(book.of('Bo')).toEqual([{ classId: 'mage', xp: 500, learned: ['m_quick'], ability: null }]);
+    expect(guest.told).toEqual(book.of('Bo'));
+  });
+
+  it('lets abilities be used over a slow line, and seen by the others', () => {
+    const book = new Pages();
+    const learned = ['k_health', 'k_health', 'k_brace', 'k_rush'] as const;
+    book.set('Bo', [{ classId: 'knight', xp: 2000, learned, ability: 'k_rush' }]);
+    const { t, host, guest } = company(book);
+    host.events.length = 0;
+    guest.input = { ...idle, aim: -Math.PI / 2, ability: true };
+    t.run(12);
+    guest.input = { ...idle, aim: -Math.PI / 2 };
+    t.run(90);
+    expect(host.events.filter((e) => e === 'readied')).toHaveLength(1);
+    expect(mine(guest.session).y).toBeCloseTo(told(t, 'p2').y, 2);
+    expect(Math.abs(mine(guest.session).abilityRest - told(t, 'p2').abilityRest)).toBeLessThan(0.2);
   });
 });

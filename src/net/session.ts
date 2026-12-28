@@ -96,7 +96,7 @@ export class LocalSession implements Session {
     // After a stall (a hidden tab, say) the game resumes; it does not fast-forward.
     this.behind = Math.min(this.behind + seconds, 0.1);
     while (this.behind >= TICK) {
-      for (const a of [...this.state.players, ...this.state.enemies]) this.previous.set(a.id, { x: a.x, y: a.y });
+      for (const a of [...this.state.players, ...this.state.enemies, ...this.state.servants]) this.previous.set(a.id, { x: a.x, y: a.y });
       events.push(...this.sim.step({ [this.localId]: input }));
       input = { ...input, choose: -1, order: null };
       this.behind -= TICK;

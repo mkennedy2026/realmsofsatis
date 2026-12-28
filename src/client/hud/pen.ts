@@ -41,6 +41,13 @@ export class Pen {
     this.g.stroke();
     return this;
   }
+  /** Part of a ring, clockwise from the top. share: how much of it, 0..1. */
+  strokeShare(x: number, y: number, r: number, share: number): this {
+    this.g.beginPath();
+    this.g.arc(x, y, Math.max(0, r), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+    this.g.stroke();
+    return this;
+  }
   private path(points: readonly Point[], close: boolean): void {
     this.g.beginPath();
     points.forEach((p, i) => (i ? this.g.lineTo(p.x, p.y) : this.g.moveTo(p.x, p.y)));

@@ -15,11 +15,11 @@ export interface Button {
   r: number;
 }
 
-export type TouchName = 'attack' | 'block' | 'dodge' | 'drink' | 'use';
+export type TouchName = 'attack' | 'block' | 'dodge' | 'drink' | 'ability' | 'use';
 /** Fingers rather than a mouse. Some tablets call themselves computers, so ask about the pointer. */
 export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
 
-const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink', 'use'];
+const PRESSES: TouchName[] = ['attack', 'block', 'dodge', 'drink', 'ability', 'use'];
 
 /** The bag has a button too, but it is no part of fighting. */
 export function touchButtons(width: number, height: number, unit: number): Record<TouchName | 'bag', Button> {
@@ -29,8 +29,10 @@ export function touchButtons(width: number, height: number, unit: number): Recor
     dodge: { x: width - 178 * unit, y: height - 160 * unit, r: 34 * unit },
     drink: { x: width - 80 * unit, y: height - 196 * unit, r: 30 * unit },
     // Only there while something is in reach: with the others where there is room, so as not to hide what you are looking at, and otherwise above them.
-    use: width > 640 * unit ? { x: width - 232 * unit, y: height - 216 * unit, r: 36 * unit } : { x: width / 2, y: height - 246 * unit, r: 36 * unit },
-    bag: { x: width - 156 * unit, y: height - 232 * unit, r: 27 * unit },
+    use: width > 640 * unit ? { x: width - 232 * unit, y: height - 216 * unit, r: 36 * unit } : { x: Math.min(width / 2, width - 238 * unit), y: height - 246 * unit, r: 36 * unit },
+    // Only there for those who have learned one.
+    ability: { x: width - 151 * unit, y: height - 237 * unit, r: 33 * unit },
+    bag: { x: width - 82 * unit, y: height - 265 * unit, r: 27 * unit },
   };
 }
 
@@ -40,7 +42,7 @@ export class Controls {
   /** Thumb stick: where it started and where the thumb is now, in screen pixels. */
   stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
   /** Which finger is on which button. */
-  readonly fingers: Record<TouchName, number | null> = { attack: null, block: null, dodge: null, drink: null, use: null };
+  readonly fingers: Record<TouchName, number | null> = { attack: null, block: null, dodge: null, drink: null, ability: null, use: null };
   /** Called for actions that are not part of fighting: the bag, pause and mute. */
   onMenuKey: (action: ActionId) => void = () => {};
   /** While a menu is up, keys belong to it. */
@@ -53,13 +55,15 @@ export class Controls {
   mapArea: { x: number; y: number; w: number; h: number } | null = null;
   /** Whether there is something here to open, and so a button to press. */
   canUse = false;
+  /** Whether they have an ability to use, likewise. */
+  canAct = false;
   /** Fallen and looking on: left and right go from one companion to the next. */
   watching = false;
   onWatch: (way: number) => void = () => {};
   /** Given each click and tap first, in case it is for something drawn over the world. */
   onTap: (x: number, y: number) => boolean = () => false;
   /** Pressed since the simulation last looked, however briefly. */
-  private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false, use: false };
+  private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false, ability: false, use: false };
   /** Keys and mouse buttons that are down now. */
   private readonly down = new Set<string>();
   private mouseAim = false;
@@ -158,7 +162,7 @@ export class Controls {
     if (map && x > map.x && x < map.x + map.w && y > map.y && y < map.y + map.h) return this.onMenuKey('map');
     const buttons = touchButtons(width, height, this.unit());
     // The button whose middle is nearest, if the finger is on or just beside it.
-    const hit = ([...PRESSES, 'bag'] as const).filter((name) => name !== 'use' || this.canUse).map((name) => ({ name, off: dist(x, y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
+    const hit = ([...PRESSES, 'bag'] as const).filter((name) => (name !== 'use' || this.canUse) && (name !== 'ability' || this.canAct)).map((name) => ({ name, off: dist(x, y, buttons[name].x, buttons[name].y) / buttons[name].r })).sort((a, b) => a.off - b.off)[0];
     if (hit.off < 1.25) {
       if (hit.name === 'bag') return this.onMenuKey('bag');
       this.fingers[hit.name] = id;
@@ -170,7 +174,7 @@ export class Controls {
 
   /** What is sent while a menu is up in a game that does not stop for it: only what was chosen there. */
   idle(): PlayerInput {
-    return { moveX: 0, moveY: 0, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, use: false, choose: this.choice, order: this.orders[0] ?? null };
+    return { moveX: 0, moveY: 0, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: this.choice, order: this.orders[0] ?? null };
   }
 
   /** Let go of everything, as when the window loses focus or a menu opens. */
@@ -234,7 +238,7 @@ export class Controls {
     if (this.swallowing) {
       this.forget();
       this.swallowing = PRESSES.some((name) => now[name]);
-      return { moveX, moveY, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, use: false, choose: this.choice, order: this.orders[0] ?? null };
+      return { moveX, moveY, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: this.choice, order: this.orders[0] ?? null };
     }
     for (const name of PRESSES) now[name] ||= this.latch[name];
     return { moveX, moveY, aim: this.lastAim, ...now, choose: this.choice, order: this.orders[0] ?? null };

@@ -1,7 +1,9 @@
 /** Making items, and working out what someone is like with them in hand. Knows nothing of the world they are found in. */
 import { BASES, RARITIES, RARITY_IDS, SWAY, TRAITS, TRAIT_IDS, USUAL, VARIES, WEIGHT_SWAY, choices, usable, type BaseId, type StatId, type TraitId } from './data/arms';
+import { NO_SKILLS, abilityOf, smallOf } from './build';
 import { CLASSES, type AttackDef, type ClassDef } from './data/classes';
 import { FIRSTS, OWNERS, PLACES, SECONDS, TITLES, WORN } from './data/names';
+import type { AbilityDef, SkillId, SmallId } from './data/skills';
 import { clamp, nextRandom } from './math';
 import type { ClassId, Gear, Item, Rarity, Slot } from './types';
 
@@ -104,7 +106,7 @@ export function outfit(classId: ClassId, brought: Partial<Record<Slot, unknown>>
   return { weapon: get('weapon'), offhand: get('offhand') };
 }
 
-/** A class with its hands full: the same numbers, after what is in them has had its say. */
+/** A class with its hands full: the same numbers, after what is in them and what has been learned have had their say. */
 export interface Kit extends ClassDef {
   weight: number;
   /** How strong a warlock's servants are, against ordinary. */
@@ -120,6 +122,8 @@ export interface Kit extends ClassDef {
   cruelty: number;
   ambush: number;
   bane: number;
+  /** What the ability button does, if anything. */
+  ability: AbilityDef | null;
 }
 
 /** How much one of `item` does of a thing, all told. */
@@ -133,11 +137,13 @@ const usualWeight = (id: ClassId): number => BASES[USUAL[id].weapon].weight + BA
 /** Longer than this and a parry would be no feat at all. */
 const LONGEST_PARRY = 0.36;
 
-function assemble(classId: ClassId, { weapon, offhand }: Gear): Kit {
+function assemble(classId: ClassId, gear: Gear, skills: readonly SkillId[], able: SkillId | null): Kit {
+  const { weapon, offhand } = gear;
   const cls = CLASSES[classId];
   const both = (stat: StatId) => statOf(weapon, stat) * statOf(offhand, stat);
-  const trait = (id: TraitId) => [...weapon.traits, ...offhand.traits].reduce((sum, t) => sum + (t.id === id ? t.value : 0), 0);
-  const percent = (id: TraitId) => trait(id) / 100;
+  // What an item gives and what a skill gives are added together here and counted once, so that neither makes more of the other.
+  const trait = (id: SmallId) => [...weapon.traits, ...offhand.traits].reduce((sum, t) => sum + (t.id === id ? t.value : 0), smallOf(skills, id));
+  const percent = (id: SmallId) => trait(id) / 100;
   const bore = 1 - (1 - statOf(weapon, 'bore')) * (1 - statOf(offhand, 'bore'));
 
   const weight = weapon.weight + offhand.weight;
@@ -148,17 +154,22 @@ function assemble(classId: ClassId, { weapon, offhand }: Gear): Kit {
   const strikeCost = (weapon.weight / BASES[USUAL[classId].weapon].weight) ** 0.25 * (1 + 0.12 * load) * (1 - percent('thrift'));
 
   const pace = both('pace');
+  const recall = both('recall') / (1 - percent('recall'));
   const blow = (a: AttackDef): AttackDef => ({
     ...a,
     windup: a.windup / pace,
     recovery: a.recovery / pace,
     damage: a.damage * both('might'),
-    poise: a.poise * both('stagger'),
-    reach: a.reach * both('reach'),
+    poise: a.poise * both('stagger') * (1 + percent('heft')),
+    reach: a.reach * both('reach') * (1 + percent('range')),
     ...(bore ? { crush: 1 - (1 - (a.crush ?? 0)) * (1 - bore) } : {}),
   });
   const { roll, flask, skill } = cls;
   const answer = trait('answer');
+  const attack = blow(cls.attack);
+  const heavy = blow(cls.heavyAttack);
+  if (heavy.blast && skills.includes('m_wide')) heavy.blast *= 1.2;
+  if (skills.includes('p_wide')) heavy.reach *= 1.25;
   return {
     ...cls,
     weight,
@@ -168,38 +179,44 @@ function assemble(classId: ClassId, { weapon, offhand }: Gear): Kit {
     staminaRegen: cls.staminaRegen * (1 - 0.2 * load) * (1 + percent('breath')),
     speed: cls.speed * walk,
     blockSpeed: cls.blockSpeed * walk,
-    attack: blow(cls.attack),
-    heavyAttack: blow(cls.heavyAttack),
+    attack,
+    heavyAttack: heavy,
     attackStamina: cls.attackStamina * strikeCost,
     heavyStamina: cls.heavyStamina * strikeCost,
-    chargeTime: cls.chargeTime / pace,
+    chargeTime: (cls.chargeTime / pace) * (1 - percent('quick')),
     // The moment in which nothing can touch you is the same for all. What weight adds is the time spent getting up.
-    roll: { ...roll, speed: roll.speed * (1 - 0.14 * load), duration: roll.duration * (1 + 0.14 * load), stamina: roll.stamina * (1 + 0.4 * load) * (1 - percent('nimble')) },
+    roll: { ...roll, speed: roll.speed * (1 - 0.14 * load) * (skills.includes('m_far') ? 1.2 : 1), duration: roll.duration * (1 + 0.14 * load), stamina: roll.stamina * (1 + 0.4 * load) * (1 - percent('nimble')) },
     flask: { ...flask, heal: flask.heal * (1 + percent('balm')) },
-    ...(skill && skill.chill ? { skill: { ...skill, reach: skill.reach * both('ward'), chill: skill.chill * both('cold'), rest: skill.rest / both('recall') } } : {}),
-    command: both('ward'),
-    ...(skill?.weapon === 'raise' ? { skill: { ...skill, rest: skill.rest / both('recall') } } : {}),
+    ...(skill && skill.chill ? { skill: { ...skill, reach: skill.reach * both('ward'), chill: skill.chill * both('cold') * (1 + percent('lasting')), rest: skill.rest / recall } } : skill ? { skill: { ...skill, rest: skill.rest / recall } } : {}),
+    command: both('ward') * (1 + percent('bond')),
     ...(answer ? { parryHeal: (cls.parryHeal ?? 0) + answer } : {}),
     shieldArc: Math.min(cls.shieldArc * both('cover'), Math.PI * 1.3),
     parryWindow: Math.min(LONGEST_PARRY, cls.parryWindow * both('timing')),
     parryWindowHeavy: Math.min(LONGEST_PARRY, cls.parryWindowHeavy * both('timing')),
-    guard: 1 / both('guard'),
+    guard: (1 / both('guard')) * (1 - percent('brace')),
     taken: 1 - percent('stout'),
     leech: trait('leech'),
     cruelty: percent('cruelty'),
     ambush: percent('ambush'),
     bane: percent('bane'),
+    ability: abilityOf({ classId, gear, ability: able }, attack),
   };
 }
 
-/** Asked for many times a tick, and items never change once made, so each pair is worked out once. */
-const known = new WeakMap<Item, WeakMap<Item, Partial<Record<ClassId, Kit>>>>();
+/**
+ * Asked for many times a tick, and neither items nor a list of skills ever change once made,
+ * so each lot of them is worked out once. The rest of who someone is goes in the last key.
+ */
+const known = new WeakMap<Item, WeakMap<Item, WeakMap<readonly SkillId[], Record<string, Kit>>>>();
 
-export function kitOf(p: { classId: ClassId; gear: Gear }): Kit {
+export function kitOf(p: { classId: ClassId; gear: Gear; skills?: readonly SkillId[]; ability?: SkillId | null }): Kit {
   const { weapon, offhand } = p.gear;
+  const { skills = NO_SKILLS, ability = null } = p;
   let row = known.get(weapon);
   if (!row) known.set(weapon, (row = new WeakMap()));
-  let kits = row.get(offhand);
-  if (!kits) row.set(offhand, (kits = {}));
-  return (kits[p.classId] ??= assemble(p.classId, p.gear));
+  let lists = row.get(offhand);
+  if (!lists) row.set(offhand, (lists = new WeakMap()));
+  let kits = lists.get(skills);
+  if (!kits) lists.set(skills, (kits = {}));
+  return (kits[`${p.classId} ${ability}`] ??= assemble(p.classId, p.gear, skills, ability));
 }

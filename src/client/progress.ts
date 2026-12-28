@@ -2,7 +2,8 @@
 import { USUAL, choices, usable, type BaseId } from '../sim/data/arms';
 import type { ClassId, Gear, Slot } from '../sim/types';
 import type { Unlocked } from '../sim/world';
-import { boonsOf, cleanProfile, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
+import { characterOf, cleanCharacters } from '../meta/characters';
+import { boonsOf, count, cleanProfile, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
 import { saveSettings, settings } from './settings';
 
 const KEY = 'realms-of-satis-progress';
@@ -106,8 +107,16 @@ export const bringing = (classId: ClassId): boolean => settings.brings && progre
 /** What someone of this class takes down with them. */
 export const startingGear = (classId: ClassId): Gear => gearFor(progress, classId, settings.loadouts[classId], bringing(classId));
 
-/** What they have unlocked that the game itself needs to know of. */
-export const unlocked = (): Unlocked => ({ known: boonsOf(progress), perks: perksOf(progress) });
+/** What they have unlocked and learned that the game itself needs to know of. */
+export function unlocked(classId: ClassId = settings.classId): Unlocked {
+  const { xp, learned, ability } = characterOf(progress.characters, classId);
+  return { known: boonsOf(progress), perks: perksOf(progress), xp, skills: { learned, ability } };
+}
+
+/** The host has said what each class has learned. It is the host's to keep, so it is only taken note of here. */
+export function taught(characters: unknown): void {
+  progress.characters = cleanCharacters(characters, count);
+}
 
 /** Sets out: whatever run came before is over, and what comes along has left the strongbox. */
 export function depart(classId: ClassId): Gear {

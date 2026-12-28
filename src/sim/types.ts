@@ -8,6 +8,7 @@ import type { BoonId } from './data/boons';
 import type { NoteId } from './data/notes';
 import type { PerkId } from './data/perks';
 import type { DifficultyId } from './data/difficulty';
+import type { AbilityKind, SkillId } from './data/skills';
 import type { CurseId, EliteId } from './data/hazards';
 import type { Barrier, ThingKind } from './dungeon/types';
 
@@ -65,6 +66,8 @@ export interface PlayerInput {
   dodge: boolean;
   /** Pressed. Drinks a healing flask. */
   drink: boolean;
+  /** Pressed. Uses the ability they have learned and chosen, if they have one. */
+  ability: boolean;
   /** Pressed. Opens the chest or door in front of you, or picks up what lies there. */
   use: boolean;
   /** Which of the offered boons to take: 0, 1 or 2; 3 for none of them but others, if that is allowed; -1 for no answer yet. */
@@ -73,7 +76,7 @@ export interface PlayerInput {
   order: Order | null;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
+export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
 
 export type Action =
   | 'idle'
@@ -85,6 +88,8 @@ export type Action =
   | 'drink'
   /** What a class without a shield does instead of raising one. */
   | 'skill'
+  /** The ability from their skill tree. */
+  | 'ability'
   | 'roar'
   | 'stagger'
   | 'dead'
@@ -149,12 +154,26 @@ export interface PlayerState extends Actor {
   parryRest: number;
   /** Seconds before the skill can be used again. */
   skillRest: number;
+  /** What they have learned, each once for every time, and which of it is on the ability button. A new list, never a changed one. */
+  skills: readonly SkillId[];
+  ability: SkillId | null;
+  /** Seconds before the ability can be used again. */
+  abilityRest: number;
+  abilityHeld: boolean;
+  /** An ability asked for a moment too early waits this many seconds. */
+  abilityBuffer: number;
+  /** Seconds left of whatever their skills have set going. */
+  spans: Partial<Record<SkillId, number>>;
+  /** What is left of any harm done to them, after all that shields them this moment. */
+  cover: number;
   /** Seconds left of the parrying motion, for show. */
   parried: number;
   /** How fast the legs are carrying them, which builds and dies away rather than changing at once. */
   vx: number;
   vy: number;
   flasks: number;
+  /** The most they can carry. */
+  flaskCap: number;
   /** The current drink has already done its good. */
   drunk: boolean;
   drinkHeld: boolean;
@@ -237,6 +256,9 @@ export interface EnemyState extends Actor {
   bleed: number;
   bleedFor: number;
   hurtBy: number;
+  /** Seconds of weaker blows, and of running from the players, that a warlock has put on it. */
+  weak: number;
+  dread: number;
   /** A boss below half health. */
   enraged: boolean;
   /** How fast it goes in the jump it is about to make, which depends on how far off you are. */
@@ -343,7 +365,7 @@ export interface PuzzleState {
 /** Ground that does something to whoever stands on it. */
 export interface Patch {
   id: number;
-  kind: 'fire' | 'ice' | 'holy';
+  kind: 'fire' | 'ice' | 'holy' | 'rain' | 'snare';
   x: number;
   y: number;
   r: number;
@@ -357,7 +379,7 @@ export interface Patch {
 /** What did the damage: a plain blow, a heavy one, a skill, one of the powers, or anything else. */
 export type How = 'strike' | 'heavy' | 'skill' | 'power' | 'other';
 /** What it was made of, for powers. */
-export type Element = 'fire' | 'cold' | 'blood' | 'storm' | 'holy';
+export type Element = 'fire' | 'cold' | 'blood' | 'storm' | 'holy' | 'shadow';
 
 export interface Chest {
   id: number;
@@ -414,6 +436,8 @@ export interface WorldState {
   puzzles: PuzzleState[];
   /** What foes have left behind. */
   drops: Drop[];
+  /** Flasks on the floor, and when each came to be there. */
+  phials: { id: number; x: number; y: number; tick: number }[];
   /** Seeds what they leave, apart from `rng` so that luck and tactics do not sway each other. */
   fortune: number;
   nextItem: number;
@@ -450,6 +474,11 @@ export type SimEvent =
   /** A skill has gone out, and struck so many; a smite has met the ground. */
   | { type: 'skill'; actorId: number; struck: number }
   | { type: 'smite'; actorId: number; x: number; y: number }
+  /** An ability is begun, and a moment later goes off: where, and how far it reaches. */
+  | { type: 'readied'; actorId: number; kind: AbilityKind }
+  | { type: 'ability'; actorId: number; kind: AbilityKind; x: number; y: number; r: number; dir: number }
+  /** A snare has shut on someone. */
+  | { type: 'snapped'; x: number; y: number }
   | { type: 'shot'; actorId: number; kind: Bolt['kind']; heavy: boolean; x: number; y: number; dir: number }
   /** A ball of fire going off, a ring of cold, a circle of prayer. */
   | { type: 'blast' | 'ward' | 'prayer'; actorId: number; x: number; y: number; r: number }
@@ -470,7 +499,10 @@ export type SimEvent =
   | { type: 'patch'; kind: Patch['kind']; x: number; y: number; r: number }
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }
-  | { type: 'roomCleared'; roomId: number }
+  /** mends: the share of their health that everyone standing got back for it. */
+  | { type: 'roomCleared'; roomId: number; mends: number }
+  /** Someone has picked a flask up off the floor. */
+  | { type: 'flask'; actorId: number; x: number; y: number }
   /** The bars come down, and go up again. */
   | { type: 'locked' | 'unlocked'; roomId: number }
   /** The last room anyone could find has been found. */
@@ -484,7 +516,7 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
   | { type: 'revived'; actorId: number; by: number }
   | { type: 'stone'; actorId: number }
   /** Coins in everyone's purse, from a foe or a chest; something bought; someone cursed, or free of it. */

@@ -24,6 +24,7 @@ export function cleanInput(raw: unknown, facing: number): PlayerInput {
     block: i.block === true,
     dodge: i.dodge === true,
     drink: i.drink === true,
+    ability: i.ability === true,
     use: i.use === true,
     choose: i.choose === 0 || i.choose === 1 || i.choose === 2 || i.choose === 3 ? i.choose : -1,
     order: cleanOrder(i.order),

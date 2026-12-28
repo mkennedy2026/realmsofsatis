@@ -85,7 +85,7 @@ describe('barrels and boxes', () => {
       for (const prop of sim.map.dungeon.props) {
         if (prop.kind !== 'barrel' && prop.kind !== 'crate') continue;
         const events: SimEvent[] = [];
-        const before = { coins: me.coins, flasks: me.flasks };
+        const [flasks, lying] = [me.flasks, sim.state.phials.length];
         Object.assign(me, { x: prop.x - 0.8, y: prop.y, facing: 0 });
         strikeThings(me, 1, 1, { state: sim.state, map: sim.map, events, wake: () => {} });
         for (const e of events) {
@@ -96,7 +96,8 @@ describe('barrels and boxes', () => {
         const coins = events.filter((e) => e.type === 'coins');
         for (const c of coins) expect((c as { amount: number }).amount).toBeGreaterThanOrEqual(5);
         for (const c of coins) expect((c as { amount: number }).amount).toBeLessThanOrEqual(10);
-        expect(me.flasks).toBeGreaterThanOrEqual(before.flasks);
+        expect(me.flasks, 'into nobody\'s hand').toBe(flasks);
+        expect(sim.state.phials.length - lying).toBe(events.filter((e) => e.type === 'smashed' && e.found === 'flask').length);
         expect((sim.map.propsAt(Math.floor(prop.x), Math.floor(prop.y)) ?? []).some((c) => c.x === prop.x && c.y === prop.y)).toBe(false);
       }
     }
@@ -113,7 +114,7 @@ describe('a held blow', () => {
     const sim = new Simulation(dungeonOf(1), 1, 'knight', 1);
     sim.addPlayer('p', 'knight');
     const me = () => sim.state.players[0];
-    const hold = { moveX: 0, moveY: 0, aim: 0, attack: true, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
+    const hold = { moveX: 0, moveY: 0, aim: 0, attack: true, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
     const seen: number[] = [];
     let ticks = 0;
     do {

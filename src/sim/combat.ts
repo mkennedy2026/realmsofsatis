@@ -3,19 +3,24 @@ import { knock, setAction, stagger } from './actor';
 import type { PowerId } from './data/boons';
 import type { AttackDef, SkillDef } from './data/classes';
 import { ENEMIES } from './data/enemies';
+import type { SkillId } from './data/skills';
+import { knows } from './build';
 import { kitOf } from './items';
 import { TAU, angleDiff, dist } from './math';
 import type { Actor, Element, EnemyState, Entity, How, PlayerState, SimEvent } from './types';
 
 /** Seconds for which someone who has been struck will follow whoever did it anywhere. */
 const GRUDGE = 6;
+/** What an archer calls a long shot, in metres. */
+const FAR = 7;
 
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
 export function attackOf(e: Entity): AttackDef {
   if (e.kind === 'enemy') return ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack;
   const def = kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'];
-  return e.heavy && e.boons.includes('whirl') ? { ...def, arc: TAU } : def;
+  if (e.heavy) return e.boons.includes('whirl') ? { ...def, arc: TAU } : def;
+  return e.combo % 3 === 0 && knows(e, 'k_third') ? { ...def, reach: def.reach * 1.33 } : def;
 }
 
 export function attackDuration(def: AttackDef): number {
@@ -54,7 +59,12 @@ export function anchorAt(e: Actor, def: AttackDef, t: number): { x: number; y: n
 /** Mid-roll, blows pass over. */
 export function untouchable(e: Entity): boolean {
   if (hidden(e)) return true;
-  if (e.kind !== 'player' || e.action !== 'roll') return false;
+  if (e.kind !== 'player') return false;
+  if (e.action === 'ability') {
+    const dash = kitOf(e).ability?.dash;
+    return !!dash?.safe && e.actionTime >= dash.from && e.actionTime <= dash.to;
+  }
+  if (e.action !== 'roll') return false;
   const { safeFrom, safeTo } = kitOf(e).roll;
   return e.actionTime >= safeFrom && e.actionTime <= safeTo;
 }
@@ -94,15 +104,15 @@ export function hurt(target: Entity, damage: number, dir: number, push: number, 
 }
 
 /** What a power does to a foe: armour is no help against it, and it does not push. */
-export function harm(target: EnemyState, amount: number, by: number, element: Element, events: SimEvent[], dir = 0): void {
+export function harm(target: EnemyState, amount: number, by: number, element: Element | undefined, events: SimEvent[], dir = 0): void {
   if (target.action === 'dead' || hidden(target)) return;
   if (target.targetId === null && by >= 0) target.targetId = by;
   target.grudge = GRUDGE;
-  wound(target, amount, by, dir, false, events, { how: 'power', element });
+  wound(target, amount, by, dir, false, events, { how: 'power', ...(element ? { element } : {}) });
 }
 
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }): void {
-  if (target.kind === 'player') amount *= kitOf(target).taken * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
+  if (target.kind === 'player') amount *= kitOf(target).taken * target.cover * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
   else if (target.warded) amount *= 0.5;
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
@@ -154,7 +164,8 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   const how: How = bolt ? (bolt.how ?? 'other') : attacker.kind === 'player' && !attacker.heavy ? 'strike' : 'heavy';
 
   if (target.kind === 'player') {
-    const damage = def.damage * (attacker.kind === 'enemy' ? attacker.might : 1);
+    let damage = def.damage;
+    if (attacker.kind === 'enemy') damage *= attacker.might * (attacker.weak > 0 ? 0.85 : 1) * (attacker.chill > 0 && knows(target, 'm_numb') ? 0.85 : 1);
     const cls = kitOf(target);
     const facingIt = Math.abs(angleDiff(dir + Math.PI, target.facing)) <= cls.shieldArc / 2;
     if (target.action === 'block' && facingIt) {
@@ -170,11 +181,11 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
       knock(target, dir, def.knockback * (broken ? 0.8 : 0.35));
       if (broken) {
         target.stamina = 0;
-        stagger(target, 0.75);
+        stagger(target, knows(target, 'k_rise') ? 0.38 : 0.75);
         wound(target, damage * 0.4, attacker.id, dir, false, events, { how });
         if (target.hp <= 0) setAction(target, 'dead');
       } else if (attacker.kind === 'enemy' && !bolt) {
-        attacker.poise += 10; // the blade jars against the shield
+        attacker.poise += knows(target, 'p_rebuke') ? 30 : 10; // the blade jars against the shield
       }
       return 'blocked';
     }
@@ -182,7 +193,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     wound(target, damage, attacker.id, dir, false, events, { how });
     if (target.hp <= 0) return 'landed';
     if (def.heavy) stagger(target, 0.35);
-    else if (target.action === 'drink') setAction(target, 'idle'); // knocked from your lips
+    else if (target.action === 'drink' && !knows(target, 'p_quiet')) setAction(target, 'idle'); // knocked from your lips
     return 'landed';
   }
 
@@ -209,6 +220,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     if (attacker.boons.includes('riposte') && target.action === 'stagger') damage *= 1.25;
     if (how === 'strike') third = ++attacker.tally % 3 === 0;
     if (how !== 'other' && how !== 'power') damage = empowered(damage, attacker, target, how, third);
+    if (def.ranged && how !== 'skill' && knows(attacker, 'a_long') && dist(attacker.x, attacker.y, target.x, target.y) >= FAR) damage *= 1.15;
     if (bonus) damage *= bonus;
   }
   wound(target, damage, attacker.id, dir, armored, events, { how, ...(third ? { third } : {}) });
@@ -216,10 +228,11 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 3 : 0));
     return 'landed';
   }
-  target.poise += def.poise * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);
+  const mastered = (id: SkillId): boolean => attacker.kind === 'player' && how === 'heavy' && knows(attacker, id);
+  target.poise += def.poise * (mastered('k_challenge') ? 1.25 : 1) * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);
   if (target.poise >= enemy.poise && target.action !== 'roar') {
     target.poise = 0;
-    stagger(target, enemy.stagger);
+    stagger(target, enemy.stagger * (mastered('p_ringing') ? 1.4 : 1));
   }
   return 'landed';
 }

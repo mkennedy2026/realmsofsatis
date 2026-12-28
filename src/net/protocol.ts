@@ -1,4 +1,5 @@
 /** What passes between the host program and the browsers playing on it. */
+import type { Character, Training } from '../meta/characters';
 import type { DifficultyId } from '../sim/data/difficulty';
 import type { ClassId, Gear, PlayerId, PlayerInput, SimEvent, WorldState } from '../sim/types';
 import type { Unlocked } from '../sim/world';
@@ -27,6 +28,10 @@ export type ToHost =
   | { t: 'save'; profile: unknown }
   | ({ t: 'hello'; version: string; token: string; hostKey?: string } & Loadout)
   | ({ t: 'loadout' } & Loadout)
+  /** In the camp: something learned, or all of it forgotten. The host does it if it may be done, and answers with the record either way. */
+  | { t: 'train'; classId: ClassId; order: Training }
+  /** What a save code says each class has learned, to stand in place of what the host has. Only ever sent when the player has said so. */
+  | { t: 'restore'; characters: unknown }
   | { t: 'input'; seq: number; input: PlayerInput }
   /** A guest steps into a run that is already under way. */
   | { t: 'enter' }
@@ -39,6 +44,7 @@ export interface Member {
   name: string;
   classId: ClassId;
   host: boolean;
+  level: number;
 }
 
 export type Refusal = 'name' | 'password' | 'short' | 'taken' | 'unknown' | 'playing' | 'often';
@@ -46,6 +52,8 @@ export type Refusal = 'name' | 'password' | 'short' | 'taken' | 'unknown' | 'pla
 export type ToPlayer =
   | { t: 'signed'; name: string; key: string; profile: unknown }
   | { t: 'unsigned'; why: Refusal }
+  /** What each of your classes has learned, as the host has it; how much experience the run had given when you came into it, and how much of it is already in the record. */
+  | { t: 'record'; characters: Character[]; from: number; at: number }
   | { t: 'welcome'; id: PlayerId; host: boolean }
   | { t: 'refused'; why: 'full' | 'version' }
   /** A dungeon to stand in, and everything in it. */

@@ -50,7 +50,7 @@ const LIST: BoonDef[] = [
   gift('lungs', "Diver's Lungs", '20 more stamina.'),
   gift('edge', 'Whetted Edge', 'Everything you strike with does 10% more damage.'),
   gift('timing', 'Steady Hand', 'Parrying is a little easier to time.'),
-  gift('flask', 'Spare Flask', 'One more flask, or prayer.'),
+  gift('flask', 'Spare Flask', 'Carry one more flask, or prayer, and have one now.'),
   gift('brew', 'Strong Rum', 'Flasks and prayers heal a quarter as much again.'),
   gift('boots', "Deckhand's Boots", 'Getting out of the way costs less stamina.'),
   gift('plate', 'Riveted Plate', 'You take 8% less damage.'),

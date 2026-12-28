@@ -9,6 +9,8 @@ import { BAG } from '../src/sim/gear';
 import { kitOf, statOf } from '../src/sim/items';
 import { distanceTo, FRAGMENTS } from '../src/sim/loot';
 import { GIRTH, usable as forMe } from '../src/sim/things';
+import { readyTime } from '../src/sim/player';
+import { MOST } from '../src/sim/servants';
 import { Nav } from '../src/sim/nav';
 import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
@@ -54,11 +56,14 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
   /** The chest it is on its way to. */
   let aim: Chest | undefined;
 
-  return (): PlayerInput => {
+  /** Walking and getting nowhere, wedged in some corner: for how long, and for how long yet to back out of it. */
+  const jam = { x: 0, y: 0, way: NaN, still: 0, out: 0 };
+  const play = (): PlayerInput => {
     const me = sim.state.players.find((p) => p.playerId === playerId)!;
     const input: PlayerInput = { ...NO_INPUT, aim: me.facing };
     const cls = kitOf(me);
-    const { roll: rolling, chargeTime, parryWindow, parryWindowHeavy } = cls;
+    const { roll: rolling, parryWindow, parryWindowHeavy } = cls;
+    const chargeTime = readyTime(me);
     const block = skill.block !== false && cls.shieldArc > 0;
     const parry = skill.parry === true && cls.shieldArc > 0;
     const { state } = sim;
@@ -176,6 +181,25 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       return input;
     }
 
+    // The ability, whenever it would do some good. It is not worth the last of the breath a dodge would take.
+    const able = cls.ability;
+    if (able && me.abilityRest <= 0 && !me.abilityHeld && me.stamina > able.stamina + (able.stamina ? 20 : 0) && me.action !== 'attack' && me.action !== 'roll' && me.action !== 'skill') {
+      const seenBy = foes.filter((e) => sim.map.lineOfSight(me.x, me.y, e.x, e.y));
+      const within = (r: number) => seenBy.filter((e) => gapTo(e) - e.radius < r).length;
+      const first = seenBy.sort((a, b) => gapTo(a) - gapTo(b))[0];
+      const worth = {
+        rush: within(3.2) > 0, thrust: within(2.6) > 0, judge: seenBy.some((e) => Math.abs(gapTo(e) - 3) < 1.2), shout: within(5) > 0 && me.stamina < 45, shelter: within(3.5) > 1 || (within(3.5) > 0 && me.hp < me.maxHp * 0.6),
+        hands: me.hp < me.maxHp * 0.6 && within(2.5) === 0, flame: within(2.6) > 0, freeze: within(3) > 0, step: within(1.8) > 1 && me.hp < me.maxHp * 0.6, rain: within(8) > 0, spring: within(2.6) > 0, snare: within(4) > 0,
+        frenzy: within(7) > 0, harvest: within(3) > 1 || (within(3) > 0 && me.hp < me.maxHp * 0.7), dread: within(3.6) > 1,
+      }[able.kind];
+      if (worth) {
+        if (first) input.aim = Math.atan2(first.y - me.y, first.x - me.x);
+        if (able.kind === 'step' && first) go(open([input.aim + Math.PI, input.aim + 2.2, input.aim - 2.2]));
+        input.ability = true;
+        return input;
+      }
+    }
+
     /** Walks to a place, minding the spikes and rolling under the blades. */
     const travel = (x: number, y: number) => {
       const to = nav.clearPath(me.x, me.y, x, y, me.radius) ? { x, y } : (nav.waypoint(me.x, me.y, x, y) ?? { x, y });
@@ -221,6 +245,12 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         if (gap > Math.min(reach, 0.9)) travel(x, y);
         return input;
       };
+      const phial = me.flasks < me.flaskCap && state.phials.filter((o) => gapTo(o) < 14 && (tried.get(-1e6 - o.id) ?? 0) < 600).sort((a, b) => gapTo(a) - gapTo(b))[0];
+      if (phial) {
+        tried.set(-1e6 - phial.id, (tried.get(-1e6 - phial.id) ?? 0) + 1);
+        travel(phial.x, phial.y);
+        return input;
+      }
       const find = loot && me.bag.length < BAG && state.drops.filter((d) => gapTo(d) < 9 && (tried.get(d.item.id) ?? 0) < 600).sort((a, b) => gapTo(a) - gapTo(b))[0];
       if (find) {
         tried.set(find.item.id, (tried.get(find.item.id) ?? 0) + 1);
@@ -245,6 +275,8 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       if (chest) {
         const puzzle = sim.dungeon.puzzles.find((q) => q.roomId === chest.roomId && !state.puzzles[q.id].solved);
         const guard = standing(chest.roomId);
+        // One of a party sees to it, and the rest keep out from under their feet.
+        if (puzzle && !guard && state.players.find((p) => p.action !== 'dead') !== me) return input;
         // Only from inside the room: from next door it would steer at the thing through the wall.
         // Most puzzles are worked only from inside their room (from next door it would steer at things through the wall), but the skulls and the bells send you elsewhere.
         const room = puzzle && sim.dungeon.rooms[puzzle.roomId];
@@ -281,6 +313,11 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
 
     // With a bow or a staff: hold off, keep shooting, and throw back whoever gets too close.
     if (cls.attack.ranged) {
+      // A warlock wants company before anything else.
+      if (cls.skill!.weapon === 'raise' && me.skillRest <= 0 && me.stamina > cls.skill!.stamina && me.action !== 'attack' && state.servants.filter((e) => e.owner === me.id && e.action !== 'dead').length < MOST) {
+        input.block = !me.blockHeld;
+        return input;
+      }
       const crowd = foes.filter((e) => gapTo(e) - e.radius < cls.skill!.reach * 0.85 && e.action !== 'stagger');
       if (crowd.length && me.skillRest <= 0 && me.stamina > cls.skill!.stamina && me.action !== 'attack') {
         const first = crowd[0];
@@ -290,7 +327,7 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
       }
       // A boss mends for as long as nobody has come in to him, so shooting from the passage is no use.
       const den = sim.dungeon.rooms[goal.roomId];
-      const outside = ENEMIES[goal.type].boss && !inRoom(den, me.x, me.y, 0.8);
+      const outside = ENEMIES[goal.type].boss && !inRoom(den, me.x, me.y, 0.8) && inRoom(den, goal.x, goal.y);
       const clearShot = !outside && sim.map.clearShot(me.x, me.y, goal.x, goal.y);
       if (clearShot && d < cls.attack.reach - 1.5) {
         [input.moveX, input.moveY] = [0, 0];
@@ -310,6 +347,16 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     if (me.action === 'charge') input.attack = me.actionTime < chargeTime + 0.05;
     else if (me.action === 'attack') input.attack = worth && me.mayCharge;
     else if (close && me.stamina > 24) input.attack = true;
+    return input;
+  };
+  return () => {
+    const input = play();
+    const me = sim.state.players.find((p) => p.playerId === playerId)!;
+    const going = (input.moveX || input.moveY) && (me.action === 'idle' || me.action === 'move');
+    jam.still = going && Math.hypot(me.x - jam.x, me.y - jam.y) < 0.004 ? jam.still + 1 : 0;
+    [jam.x, jam.y] = [me.x, me.y];
+    if (jam.still > 40) [jam.way, jam.out, jam.still] = [Math.atan2(input.moveY, input.moveX) + Math.PI + 1.2 * Math.sin(sim.state.tick), 30, 0];
+    if (jam.out-- > 0) [input.moveX, input.moveY] = [Math.cos(jam.way), Math.sin(jam.way)];
     return input;
   };
 }

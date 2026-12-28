@@ -224,6 +224,7 @@ export class Effects {
         if (ev.type === 'spoils' && (ev.item.rarity === 'rare' || ev.item.rarity === 'legendary')) specks.burst('motes', 26, ev.x, 0.4, ev.y);
         return;
       case 'taken':
+      case 'flask':
         return void specks.burst('motes', 8, ev.x, 0.15, ev.y);
       case 'mimic':
         specks.burst('dust', 18, ev.x, 0.2, ev.y, undefined, 2.6);
@@ -250,12 +251,23 @@ export class Effects {
         }
         return;
       }
+      case 'readied': {
+        const who = find(ev.actorId);
+        if (who && (ev.kind === 'step' || ev.kind === 'spring' || ev.kind === 'rush')) specks.burst(ev.kind === 'step' ? 'fog' : 'dust', 12, who.x, ev.kind === 'step' ? 0.8 : 0.08, who.y);
+        return;
+      }
+      case 'ability':
+        return this.ability(ev, find(ev.actorId));
+      case 'snapped':
+        specks.burst('sparks', 16, ev.x, 0.2, ev.y);
+        specks.burst('blood', 12, ev.x, 0.3, ev.y);
+        return void specks.burst('dust', 8, ev.x, 0.1, ev.y);
       case 'spark':
         return this.lightning(ev.x, ev.y, ev.toX, ev.toY);
       case 'burst':
         return this.burst(ev);
       case 'patch':
-        return void specks.burst(ev.kind === 'fire' ? 'blaze' : ev.kind === 'ice' ? 'frost' : 'motes', 14, ev.x, 0.2, ev.y, undefined, ev.r * 2);
+        return void specks.burst(ev.kind === 'fire' ? 'blaze' : ev.kind === 'ice' ? 'frost' : ev.kind === 'holy' ? 'motes' : 'dust', ev.kind === 'snare' ? 4 : 14, ev.x, 0.2, ev.y, undefined, ev.r * 2);
       case 'relic':
       case 'solved':
         specks.burst('motes', ev.type === 'solved' ? 50 : 28, ev.x, 0.6, ev.y, undefined, 1.8);
@@ -342,6 +354,69 @@ export class Effects {
     }
   }
 
+  /** An ability going off. Those that are mostly a movement say enough by themselves. */
+  private ability({ kind, x, y, r, dir }: Extract<SimEvent, { type: 'ability' }>, who?: Entity): void {
+    const { specks } = this;
+    switch (kind) {
+      case 'judge':
+        specks.burst('motes', 44, x, 0.4, y, undefined, r * 1.5);
+        specks.burst('stones', 14, x, 0.1, y);
+        specks.burst('dust', 14, x, 0.1, y, undefined, 3);
+        this.wave(x, y, r, GOLD, 0.42, 0.45, 0.08);
+        if (!this.wet({ x, y })) this.stains.add('cracks', x, y, Math.random() * 6, 1.9, 0.8);
+        return this.flash(x, 1.1, y, GOLD, 320, 8, 0.5);
+      case 'shout':
+        // The breath of it: dust driven off the floor all round him, and after it a warmer light.
+        for (let i = 0; i < 20; i++) specks.burst('dust', 2, x + Math.cos(i * 0.314) * 0.7, 0.08, y + Math.sin(i * 0.314) * 0.7, i * 0.314, 3.2);
+        this.flash(x, 1.7, y, [1, 0.78, 0.5], 150, 7, 0.6);
+        return this.wave(x, y, r * 0.6, [0.8, 0.68, 0.48], 0.4, 0.6, 0.07);
+      case 'shelter':
+        specks.burst('motes', 30, x, 0.6, y, undefined, r * 1.2);
+        this.wave(x, y, r, GOLD, 0.35, 0.6, 0.08);
+        return this.flash(x, 1.4, y, GOLD, 180, 8, 0.7);
+      case 'hands':
+        specks.burst('motes', 34, x, 0.8, y, undefined, 1.3);
+        this.halo(x, 1, y, 0.9, GOLD, 0.5);
+        return this.flash(x, 1.3, y, GOLD, 160, 5, 0.8);
+      case 'flame':
+        // Over the whole of the arc, thickest close to the hands.
+        for (let i = 0; i < 11; i++) {
+          const a = dir + ((i % 5) / 4 - 0.5) * 1.75;
+          const far = 0.8 + (r - 0.9) * (i / 10);
+          specks.burst('blaze', 7, x + Math.cos(a) * far, 0.8, y + Math.sin(a) * far, a, 1.4);
+          if (i % 3 === 0) specks.burst('embers', 5, x + Math.cos(a) * far, 0.6, y + Math.sin(a) * far, undefined, 2);
+        }
+        this.scorch(x + Math.cos(dir) * r * 0.6, y + Math.sin(dir) * r * 0.6, 1.1);
+        return this.flash(x + Math.cos(dir) * 1.5, 1, y + Math.sin(dir) * 1.5, FIRE, 380, 8, 0.4);
+      case 'freeze':
+        specks.burst('frost', 80, x, 0.5, y, undefined, 1.4);
+        specks.burst('fog', 18, x, 0.3, y, undefined, 3);
+        this.wave(x, y, r, COLD, 0.45, 0.5, 0.1);
+        return this.flash(x, 1, y, COLD, 260, 8, 0.5);
+      case 'frenzy':
+        specks.burst('gloom', 30, x, 0.8, y);
+        return this.flash(x, 1.2, y, SHADOW, 160, 6, 0.4);
+      case 'harvest':
+        // Drawn in, not thrown out: it starts at the rim.
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          const far = r * (0.55 + 0.45 * Math.random());
+          specks.burst('gloom', 3, x + Math.cos(a) * far, 0.7, y + Math.sin(a) * far, a + Math.PI, 0.6);
+        }
+        this.wave(x, y, r, SHADOW, 0.35, 0.45, 0.08);
+        return this.flash(x, 1, y, SHADOW, 240, 7, 0.5);
+      case 'dread':
+        specks.burst('soot', 16, x, 0.8, y, undefined, 3);
+        specks.burst('gloom', 40, x, 0.8, y, undefined, 2.4);
+        this.wave(x, y, r, SHADOW, 0.4, 0.6, 0.1);
+        return this.flash(x, 1.4, y, SHADOW, 260, 8, 0.6);
+      case 'rush':
+      case 'thrust':
+        return void specks.burst('dust', 8, x, 0.08, y, who ? dir + Math.PI : undefined, 1.4);
+      default:
+    }
+  }
+
   private burst(ev: Extract<SimEvent, { type: 'burst' }>): void {
     const { specks } = this;
     const { x, y, r } = ev;
@@ -371,7 +446,7 @@ export class Effects {
 
   /** What a power leaves on whoever it touches: a few marks of its own kind, and no more, because it may touch them often. */
   private touch(element: Element, x: number, y: number): void {
-    const kind = ({ fire: 'blaze', cold: 'frost', blood: 'blood', storm: 'sparks', holy: 'motes' } as const)[element];
+    const kind = ({ fire: 'blaze', cold: 'frost', blood: 'blood', storm: 'sparks', holy: 'motes', shadow: 'gloom' } as const)[element];
     this.specks.burst(kind, element === 'fire' ? 3 : 7, x, CHEST, y);
   }
 

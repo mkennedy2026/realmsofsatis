@@ -596,7 +596,7 @@ describe('fighting', () => {
     expect(damage(Math.PI)).toBeLessThan(damage(0));
   });
 
-  it('clearing a room heals the knight and ends the game when nothing is left', () => {
+  it('clearing an ordinary room mends nobody, and ends the game when nothing is left', () => {
     const sim = new Simulation(arena({ type: 'skeleton', x: 11.1, y: 10 }));
     const p = sim.addPlayer('p1');
     p.hp = 40;
@@ -604,7 +604,7 @@ describe('fighting', () => {
     sim.state.enemies[0].cooldown = 99;
     const events = run(sim, 0.5, tap({ ...still(0), attack: true }));
     expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['death', 'roomCleared', 'victory']));
-    expect(p.hp).toBeGreaterThan(40);
+    expect(p.hp).toBe(40);
   });
 });
 

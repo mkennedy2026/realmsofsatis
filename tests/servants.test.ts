@@ -77,6 +77,22 @@ describe('the warlock', () => {
     expect(Math.hypot(s.x - p.x, s.y - p.y)).toBeLessThan(3);
   });
 
+  it('has them walk behind it without stopping and starting', () => {
+    const { sim, p } = arena('warlock');
+    raise(sim);
+    raise(sim);
+    const servants = sim.state.servants;
+    const turns = servants.map(() => 0);
+    let last = servants.map((e) => e.action);
+    const from = { x: p.x };
+    for (let i = 0; i < 240; i++) {
+      sim.step({ p1: { ...NO_INPUT, aim: 0, moveX: p.x > from.x + 6 ? 0 : 1 } });
+      servants.forEach((e, k) => (turns[k] += Number(e.action !== last[k])));
+      last = servants.map((e) => e.action);
+    }
+    for (const n of turns) expect(n).toBeLessThanOrEqual(6);
+  });
+
   it('has its servants fight what has noticed the party', () => {
     const { sim, foes } = arena('warlock', [['skeleton', 4]]);
     freeze(foes);

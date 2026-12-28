@@ -96,6 +96,8 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   // Time itself goes slower for the chilled, so that steps, swings and pauses all drag alike.
   const cold = e.chill > 0 ? (def.boss ? CHILLED_BOSS : CHILLED) : 1;
   e.chill = Math.max(0, e.chill - given.dt);
+  e.weak = Math.max(0, e.weak - given.dt);
+  e.dread = Math.max(0, e.dread - given.dt);
   const { mod } = given.map.dungeon.rooms[e.roomId];
   const quick = (e.elite === 'swift' ? SWIFT : 1) * (mod === 'frenzied' ? FRENZIED : 1) * (e.type === 'twin' && e.enraged ? BEREFT : 1);
   const pace = cold * quick;
@@ -127,6 +129,8 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
     if (e.actionTime < e.staggerFor) return;
     setAction(e, 'idle');
   }
+
+  if (e.dread > 0) return cower(e, def, ctx);
 
   let target = preyFor(e, ctx).find((p) => p.id === e.targetId && p.action !== 'dead') ?? null;
   if (!target) {
@@ -174,6 +178,16 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   if (def.style === 'skirmish' && runToFriends(e, def, foe, ctx)) return;
   if (tryTrick(e, def, foe, ctx)) return;
   closeIn(e, def, foe, ctx);
+}
+
+/** Whatever it was about, it forgets it, and gets as far from the nearest player as it can. */
+function cower(e: EnemyState, def: EnemyDef, ctx: AiContext): void {
+  const [near] = ctx.state.players.filter((p) => p.action !== 'dead').sort((a, b) => dist(a.x, a.y, e.x, e.y) - dist(b.x, b.y, e.x, e.y));
+  if (!near) return;
+  const away = Math.atan2(e.y - near.y, e.x - near.x);
+  // Up against a wall it slides along it.
+  const way = ctx.map.isFree(e.x + Math.cos(away) * 0.6, e.y + Math.sin(away) * 0.6, e.radius) ? away : away + e.strafe * 1.3;
+  step(e, def, ctx, { x: Math.cos(way), y: Math.sin(way) }, def.speed * 1.15, null);
 }
 
 /** The one he is fighting, how far off, in what direction, and whether he can see them. */

@@ -37,6 +37,7 @@ export const KINDS = {
   splinters: { speed: [0.6, 3], up: [0.8, 3], spread: ALL, fall: 9.8, drag: 0.4, life: [0.5, 1.1], size: [0.04, 0.035], alpha: [1, 1], tones: tones(0x8a6238, 0x5e4024, 0xa67f50), drawn: 0.03, about: [0.2, 0.2] },
   dust: { speed: [0.15, 0.95], up: [0.05, 0.5], spread: ALL, fall: -0.1, drag: 2.2, life: [0.5, 1.2], size: [0.22, 0.75], alpha: [0.42, 0], tones: tones(0x8a7d6a, 0x6c6152), smoke: true, about: [0.12, 0.08] },
   motes: { speed: [0.05, 0.5], up: [0.35, 1.3], spread: ALL, fall: -0.3, drag: 0.8, life: [0.5, 1.2], size: [0.05, 0.012], alpha: [0.95, 0], tones: tones(0xffd98a, 0xe89a4a, 0xffe9b8), glow: true, about: [0.28, 0.35] },
+  gloom: { speed: [0.1, 0.9], up: [0.2, 1.1], spread: ALL, fall: -0.2, drag: 1.2, life: [0.4, 1], size: [0.07, 0.015], alpha: [0.9, 0], tones: tones(0x8a4fd0, 0x54308a, 0xb48af0), glow: true, about: [0.3, 0.35] },
   embers: { speed: [0.05, 0.4], up: [0.5, 1.7], spread: ALL, fall: -0.5, drag: 0.7, life: [0.5, 1.5], size: [0.04, 0.01], alpha: [1, 0], tones: tones(0xffb060, 0xff7a2c, 0xffd48a), glow: true, about: [0.3, 0.2] },
   blaze: { speed: [0.3, 3.2], up: [0.3, 2.6], spread: ALL, fall: -1.4, drag: 3, life: [0.2, 0.6], size: [0.2, 0.05], alpha: [0.75, 0], tones: tones(0xffc070, 0xe8701c, 0xa83410), glow: true, smoke: true, about: [0.12, 0.12] },
   soot: { speed: [0.2, 1.4], up: [0.5, 1.6], spread: ALL, fall: -0.5, drag: 1.8, life: [0.7, 1.7], size: [0.3, 1.1], alpha: [0.5, 0], tones: tones(0x1c1612, 0x2b221b), smoke: true, about: [0.2, 0.2] },

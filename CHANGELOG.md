@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14.0 (2026-12-28)
+
+- Skills. Each level gives a point to spend at the camp. Every class has three branches of six skills: small gains, skills that change how a fight goes, and three abilities. Points can all be taken back at the camp, at no cost.
+- Abilities. One of them goes on a button of its own: `R`, or its own button on a touch screen. There are fifteen, three for each class, each with its own look and sound.
+- Games on a host now give experience, to everyone who went in, whether they stood or fell. The host keeps the record of it. Leaving, coming back, or the host stopping loses nothing and pays nobody twice.
+- Levels show beside each name in a party, and on the portraits. Save codes carry skills, and old codes still work.
+- Flasks now drop on the floor from barrels, boxes and some chests, and are picked up by walking over them. You can carry three at first. The Flask Belt and the Padded Satchel, at the camp, each make room for one more, and so does the Spare Flask gift.
+- Ordinary rooms no longer give health back when cleared. A lesser boss gives back about a third, and a room that locks, has something odd about it or holds a stronger foe gives back a fifth.
+- The Warlock's skeletons walk smoothly beside their master, and keep apart from one another.
+- A fallen companion lying against a chest no longer keeps the others from opening it.
+- The pictures of the classes no longer show a piece of the one beside them.
+
 ## 1.13.0 (2026-12-28)
 
 - Each class now earns experience and rises in level, up to 20. It comes from foes, elites, bosses, new rooms, solved puzzles and seeing a run through.

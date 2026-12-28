@@ -1,4 +1,5 @@
 /** Whatever is used, bought or read, apart from chests and doors: relics, wares, altars, fountains, tablets and the trades of the camp. */
+import { roomForFlask } from './phials';
 import { BOONS } from './data/boons';
 import { HANDLED, handles } from './puzzles';
 import { ALTAR_TOLL, PRICES } from './data/coins';
@@ -66,10 +67,11 @@ export function stock(state: WorldState, roomId: number): void {
 
 function buy(t: Thing, p: PlayerState, events: SimEvent[]): void {
   const ware = t.ware!;
-  const no = (why: 'coins' | 'bag' | 'whole') => events.push({ type: 'denied', actorId: p.id, why });
+  const no = (why: 'coins' | 'bag' | 'whole' | 'flasks') => events.push({ type: 'denied', actorId: p.id, why });
   if (ware.kind === 'boon' && p.boons.includes(ware.id)) return void no('whole');
   if (p.coins < ware.price) return void no('coins');
   if (ware.kind === 'item' && p.bag.length >= BAG) return void no('bag');
+  if (ware.kind === 'flask' && !roomForFlask(p)) return void no('flasks');
   p.coins -= ware.price;
   t.ware = null;
   if (ware.kind === 'flask') p.flasks++;

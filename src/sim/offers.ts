@@ -57,7 +57,10 @@ export function take(p: PlayerState, id: BoonId): void {
     p.maxHp += 20;
     p.hp += 20;
   } else if (id === 'lungs') p.maxStamina += 20;
-  else if (id === 'flask') p.flasks += 1;
+  else if (id === 'flask') {
+    p.flaskCap += 1;
+    p.flasks += 1;
+  }
   else if (id === 'timing') p.parryEase *= 1.2;
 }
 

@@ -2,6 +2,8 @@
 import { setAction, walk } from './actor';
 import type { CollisionMap } from './collision';
 import { attackDuration, attackOf, attackPhase } from './combat';
+import { knows } from './build';
+import type { SkillId } from './data/skills';
 import { kitOf } from './items';
 import { flaskHeal, rollCost } from './loot';
 import { clamp } from './math';
@@ -15,6 +17,12 @@ export const HOLDING = 10;
 
 /** Pressing dodge this long before you are free to move still counts. */
 const DODGE_BUFFER = 0.18;
+
+/** The same for the ability. */
+const ABILITY_BUFFER = 0.2;
+
+/** Seconds a heavy blow must be held back before it is ready. */
+export const readyTime = (p: PlayerState): number => kitOf(p).chargeTime * (p.spans.k_riposte ? 0.5 : 1);
 
 /** How quickly the legs get up to speed and pull up, in metres a second each second: well under a tenth of a second from a stand. */
 const QUICKEN = 55;
@@ -39,6 +47,8 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   p.parryRest = Math.max(0, p.parryRest - dt);
   p.parried = Math.max(0, p.parried - dt);
   p.skillRest = Math.max(0, p.skillRest - dt);
+  p.abilityRest = Math.max(0, p.abilityRest - dt);
+  for (const id of Object.keys(p.spans) as SkillId[]) if ((p.spans[id]! -= dt) <= 0) delete p.spans[id];
   if (!input.block) p.parryArmed = false;
   else if (!p.blockHeld) p.parryArmed = true;
   p.blockHeld = input.block;
@@ -51,6 +61,8 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
 
   p.dodgeBuffer = input.dodge && !p.dodgeHeld ? DODGE_BUFFER : Math.max(0, p.dodgeBuffer - dt);
   p.dodgeHeld = input.dodge;
+  p.abilityBuffer = input.ability && !p.abilityHeld ? ABILITY_BUFFER : Math.max(0, p.abilityBuffer - dt);
+  p.abilityHeld = input.ability;
 
   if (p.action === 'roll') {
     const { roll } = cls;
@@ -73,10 +85,26 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     setAction(p, 'idle');
   }
 
+  const { ability } = cls;
+  if (p.action === 'ability') {
+    const { dash } = ability!;
+    if (dash && p.actionTime >= dash.from && p.actionTime < dash.to) {
+      const [cx, cy] = [Math.cos(p.rollDir), Math.sin(p.rollDir)];
+      map.move(p, cx * dash.speed * dt, cy * dash.speed * dt);
+      [p.vx, p.vy] = [cx * cls.speed * 0.5, cy * cls.speed * 0.5];
+    }
+    if (p.actionTime >= attackDuration(ability!)) setAction(p, 'idle');
+    else if (dash) {
+      p.moving = false;
+      return;
+    }
+  }
+
   const atk = attackOf(p);
   // You can break off a swing before the blade comes round, or after it has passed, but not while it bites.
   const committed = p.action === 'attack' && attackPhase(atk, p.actionTime).phase === 'active';
-  if (p.dodgeBuffer > 0 && !committed && p.stamina >= rollCost(p) * 0.6) {
+  // Nor is an ability to be got out of once it is under way.
+  if (p.dodgeBuffer > 0 && !committed && p.action !== 'ability' && p.stamina >= rollCost(p) * 0.6) {
     p.rollDir = input.moveX || input.moveY ? Math.atan2(input.moveY, input.moveX) : input.aim;
     p.facing = p.rollDir;
     p.dodgeBuffer = 0;
@@ -90,6 +118,27 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     return;
   }
 
+  // An ability may cut into anything a dodge may but a drink or a skill, and one that mends is not to be wasted on the whole.
+  const free = !committed && p.action !== 'ability' && p.action !== 'drink' && p.action !== 'skill';
+  if (ability && p.abilityBuffer > 0 && free && p.abilityRest <= 0 && p.stamina >= ability.stamina * 0.6 && (ability.kind !== 'hands' || p.hp < p.maxHp || needed)) {
+    p.abilityBuffer = 0;
+    p.attackQueued = false;
+    p.stamina = Math.max(0, p.stamina - ability.stamina);
+    if (ability.stamina) p.staminaDelay = 0.5;
+    p.abilityRest = ability.rest;
+    p.facing = input.aim;
+    // A long step goes the way they are walking, as any step does.
+    p.rollDir = ability.kind === 'step' && (input.moveX || input.moveY) ? Math.atan2(input.moveY, input.moveX) : input.aim + (ability.dash?.back ? Math.PI : 0);
+    if (ability.kind === 'step') p.facing = p.rollDir;
+    p.kx = p.ky = 0;
+    p.moving = false;
+    p.heavy = false;
+    p.struck = [];
+    setAction(p, 'ability');
+    events.push({ type: 'readied', actorId: p.id, kind: ability.kind });
+    return;
+  }
+
   if (p.action === 'drink') {
     if (!p.drunk && p.actionTime >= cls.flask.at) {
       const amount = Math.min(p.maxHp - p.hp, Math.round(p.maxHp * flaskHeal(p)));
@@ -99,7 +148,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
       events.push({ type: 'heal', actorId: p.id, amount });
     }
     if (p.actionTime >= cls.flask.duration) setAction(p, 'idle');
-  } else if (input.drink && !p.drinkHeld && p.flasks > 0 && (p.hp < p.maxHp || needed) && p.action !== 'attack' && p.action !== 'charge' && p.action !== 'skill') {
+  } else if (input.drink && !p.drinkHeld && p.flasks > 0 && (p.hp < p.maxHp || needed) && p.action !== 'attack' && p.action !== 'charge' && p.action !== 'skill' && p.action !== 'ability') {
     setAction(p, 'drink');
     p.drunk = false;
     p.attackQueued = false;
@@ -124,9 +173,10 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
 
   if (p.action === 'charge') {
     p.staminaDelay = Math.max(p.staminaDelay, 0.3);
-    const ready = p.actionTime >= cls.chargeTime;
-    if (ready && p.actionTime - dt < cls.chargeTime) events.push({ type: 'charged', actorId: p.id });
-    if (ready) p.stamina = Math.max(0, p.stamina - HOLDING * dt);
+    const full = readyTime(p);
+    const ready = p.actionTime >= full;
+    if (ready && p.actionTime - dt < full) events.push({ type: 'charged', actorId: p.id });
+    if (ready && !knows(p, 'a_steady')) p.stamina = Math.max(0, p.stamina - HOLDING * dt);
     if (input.block) setAction(p, 'idle'); // think better of it
     else if (ready && p.stamina <= 0) {
       setAction(p, 'idle'); // the arm gives out
@@ -144,7 +194,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   // An archer follows the mark until the string goes.
   const aiming = p.action === 'attack' && !!attackOf(p).ranged && p.actionTime < attackOf(p).windup;
   if (p.action === 'drink' || p.action === 'charge' || aiming) p.facing = input.aim;
-  else if (p.action !== 'attack' && p.action !== 'skill') {
+  else if (p.action !== 'attack' && p.action !== 'skill' && p.action !== 'ability') {
     p.facing = input.aim;
     // Behind a raised shield only a fresh press strikes; a button still down from before does not.
     const strike = pressed || p.attackQueued || (input.attack && !input.block);
@@ -158,10 +208,13 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
       p.attackQueued = false;
       p.struck = [];
       events.push({ type: 'swing', actorId: p.id, weapon: skill.weapon });
-    } else if (strike && p.stamina >= cls.attackStamina * 0.6) {
+    } else if (strike && (p.spans.m_free || p.stamina >= cls.attackStamina * 0.6)) {
       setAction(p, 'attack');
-      p.stamina = Math.max(0, p.stamina - cls.attackStamina);
-      p.staminaDelay = 0.45;
+      if (p.spans.m_free) delete p.spans.m_free;
+      else {
+        p.stamina = Math.max(0, p.stamina - cls.attackStamina);
+        p.staminaDelay = 0.45;
+      }
       p.attackQueued = false;
       p.combo++;
       p.heavy = false;
@@ -190,8 +243,8 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     mx /= length;
     my /= length;
   }
-  const speed = p.action === 'attack' || p.action === 'skill' ? cls.speed * 0.35 : p.action === 'drink' || p.action === 'charge' ? cls.speed * 0.32 : p.action === 'block' ? cls.blockSpeed : cls.speed;
-  const pace = speed * (p.fury > 0 ? 1.18 : 1) * (p.curse?.id === 'leaden' ? 0.84 : 1);
+  const speed = p.action === 'attack' || p.action === 'skill' || p.action === 'ability' ? cls.speed * (p.action === 'attack' && knows(p, 'a_run') ? 0.62 : 0.35) : p.action === 'drink' || p.action === 'charge' ? cls.speed * 0.32 : p.action === 'block' ? cls.blockSpeed : cls.speed;
+  const pace = speed * (p.fury > 0 ? 1.18 : 1) * (p.spans.a_slip ? 1.2 : 1) * (p.curse?.id === 'leaden' ? 0.84 : 1);
   stride(p, mx * pace, my * pace, dt);
   walk(p, map, p.vx, p.vy, dt);
   if (p.action === 'idle' || p.action === 'move') setAction(p, p.moving ? 'move' : 'idle');

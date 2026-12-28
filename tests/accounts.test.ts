@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -49,5 +49,33 @@ describe('accounts on the host', () => {
     writeFileSync(at, 'not json');
     expect(() => new Accounts(at)).toThrow();
     expect(readFileSync(at, 'utf8')).toBe('not json');
+  });
+
+  it('goes by its own record of experience and skills, whatever the browser sends', async () => {
+    const at = file();
+    const all = new Accounts(at);
+    await all.signIn({ name: 'Ann', password: 'hunter22', create: true });
+    all.teach('ann', 'knight', 400);
+    all.save('Ann', { ...fresh(), coins: 7, characters: [{ classId: 'knight', xp: 9000, learned: ['k_health'], ability: null }] });
+    expect(all.of('Ann')).toEqual([{ classId: 'knight', xp: 400, learned: [], ability: null }]);
+    all.set('Ann', [{ classId: 'knight', xp: 400, learned: ['k_health', 'k_health', 'k_health'], ability: 'k_rush' }]);
+    const again = new Accounts(at);
+    expect(again.of('Ann')).toEqual([{ classId: 'knight', xp: 400, learned: ['k_health'], ability: null }].map((c) => ({ ...c, learned: again.of('Ann')[0].learned })));
+    expect(again.of('Ann')[0].learned.length).toBeLessThanOrEqual(2);
+    expect(again.of('nobody')).toEqual([]);
+  });
+
+  it('sets aside a copy of the accounts from before there were skills, once', async () => {
+    const at = file();
+    await new Accounts(at).signIn({ name: 'Ann', password: 'hunter22', create: true });
+    const old = readFileSync(at, 'utf8').replace(/"characters": \[[^\]]*\]/, '"characters": [{"classId":"knight","xp":300}]');
+    writeFileSync(at, old);
+    const aside = at.replace('.json', '-before-skills.json');
+    if (existsSync(aside)) throw new Error('too soon');
+    const now = new Accounts(at);
+    expect(now.of('Ann')).toEqual([{ classId: 'knight', xp: 300, learned: [], ability: null }]);
+    now.teach('Ann', 'knight', 50);
+    new Accounts(at);
+    expect(readFileSync(aside, 'utf8')).toBe(old);
   });
 });

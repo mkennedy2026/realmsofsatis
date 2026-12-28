@@ -18,7 +18,9 @@ import type { EnemyState, Patch, PlayerState, SimEvent, WorldState } from './typ
 const BEAT = 0.5;
 const BURN = { damage: 2, seconds: 2.6 };
 const BLEED = { damage: 1, seconds: 4.2, most: 3 };
-const GROUND: Record<Patch['kind'], { damage: number; seconds: number }> = { fire: { damage: 3, seconds: 2.5 }, ice: { damage: 0, seconds: 3.5 }, holy: { damage: 3, seconds: 4 } };
+const GROUND: Record<Patch['kind'], { damage: number; seconds: number }> = { fire: { damage: 3, seconds: 2.5 }, ice: { damage: 0, seconds: 3.5 }, holy: { damage: 3, seconds: 4 }, rain: { damage: 8, seconds: 2.1 }, snare: { damage: 22, seconds: 25 } };
+/** Seconds a snare holds an ordinary foe, and a captain. */
+const HELD = { foe: 2.4, boss: 0.5 };
 /** Health a beat on holy ground gives back. */
 const MENDS = 1;
 const PATCHES = 24;
@@ -230,13 +232,22 @@ function wearOn(ctx: PowerContext): void {
     const bites = beat(patch.left, dt);
     patch.left -= dt;
     if (patch.left <= 0) return false;
-    if (!bites) return true;
     const by = playerOf(ctx, patch.by);
+    if (patch.kind === 'snare') {
+      // Its jaws shut on the first to tread there, and that is the end of it.
+      const [caught] = around(ctx, patch.x, patch.y, 0).filter((e) => dist(e.x, e.y, patch.x, patch.y) <= patch.r);
+      if (!caught || !by) return true;
+      events.push({ type: 'snapped', x: patch.x, y: patch.y });
+      harm(caught, GROUND.snare.damage, by.id, undefined, events);
+      if (standing(caught)) stagger(caught, ENEMIES[caught.type].boss ? HELD.boss : HELD.foe);
+      return false;
+    }
+    if (!bites) return true;
     if (patch.kind === 'holy') for (const p of state.players) if (dist(p.x, p.y, patch.x, patch.y) <= patch.r + p.radius) mend(p, MENDS, events);
     if (!by) return true;
     for (const e of around(ctx, patch.x, patch.y, patch.r)) {
       if (patch.kind === 'ice') chill(e, 1, by, ctx);
-      else harm(e, GROUND[patch.kind].damage, by.id, patch.kind, events);
+      else harm(e, GROUND[patch.kind].damage, by.id, patch.kind === 'rain' ? undefined : patch.kind, events);
       if (patch.kind === 'fire') ignite(e, by, ctx);
     }
     return true;

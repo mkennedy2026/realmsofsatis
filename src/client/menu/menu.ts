@@ -1,11 +1,13 @@
 /** The game's menus: title, pause, the inventory, the camp where coins are spent, the choice of a gift or a power, what is written on a scroll or a tablet, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
+import { characterOf, type Character, type Training } from '../../meta/characters';
 import { fromCode, has, buy, keep, kindOf as unlockKind, type Unlock } from '../../meta/profile';
 import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, boonNote, type BoonId } from '../../sim/data/boons';
 import { CLASSES } from '../../sim/data/classes';
 import { CURSES } from '../../sim/data/hazards';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
+import { SKILLS } from '../../sim/data/skills';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import type { Standing } from '../../sim/data/xp';
 import { LEVELS } from '../../sim/dungeon/levels';
@@ -18,9 +20,12 @@ import { saveSettings, settings } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import { bagPage } from './bag';
 import type { Member } from '../../net/protocol';
-import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, learnedPage, type CampActions, type Tab } from './camp';
+import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
 import { el } from './el';
 import type { Pack } from './pack';
+
+/** RUSH as Rush. */
+const titled = (pad: string): string => pad.charAt(0) + pad.slice(1).toLowerCase();
 
 /** From package.json, put in by the build (see vite.config.ts). */
 declare const __VERSION__: string;
@@ -31,6 +36,10 @@ export interface MenuActions {
   play(): void;
   /** Who goes down, or with what, or what they have unlocked is no longer what it was. It has all been saved. */
   picked(): void;
+  /** Something learned, or all of it forgotten, for the class that is picked. */
+  train(order: Training): void;
+  /** A save code has been taken up in place of what there was. */
+  restored(characters: Character[]): void;
   /** Coins have changed hands. */
   bought(): void;
   resume(): void;
@@ -60,8 +69,8 @@ export interface Homecoming {
   /** All that was carried out, to pick something for the strongbox from, and what is in there already. */
   things: Item[];
   before: Item | null;
-  /** What was learned, the level it began from and where it stands now. Null where nothing is. */
-  learned: { xp: number; from: number; now: Standing } | null;
+  /** What was learned, the level it began from and where it stands now. */
+  learned: { xp: number; from: number; now: Standing };
 }
 
 export class Menu {
@@ -214,6 +223,13 @@ export class Menu {
     this.focusFirst();
   }
 
+  /** Straight to what can be learned, for whoever has just been played if that is someone else. */
+  private toSkills(classId: ClassId = settings.classId): void {
+    this.tab = 'skill';
+    if (classId !== settings.classId) this.trade.choose(classId);
+    this.go('camp');
+  }
+
   private mainPage(): HTMLElement {
     const page = el('section');
     const list = el('div', { class: 'list' });
@@ -227,9 +243,11 @@ export class Menu {
         el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`),
         el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => this.go('camp') }, `Camp: ${coins(progress.coins)}`),
       );
+      const free = pointsLeft(settings.classId);
+      if (free) page.append(el('button', { type: 'button', class: 'points', 'data-key': 'points', click: () => this.toSkills() }, `${CLASSES[settings.classId].name}: ${free} skill ${free === 1 ? 'point' : 'points'} to spend`));
       page.className = 'title';
       if (this.party) {
-        const who = this.party.members.map((m) => `${m.name}, ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
+        const who = this.party.members.map((m) => `${m.name}, level ${m.level} ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
         page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
       }
       controls();
@@ -278,7 +296,7 @@ export class Menu {
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       if (this.home) {
         const { purse, triumph, things, before, learned } = this.home;
-        if (learned) page.append(learnedPage(CLASSES[this.me?.classId ?? settings.classId].name, learned));
+        page.append(learnedPage(CLASSES[this.me?.classId ?? settings.classId].name, learned));
         page.append(el('p', { class: 'purse' }, `You brought home ${coins(purse)}${triumph ? `, and ${triumph} more for the win` : ''}. You have ${coins(progress.coins)}.`));
         if (has(progress, 'perk:strongbox') && things.length) {
           page.append(
@@ -292,6 +310,8 @@ export class Menu {
       }
       if (!this.party || this.party.host) item(won ? 'Play again' : 'Try again', this.on.again, true);
       else page.append(el('p', {}, 'The host can begin another run.'));
+      const free = pointsLeft(this.me?.classId ?? settings.classId);
+      if (free) item(`Spend skill points (${free})`, () => this.toSkills(this.me?.classId));
       item('Spend coins at the camp', () => this.go('camp'));
       item('Leave to the title', this.on.leave);
       page.append(list);
@@ -342,6 +362,10 @@ export class Menu {
       settings.brings = on;
       this.settle();
     },
+    train: (order, line) => {
+      this.on.train(order);
+      this.answer(line);
+    },
     copy: (from) => {
       from.focus();
       from.select();
@@ -359,6 +383,7 @@ export class Menu {
       if (yes && found) {
         replaceProgress(found);
         askToKeep();
+        this.on.restored(found.characters);
         this.on.bought();
         this.on.picked();
       }
@@ -511,8 +536,11 @@ export class Menu {
     const b = settings.bindings;
     const name = (a: ActionId) => hint(b, a, this.layout);
     const { moves } = CLASSES[settings.classId];
+    const learned = characterOf(progress.characters, settings.classId).ability;
+    const ability = learned && SKILLS[learned].name;
     if (touch) {
-      const pads = Object.values(moves).flatMap(({ pad, help }) => [el('dt', {}, pad.charAt(0) + pad.slice(1).toLowerCase()), el('dd', {}, help)]);
+      const pads = Object.values(moves).flatMap(({ pad, help }) => [el('dt', {}, titled(pad)), el('dd', {}, help)]);
+      if (learned) pads.push(el('dt', {}, titled(SKILLS[learned].ability!.pad)), el('dd', {}, ability!.toLowerCase()));
       return el('dl', { class: 'keys' }, ...pads);
     }
     const rows: [string, string][] = [
@@ -522,6 +550,7 @@ export class Menu {
       [name('block'), moves.block.help],
       [name('dodge'), moves.dodge.help],
       [name('drink'), moves.drink.help],
+      ...(ability ? [[name('ability'), ability.toLowerCase()] as [string, string]] : []),
       [name('use'), 'open, take or read'],
       [name('bag'), 'inventory'],
     ];

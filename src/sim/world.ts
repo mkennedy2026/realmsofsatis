@@ -6,11 +6,14 @@
 import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, updateServant } from './servants';
 import { setAction, slideFromKnockback, stagger } from './actor';
 import { partyHealth, placeStone, raiseFallen } from './revive';
+import { runAbilities } from './abilities';
 import { updateEnemy } from './ai';
+import { cleanBuild, knows, type Build } from './build';
 import { CollisionMap } from './collision';
 import { attackOf, attackPhase, hidden, hurt, inSwing, skillNow, strike, untouchable } from './combat';
 import { BOON_IDS, type BoonId } from './data/boons';
 import type { AttackDef } from './data/classes';
+import type { AbilityDef } from './data/skills';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DEEPER, ELITES } from './data/hazards';
 import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
@@ -21,9 +24,11 @@ import { learn } from './experience';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
 import { kitOf, outfit } from './items';
-import { distanceTo, explored, flaskHeal, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { distanceTo, explored, flaskHeal, inReach, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
+import { mindCover, runPassives } from './passives';
+import { flasksFor, gatherPhials } from './phials';
 import { updatePlayer } from './player';
 import { WAVE, bend, chill, mend, runPowers, type PowerContext } from './powers';
 import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
@@ -36,7 +41,7 @@ export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 
 /** Health restored to those still standing when a room is cleared. */
-const CLEAR_HEAL = 0.35;
+const CLEAR_HEAL = { lair: 0.35, hard: 0.2, other: 0 };
 /** How near an ally must stand to share in a paladin's parry. */
 const BESIDE = 3;
 /** How far from every one of its doors someone must be before a room locks. */
@@ -60,6 +65,9 @@ const HUNGER = 2.5;
 export interface Unlocked {
   known?: readonly BoonId[];
   perks?: readonly PerkId[];
+  /** All the experience this class has, and what has been made of it. Without it, nothing has been learned. */
+  xp?: number;
+  skills?: Partial<Build>;
 }
 
 export class Simulation {
@@ -97,7 +105,7 @@ export class Simulation {
       chests: [],
       things: [],
       puzzles: dungeon.puzzles.map(() => ({ solved: false, step: 0, left: 0, rest: 0, known: false, round: 0 })),
-      drops: [],
+      drops: [], phials: [],
       fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
       nextItem: 1,
       opened: [],
@@ -172,6 +180,8 @@ export class Simulation {
       bleed: 0,
       bleedFor: 0,
       hurtBy: -1,
+      weak: 0,
+      dread: 0,
       enraged: false,
       trick: 0,
       grudge: 0,
@@ -219,11 +229,12 @@ export class Simulation {
    * something bought in the lobby. Anything that does not pass muster is left at the door.
    * The last argument is what they have unlocked: the boons they may be offered, if not all of them, and comforts from the camp.
    */
-  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [] }: Unlocked = {}): PlayerState {
+  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [], xp = 0, skills = {} }: Unlocked = {}): PlayerState {
     if (this.state.players.some((p) => p.playerId === playerId)) throw new Error(`Player ${playerId} already joined`);
     const { weapon, offhand } = outfit(classId, brought);
     const gear = { weapon: enter(this.state, weapon), offhand: enter(this.state, offhand) };
-    const cls = kitOf({ classId, gear });
+    const { learned, ability } = cleanBuild(classId, xp, skills);
+    const cls = kitOf({ classId, gear, skills: learned, ability });
     const level = DIFFICULTIES[this.state.difficulty];
     const spawns = this.dungeon.playerSpawns;
     const at = spawns[this.state.players.length % spawns.length];
@@ -249,8 +260,16 @@ export class Simulation {
       parryRest: 0,
       parried: 0,
       skillRest: 0,
+      skills: learned,
+      ability,
+      abilityRest: 0,
+      abilityHeld: false,
+      abilityBuffer: 0,
+      spans: {},
+      cover: 1,
       rollDir: 0,
       flasks: cls.flask.count + level.flasks,
+      flaskCap: flasksFor(cls.flask.count + level.flasks, perks),
       drunk: false,
       drinkHeld: false,
       useHeld: false,
@@ -283,9 +302,9 @@ export class Simulation {
     const { players } = this.state;
     const at = players.findIndex((p) => p.playerId === playerId);
     if (at < 0) throw new Error(`Player ${playerId} is not here`);
-    const { x, y, facing, useHeld, attackHeld, blockHeld, dodgeHeld, drinkHeld } = players[at];
+    const { x, y, facing, useHeld, attackHeld, blockHeld, dodgeHeld, drinkHeld, abilityHeld } = players[at];
     this.removePlayer(playerId);
-    const now = Object.assign(this.addPlayer(playerId, classId, brought, unlocked), { x, y, facing, useHeld, attackHeld, blockHeld, dodgeHeld, drinkHeld });
+    const now = Object.assign(this.addPlayer(playerId, classId, brought, unlocked), { x, y, facing, useHeld, attackHeld, blockHeld, dodgeHeld, drinkHeld, abilityHeld });
     this.state.players.pop();
     this.state.players.splice(at, 0, now);
     return now;
@@ -335,6 +354,7 @@ export class Simulation {
         }
       },
     };
+    mindCover(s);
     const heading = new Map<number, Vec>();
     for (const p of s.players) {
       const raw = Object.hasOwn(inputs, p.playerId) ? inputs[p.playerId] : null;
@@ -347,7 +367,7 @@ export class Simulation {
       updatePlayer(p, input, this.map, dt, events, needed);
       if (prayer && p.action === 'drink' && p.flasks < flasks) this.pray(p, prayer, events);
       this.loose(p, events);
-      const claimed = raiseFallen(p, input, s, events, dt);
+      const claimed = raiseFallen(p, input, s, events, dt, inReach(s, this.dungeon, p) !== null);
       useThings(p, claimed ? { ...input, use: false } : input, loot);
       // Still held, it is not to count as a fresh press once the raising is done.
       if (claimed) p.useHeld = input.use;
@@ -370,11 +390,18 @@ export class Simulation {
     this.separate(living);
     this.resolveSwings(living, events, loot);
     this.resolveSkills(living, events, { state: s, map: this.map, events, dt });
+    runAbilities({
+      state: s, map: this.map, events, dt, loot,
+      strike: (p, e, def, dir) => this.strike(p, e, events, { def, dir, how: 'skill' }),
+      shoot: (p, def, dir) => this.shootAs(p, def, dir, events),
+      bind: (p) => this.bind(p, events),
+    });
     runTraps(s, this.dungeon.traps, living, events);
     this.dropShells(living, dt, events);
     const powers: PowerContext = { state: s, map: this.map, events, dt };
     this.flyBolts(living, dt, events, loot, powers);
     runPowers(powers);
+    runPassives(powers);
     for (const ev of [...events]) {
       if (ev.type !== 'death') continue;
       const foe = s.enemies.find((e) => e.id === ev.actorId);
@@ -394,6 +421,7 @@ export class Simulation {
       if (by?.elite === 'hungry' && by.action !== 'dead') by.hp = Math.min(by.maxHp, Math.round(by.hp + ev.damage * HUNGER));
     }
     this.updateRooms(events);
+    gatherPhials(s, events);
     learn(s, this.dungeon, events);
     return events;
   }
@@ -439,7 +467,8 @@ export class Simulation {
       const a = living[i];
       for (let j = i + 1; j < living.length; j++) {
         const b = living[j];
-        const min = a.radius + b.radius;
+        // The bound dead keep a little further apart, or they would walk behind their master as one.
+        const min = a.radius + b.radius + (a.kind === 'enemy' && b.kind === 'enemy' && a.owner !== undefined && b.owner !== undefined ? 0.4 : 0);
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         if (Math.abs(dx) >= min || Math.abs(dy) >= min) continue;
@@ -523,14 +552,26 @@ export class Simulation {
     // Three in a fan for some: the outer ones as good as the first for an archer fresh from a roll, and all of them small for a mage.
     const three = !p.heavy && (kind === 'ember' ? p.boons.includes('embers') : p.nocked > 0);
     if (!p.heavy) p.nocked = 0;
+    const booted = p.spans.a_boot ? 1.3 : 1;
+    delete p.spans.a_boot;
     for (const off of three ? [0, -0.17, 0.17] : [0]) {
       const [ux, uy] = [Math.cos(p.facing + off), Math.sin(p.facing + off)];
       this.state.bolts.push({
-        id: this.state.nextId++, kind, heavy: p.heavy, might: three && kind === 'ember' ? 0.55 : 1, bounce: kind === 'arrow' && !p.heavy && p.boons.includes('ricochet') ? 1 : 0,
+        id: this.state.nextId++, kind, heavy: p.heavy, might: (three && kind === 'ember' ? 0.55 : 1) * booted, bounce: kind === 'arrow' && !p.heavy && p.boons.includes('ricochet') ? 1 : 0,
         struck: [], ownerId: p.id, fromPlayer: true, x: p.x + cx * from, y: p.y + cy * from, vx: ux * ranged, vy: uy * ranged, life: reach / ranged,
       });
     }
     events.push({ type: 'shot', actorId: p.id, kind, heavy: p.heavy, x: p.x, y: p.y, dir: p.facing });
+  }
+
+  /** An arrow that goes off as part of an ability, as strong beside an ordinary one as the ability says. */
+  private shootAs(p: PlayerState, def: AbilityDef, dir: number, events: SimEvent[]): void {
+    const [speed, might] = [def.ranged!, def.damage / kitOf(p).attack.damage];
+    this.state.bolts.push({
+      id: this.state.nextId++, kind: 'arrow', heavy: false, might, bounce: 0, struck: [], ownerId: p.id, fromPlayer: true,
+      x: p.x, y: p.y, vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed, life: def.reach / speed,
+    });
+    events.push({ type: 'shot', actorId: p.id, kind: 'arrow', heavy: false, x: p.x, y: p.y, dir });
   }
 
   private resolveSkills(living: Entity[], events: SimEvent[], powers: PowerContext): void {
@@ -673,7 +714,7 @@ export class Simulation {
         const outcome = this.strike(owner, t, events, { def, dir, how });
         // A shadow bolt takes a little of what it wounds: a full one a third, and any at all with Siphon.
         if (b.kind === 'hex' && owner.kind === 'player' && owner.action !== 'dead') {
-          const taken = b.heavy ? Math.round((before - t.hp) * DRAIN) : owner.boons.includes('siphon') && t.hp < before ? 2 : 0;
+          const taken = b.heavy ? Math.round((before - t.hp) * DRAIN * (knows(owner, 'w_deep') ? 4 / 3 : 1)) : owner.boons.includes('siphon') && t.hp < before ? 2 : 0;
           if (taken) mend(owner, taken, events);
         }
         if (shot?.through) {
@@ -719,8 +760,11 @@ export class Simulation {
       const foes = s.enemies.filter((e) => e.roomId === room.id);
       if (foes.length === 0 || foes.some((e) => e.action !== 'dead')) continue;
       room.cleared = true;
-      events.push({ type: 'roomCleared', roomId: room.id });
-      this.rally(events);
+      // Ordinary rooms give nothing back. A captain's den does, and so, less, do those that lock, are touched by something, or hold an elite.
+      const hard = this.barred.has(room.id) || rect.mod !== undefined || foes.some((e) => e.elite);
+      const mends = CLEAR_HEAL[rect.role === 'lair' ? 'lair' : hard ? 'hard' : 'other'];
+      events.push({ type: 'roomCleared', roomId: room.id, mends });
+      this.rally(mends, events);
       // Whoever has the run of a den is worth a power, and no other fight is.
       const last = foes.reduce((a, e) => (e.actionTime < a.actionTime ? e : a));
       if (this.dungeon.rooms[room.id].role === 'lair') leaveRelic(s, last.x, last.y, room.id, events);
@@ -782,7 +826,7 @@ export class Simulation {
     events.push({ type: 'locked', roomId: room.id });
   }
 
-  private rally(events: SimEvent[]): void {
+  private rally(mends: number, events: SimEvent[]): void {
     if (this.state.players.every((p) => p.action === 'dead')) return;
     for (const p of this.state.players) {
       if (p.curse && --p.curse.rooms < 1) {
@@ -791,7 +835,7 @@ export class Simulation {
       }
       // The fallen stay fallen: bringing someone back is not so easy as winning a room.
       if (p.action === 'dead') continue;
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * CLEAR_HEAL));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * mends));
       p.stamina = p.maxStamina;
     }
   }

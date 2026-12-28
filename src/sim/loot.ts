@@ -3,6 +3,8 @@ import type { CollisionMap } from './collision';
 import { CHEST_COINS, CURSED_COINS, ELITE_PURSE, PURSE } from './data/coins';
 import { CURSED_FOR, CURSE_IDS } from './data/hazards';
 import { BAG, dropNear, lootChest, pickUp } from './gear';
+import { knows } from './build';
+import { leavePhial } from './phials';
 import { kitOf } from './items';
 import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot, Prop } from './dungeon/types';
 import { angleDiff, clamp, dist, nextRandom } from './math';
@@ -93,6 +95,8 @@ export function updateOpenings(state: WorldState, map: CollisionMap): void {
 
 /** Of the barrels and boxes broken, the share with something inside: coins as often as a flask. */
 const STOWED = 0.2;
+/** Of the plain chests with nothing but coin in them, the share with a flask as well. */
+const CHEST_FLASK = 0.35;
 const BREAKS: Partial<Record<Prop['kind'], number>> = { barrel: 0.34, crate: 0.42 };
 
 /** Breaks every barrel and box that `met` says was met. */
@@ -108,7 +112,7 @@ function smash(met: (x: number, y: number, r: number) => boolean, by: number, ct
     state.fortune = dice.rng;
     events.push({ type: 'smashed', actorId: by, prop: i, x: prop.x, y: prop.y, found });
     if (coins) pay(state, coins, { id: -1, x: prop.x, y: prop.y }, events);
-    if (found === 'flask') for (const p of state.players) if (p.id === by) p.flasks++;
+    if (found === 'flask') leavePhial(state, prop.x, prop.y);
     updateOpenings(state, ctx.map);
   });
 }
@@ -232,7 +236,12 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (chest.kind === 'loot') {
     // Only the first couple of plain chests opened hold a gift: the rest are coin. There are five levels to get through.
     if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) offer(p, 'gift', state, events);
-    else pay(state, CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+    else {
+      pay(state, CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+      const dice = { rng: state.fortune };
+      if (nextRandom(dice) < CHEST_FLASK) leavePhial(state, chest.x, chest.y + 0.8);
+      state.fortune = dice.rng;
+    }
   }
 }
 
@@ -273,5 +282,5 @@ export function strikeSpot(x: number, y: number, r: number, heavy: boolean, ctx:
   return mimic !== undefined;
 }
 
-export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.8 : 1);
+export const rollCost = (p: PlayerState): number => kitOf(p).roll.stamina * (p.boons.includes('boots') ? 0.8 : 1) * (p.hp < p.maxHp / 3 && knows(p, 'w_last') ? 0.5 : 1);
 export const flaskHeal = (p: PlayerState): number => kitOf(p).flask.heal * (p.boons.includes('brew') ? 1.25 : 1) * (p.curse?.id === 'thirst' ? 0.5 : 1);

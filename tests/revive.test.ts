@@ -5,7 +5,7 @@ import type { PlayerInput, PlayerState, SimEvent } from '../src/sim/types';
 import { Simulation, TICK } from '../src/sim/world';
 import { CollisionMap } from '../src/sim/collision';
 
-const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
+const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
 const hold: PlayerInput = { ...idle, use: true };
 const built = LEVELS[0].build!(777);
 
@@ -22,6 +22,20 @@ const run = (sim: Simulation, seconds: number, a: PlayerInput): SimEvent[] => {
   for (let i = 0; i < Math.round(seconds / TICK); i++) events.push(...sim.step({ a, b: idle }));
   return events;
 };
+
+describe('a body beside something', () => {
+  it('does not keep anyone from it when there is no raising them', () => {
+    const { sim, a, b } = party();
+    const chest = sim.state.chests.find((c) => !c.open && c.kind !== 'mimic' && !sim.state.enemies.some((e) => e.roomId === c.roomId) && !built.puzzles.some((q) => q.roomId === c.roomId))!;
+    Object.assign(a, { x: chest.x, y: chest.y + 0.9 });
+    Object.assign(fell(b), { x: a.x + 0.2, y: a.y + 0.3 });
+    sim.state.stones = 0;
+    run(sim, 0.1, idle);
+    const events = run(sim, 0.5, hold);
+    expect(events.some((e) => e.type === 'denied' && e.why === 'stone')).toBe(false);
+    expect(chest.open).toBe(true);
+  });
+});
 
 describe('foes and the size of a party', () => {
   it('leaves one alone as it always was, and hardens every foe for more', () => {

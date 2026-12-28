@@ -4,7 +4,7 @@
  */
 import { OnlineSession } from '../net/online';
 import type { Refusal, ToHost, ToPlayer } from '../net/protocol';
-import { progress, startingGear, unlocked, useAccount } from './progress';
+import { progress, startingGear, taught, unlocked, useAccount } from './progress';
 import { settings } from './settings';
 import { el } from './menu/el';
 
@@ -76,6 +76,10 @@ export function join(cover: HTMLElement): Promise<Joined> {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     };
     const session = new OnlineSession({ send });
+    session.onRecord = (characters) => {
+      taught(characters);
+      session.onParty();
+    };
     let lost: (() => void) | null = null;
     let gone = false;
     let seated = false;

@@ -5,7 +5,7 @@
 import { setAction, walk } from './actor';
 import { attackDuration, attackPhase, hidden } from './combat';
 import { ENEMIES } from './data/enemies';
-import { dist, turnTowards } from './math';
+import { clamp, dist, turnTowards } from './math';
 import { RISE_TIME, approach, whoosh, type AiContext } from './senses';
 import type { Entity, EnemyState, PlayerState } from './types';
 
@@ -15,6 +15,12 @@ export const BOUND_HEALTH = 55;
 export const GRAVEBOUND = 1.5;
 /** How far from their master a foe may be for a servant to go after it. */
 const HUNT = 8;
+/**
+ * How near it comes to its master before it stops, and how far they must be before it sets off again. Were these one
+ * and the same it would start and stop several times a second.
+ */
+const HEEL = 1.5;
+const STRAYS = 2.5;
 /** Left this far behind, it comes up again beside them. */
 const LOST = 11;
 /** Seconds its bones lie before they are gone. */
@@ -43,9 +49,11 @@ export function beside(p: PlayerState, map: AiContext['map'], turn = 0): { x: nu
 export function updateServant(e: EnemyState, ctx: AiContext): void {
   const { dt, state, map } = ctx;
   const def = ENEMIES[e.type];
-  e.actionTime += dt;
-  if (e.action === 'dead') return;
   const master = state.players.find((p) => p.id === e.owner);
+  const wild = !!master?.spans.w_frenzy;
+  // In a frenzy their arms go faster too.
+  e.actionTime += wild && e.action === 'attack' ? dt * 1.5 : dt;
+  if (e.action === 'dead') return;
   if (!master || master.action === 'dead') return crumble(e);
   if (e.action === 'rise') {
     if (e.actionTime >= RISE_TIME) setAction(e, 'idle');
@@ -68,7 +76,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
     whoosh(e, def, ctx);
     if (e.actionTime >= attackDuration(move)) {
       setAction(e, 'idle');
-      e.cooldown = 0.7;
+      e.cooldown = wild ? 0.25 : 0.7;
     }
     return;
   }
@@ -88,6 +96,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
   }
   e.targetId = mark?.id ?? null;
 
+  const gap = dist(e.x, e.y, master.x, master.y);
   let goal: { x: number; y: number } | null = null;
   if (mark) {
     const to = Math.atan2(mark.y - e.y, mark.x - e.x);
@@ -102,7 +111,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
       return;
     }
     goal = mark;
-  } else if (dist(e.x, e.y, master.x, master.y) > 1.9) goal = master;
+  } else if (gap > (e.action === 'move' ? HEEL : STRAYS)) goal = master;
 
   if (!goal) {
     e.moving = false;
@@ -110,8 +119,8 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
     return;
   }
   const way = approach(e, goal, ctx);
-  // Fast enough to keep up with whoever it follows.
-  const pace = mark ? def.speed * 1.2 : def.speed * 1.55;
+  // At its master's heels it goes at their pace, and faster the further it has to catch up.
+  const pace = (mark ? def.speed * 1.2 : def.speed * clamp(0.5 + (gap - HEEL) * 0.95, 0.5, 1.75)) * (wild ? 1.3 : 1);
   walk(e, map, way.x * pace, way.y * pace, dt);
   e.facing = turnTowards(e.facing, Math.atan2(way.y, way.x), 9 * dt);
   setAction(e, e.moving ? 'move' : 'idle');

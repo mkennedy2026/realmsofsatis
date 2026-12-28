@@ -16,6 +16,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 | Shield, and parry | Right click or left `Shift` |
 | Dodge roll | `Space` or `K` |
 | Drink a flask | `Q` |
+| Use your ability, once you have learned one | `R` |
 | Open a chest or door, take, buy or read a thing | `E` or `F` |
 | Choose a gift or a power | Click it, or `1` `2` `3` |
 | Inventory | `I` or `B` |
@@ -28,7 +29,7 @@ thumb stick and buttons: enough to try the game, but it is designed for
 keyboard and mouse.
 
 Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
-hall, put him down and take the stair below. Clearing a room gives back some health.
+hall, put him down and take the stair below. The harder rooms give back some health when cleared.
 
 The dungeon is put together anew for every run, with about twenty rooms in different shapes.
 You do not have to see them all, but it pays to. When you fall the run is over, but the
@@ -49,7 +50,8 @@ ward or a kick is ready again.
   arc turns pale. It costs no stamina and leaves the attacker reeling.
 - **Heavy blow.** Slow, but it goes through the front of armour.
 - **Roll.** Nothing touches you in the middle of it.
-- **Flasks.** Three, on the middle difficulty. A hit while drinking stops you.
+- **Flasks.** Three, on the middle difficulty, and no more than that can be carried until you buy room for them
+  at the camp. Barrels, boxes and chests drop them: walk over one to pick it up. A hit while drinking stops you.
 - **Chests.** They stay shut while the room is guarded. Some hold a piece of the key,
   some a choice of gifts, and one is not a chest.
 - **Gates.** In three of the rooms, in the lesser boss's den and in the captain's hall, iron bars
@@ -97,13 +99,22 @@ ward or a kick is ready again.
 
 ### The camp
 
-Coins buy more to choose from, not more strength: three classes, fourteen weapons and
-offhands, twenty-two powers and five comforts. Spend them on the title screen, or at the four
+Coins buy more to choose from, not more strength: four classes, eighteen weapons and
+offhands, twenty-four powers and seven comforts. Spend them on the title screen, or at the four
 trades by the road before you go in.
 
 All of it is kept in your browser, on that device. Clearing the browser's data deletes it, and some browsers
 do that by themselves after a while. **Save code**, in the camp, gives you a short text that
 holds everything. Keep it somewhere, and paste it in to get it all back, there or on another device.
+
+### Levels and skills
+
+Each class has a level of its own, up to 20, and keeps what it learned whether you win or fall. Every
+level gives a point for the **Skills** page of the camp. There are three branches to a class, and in each of
+them three small gains, two skills that change how a fight goes and an ability. One ability at a time goes on its button.
+Skills open as you put more into their branch, and you can take every point back whenever you are out of the dungeon.
+
+Foes do not grow with you, and no number of yours grows by much more than a tenth.
 
 ### What you will meet
 

@@ -192,14 +192,22 @@ export class Game {
     if (up.length) this.chosen = up[(at + way + up.length) % up.length].id;
   }
 
-  /** What this run has taught so far. Runs on a host teach nothing yet: that will be for the host to say. */
+  /** What this run has taught so far that is for this browser to keep. On a host, the host keeps it. */
   private learned(): number {
     return this.online ? 0 : this.session.state.xp;
   }
 
   /** The level of whoever is playing, as it is this moment. */
-  standing(): Standing | null {
-    return this.online ? null : standing(this.knew + this.learned());
+  standing(): Standing {
+    return standing(this.online ? xpOf(progress.characters, this.me().classId) + this.online.learning : this.knew + this.learned());
+  }
+
+  /** What the whole run taught, the level it began from and where that has come to. */
+  private lesson(): { xp: number; from: number; now: Standing } {
+    if (!this.online) return { xp: this.learned(), from: standing(this.knew).level, now: this.standing() };
+    const { learned, learning } = this.online;
+    const all = xpOf(progress.characters, this.me().classId) + learning;
+    return { xp: learned, from: standing(all - learned).level, now: standing(all) };
   }
 
   me(): PlayerState {
@@ -382,8 +390,8 @@ export class Game {
     if (ev.type === 'coins' || ev.type === 'bought' || ev.type === 'roomEntered' || ev.type === 'roomCleared' || ev.type === 'solved') change((p) => carry(p, me.coins, this.learned()));
     else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
       this.out = false;
+      const learned = this.lesson();
       const came = change((p) => finish(p, me.coins, ev.type === 'victory', this.learned()));
-      const learned = this.online ? null : { xp: this.learned(), from: standing(this.knew).level, now: standing(this.knew + this.learned()) };
       this.home = { ...came, learned, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
     }
     this.hud.onSim(ev);

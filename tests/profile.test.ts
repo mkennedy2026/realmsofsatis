@@ -30,7 +30,7 @@ describe('what can be unlocked', () => {
     expect(new Set(ROLL).size).toBe(ROLL.length);
     expect([...ROLL].sort()).toEqual(wanted.sort());
     // Old codes are read by position. Add to the end of the roll, and then to this number.
-    expect(ROLL.length).toBe(52);
+    expect(ROLL.length).toBe(54);
     expect([ROLL[0], ROLL[17], ROLL[43]]).toEqual(['class:archer', 'power:backdraft', 'perk:strongbox']);
     for (const u of ROLL) {
       expect(priceOf(u), u).toBeGreaterThan(0);

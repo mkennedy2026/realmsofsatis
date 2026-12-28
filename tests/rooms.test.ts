@@ -120,6 +120,9 @@ describe('the merchant', () => {
     const s = shop();
     s.step(0.1);
     at(s, 0);
+    s.me.coins = 500;
+    expect(only(s.press({ use: true }), 'denied')[0].why, 'no room for it').toBe('flasks');
+    s.me.flasks--;
     s.me.coins = PRICES.flask - 1;
     expect(only(s.press({ use: true }), 'denied')[0].why).toBe('coins');
     s.me.coins = PRICES.flask + 5;
@@ -160,6 +163,7 @@ describe('the merchant', () => {
     const s = shop();
     s.step(0.1);
     at(s, 0);
+    s.me.flasks--;
     s.me.coins = 100;
     s.press({ use: true });
     s.sim.restore(s.sim.snapshot());
@@ -290,7 +294,7 @@ describe('two vaults', () => {
     s.press({ use: true });
     expect(s.sim.state.rooms[3]).toMatchObject({ shut: true, locked: false });
     Object.assign(other, { x: 34, y: 16.4 });
-    s.sim.step({ p2: { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, use: true, drink: false, choose: -1, order: null } });
+    s.sim.step({ p2: { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, use: true, drink: false, ability: false, choose: -1, order: null } });
     expect(s.sim.state.chests[1].open).toBe(false);
     Object.assign(other, { x: 27, y: 16.5 });
     s.step(0.1);

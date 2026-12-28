@@ -38,8 +38,8 @@ const TYPES: Record<string, string> = {
 };
 
 const hostKey = randomBytes(6).toString('hex');
-const room = new Room(version, hostKey);
 const accounts = new Accounts(join(root, 'saves', 'accounts.json'));
+const room = new Room(version, hostKey, undefined, undefined, accounts);
 /** Who is signed in now: one seat to an account. */
 const present = new Set<string>();
 
@@ -133,6 +133,18 @@ setInterval(() => {
     next += 1000 / TICK_RATE;
   }
 }, 1000 / TICK_RATE / 2);
+
+// Closing the window ends the run for everyone, but not what they learned in it.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    try {
+      room.close();
+    } catch (e) {
+      console.error('The last of the experience could not be saved:', e instanceof Error ? e.message : e);
+    }
+    process.exit(0);
+  });
+}
 
 server.listen(port, () => {
   const lan = Object.values(networkInterfaces())

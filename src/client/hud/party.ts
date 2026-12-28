@@ -4,6 +4,7 @@ import { CLASS_IDS } from '../../sim/data/classes';
 import { RITE_TIME } from '../../sim/revive';
 import type { PlayerState } from '../../sim/types';
 import { ASSETS, assetName } from '../assets';
+import type { Member } from '../../net/protocol';
 import type { Game } from '../game';
 import { type Pen, Words } from './pen';
 
@@ -48,8 +49,12 @@ export class PartyView {
     words.draw();
   }
 
+  private memberOf(p: PlayerState): Member | undefined {
+    return this.world.online!.members.find((m) => m.id === p.playerId);
+  }
+
   private member(p: PlayerState): string {
-    return this.world.online!.members.find((m) => m.id === p.playerId)?.name ?? '';
+    return this.memberOf(p)?.name ?? '';
   }
 
   /** The likeness, cut from the same picture the menus use: the figure, then the weapon and what is in the other hand. */
@@ -83,6 +88,11 @@ export class PartyView {
       // Green while they are well, red once they are not.
       const share = Math.max(0, p.hp / p.maxHp);
       if (!down) g.fillStyle(share > 0.35 ? 0x3f7d33 : 0x9a2318, 1).fillRect(left + u, y + h + u, (w - 2 * u) * share, 5 * u);
+      const level = p === me ? this.world.standing().level : this.memberOf(p)?.level;
+      if (level) {
+        g.fillStyle(0x0c0908, 0.85).fillRect(left + w - 14 * u, y, 14 * u, 13 * u);
+        this.write(`level${i}`, String(level), 10 * u, '#d9cba6', left + w - 7 * u, y + 7 * u);
+      }
       const edge = p === watched ? 0xf2ead6 : p === me ? 0xc79a45 : 0x6d6253;
       g.lineStyle((p === watched ? 2 : 1.5) * u, edge, 1).strokeRect(left, y, w, h + 7 * u);
       this.write(`row${i}`, down ? 'Fallen' : this.member(p), 10 * u, down ? '#d9705c' : p === me ? '#f0e2bf' : '#c5b9a1', left + w / 2, y + h + 15 * u, 0.5, 0.5, step - 2 * u);

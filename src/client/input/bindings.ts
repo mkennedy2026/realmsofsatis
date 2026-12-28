@@ -1,11 +1,11 @@
 /** Which keys and mouse buttons do what. Pure data and rules, so it can be tested without a browser. */
 
-export const ACTIONS = ['up', 'down', 'left', 'right', 'attack', 'block', 'dodge', 'drink', 'use', 'bag', 'map', 'pause', 'mute'] as const;
+export const ACTIONS = ['up', 'down', 'left', 'right', 'attack', 'block', 'dodge', 'drink', 'ability', 'use', 'bag', 'map', 'pause', 'mute'] as const;
 export type ActionId = (typeof ACTIONS)[number];
 
 export const ACTION_NAMES: Record<ActionId, string> = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right',
-  attack: 'Strike (hold for heavy)', block: 'Shield, ward or kick', dodge: 'Dodge', drink: 'Drink or pray',
+  attack: 'Strike (hold for heavy)', block: 'Shield, ward or kick', dodge: 'Dodge', drink: 'Drink or pray', ability: 'Ability',
   use: 'Open, take or read', bag: 'Inventory', map: 'Map', pause: 'Pause', mute: 'Sound on or off',
 };
 
@@ -24,6 +24,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   block: ['Mouse2', 'ShiftLeft'],
   dodge: ['Space', 'KeyK'],
   drink: ['KeyQ', null],
+  ability: ['KeyR', 'KeyC'],
   use: ['KeyE', 'KeyF'],
   bag: ['KeyI', 'KeyB'],
   map: ['KeyM', 'KeyG'],

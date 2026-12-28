@@ -561,7 +561,7 @@ export class Pieces {
         this.lights.push(spark(p.x, 0.7, p.y, [1, 0.45, 0.12], (20 + p.r * 14) * strength, 3 + p.r * 2));
         if (dt > 0 && Math.random() < dt * 3) this.specks.burst('embers', 1, p.x, 0.3, p.y, undefined, p.r * 3);
       } else if (p.kind === 'ice') marks.shining(false).ice(p.x, p.y, p.r, p.id, strength);
-      else {
+      else if (p.kind === 'holy') {
         marks.shining(true).holy(p.x, p.y, p.r, p.id, strength);
         this.lights.push(spark(p.x, 0.9, p.y, [1, 0.85, 0.5], 14 * strength, 2 + p.r * 2));
       }

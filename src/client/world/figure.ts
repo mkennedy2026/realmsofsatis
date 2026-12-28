@@ -5,7 +5,9 @@ import { FADE_TIME } from '../../sim/bosses';
 import { attackOf, attackPhase } from '../../sim/combat';
 import type { BaseId } from '../../sim/data/arms';
 import { CLASSES } from '../../sim/data/classes';
+import type { AbilityDef } from '../../sim/data/skills';
 import { kitOf } from '../../sim/items';
+import { readyTime } from '../../sim/player';
 import type { Entity, Gear, PlayerState, Slot } from '../../sim/types';
 import { ELITE_COLORS } from '../config';
 import { type Arms, type Cast, type Glaze, clad } from './cast';
@@ -472,7 +474,7 @@ export class Figure {
       case 'charge': {
         if (!player) return idle();
         this.clip = 'heavy';
-        const full = kitOf(player).chargeTime;
+        const full = readyTime(player);
         this.along('heavy', Math.min(1, smooth(Math.min(1, t / full)) + 0.0001));
         // At the full it trembles
         if (t > full) this.want[AT.weapon_pitch] += Math.sin(seconds * 47) * 0.8;
@@ -486,6 +488,14 @@ export class Figure {
         this.swing('skill', [1, 1, 2], this.phase(kitOf(player).skill!, t));
         this.hold = 0.14;
         return 0.09;
+      case 'ability': {
+        const def = player && kitOf(player).ability;
+        if (!def) return idle();
+        idle();
+        this.clip = 'ability';
+        this.able(def, this.phase(def, t), t);
+        return 0.07;
+      }
       case 'drink': {
         if (!player) return idle();
         this.clip = 'drink';
@@ -535,6 +545,107 @@ export class Figure {
       return 0.17;
     }
     return idle();
+  }
+
+  /** An ability, made of the poses there are and what sets it apart from them. at: how far into it, from 0 to 3. */
+  private able(def: AbilityDef, at: number, t: number): void {
+    const { want, cast } = this;
+    const { clips } = cast;
+    // How far into it he is: up as he winds up, held while it goes off, and gone again as he gets over it.
+    const k = at < 1 ? smooth(at) : at < 2 ? 1 : 1 - smooth(at - 2);
+    const between = !!def.dash && t >= def.dash.from && t < def.dash.to;
+    const arms = (side: 'handL' | 'handR', x: number, y: number, z: number): void => {
+      want[AT[side]] += x * k;
+      want[AT[side] + 1] += y * k;
+      want[AT[side] + 2] += z * k;
+    };
+    this.hold = 0.13;
+    switch (def.kind) {
+      case 'rush':
+        // Everything behind the shield, and his legs as fast as they will go.
+        this.along('block', 0);
+        want[AT.chest_pitch] += 22 * k;
+        want[AT.drop] += 0.1 * k;
+        arms('handL', 0.14, 0, 0.02);
+        if (between) this.walkAs('walk');
+        return;
+      case 'thrust':
+        // Hand back at the hip, then the whole arm behind the point, one foot far out in front.
+        if (at < 1) mix(want, clips.idle[0], clips.attack1[0], smooth(at) * 0.6);
+        arms('handR', at < 1 ? -0.16 : 0.42, 0.06, at < 1 ? 0 : 0.12);
+        want[AT.weapon_pitch] += (at < 1 ? 0 : -8) * k;
+        want[AT.chest_yaw] += (at < 1 ? -24 : 26) * k;
+        want[AT.chest_pitch] += (at < 1 ? 4 : 20) * k;
+        want[AT.drop] += 0.14 * k;
+        want[AT.footR] += 0.36 * k;
+        want[AT.footL] -= 0.32 * k;
+        this.legs = 'loose';
+        return;
+      case 'judge':
+        return this.swing('heavy', SWING[cast.name] ?? USUAL, at);
+      case 'shout':
+        arms('handR', 0.02, -0.12, 0.66);
+        want[AT.weapon_pitch] += 45 * k;
+        arms('handL', 0.04, 0.2, 0.1);
+        want[AT.chest_pitch] -= 12 * k;
+        want[AT.head_pitch] -= 16 * k;
+        return;
+      case 'shelter':
+        mix(want, clips.idle[0], clips.block[0], k);
+        arms('handL', 0.04, -0.04, 0.4);
+        want[AT.head_pitch] -= 10 * k;
+        return;
+      case 'hands':
+        mix(want, clips.idle[0], clips.drink[1], k);
+        want[AT.flask] = 0;
+        return;
+      case 'flame':
+        // The staff goes right across, and the fire off the end of it.
+        this.swing('attack1', SWING[cast.name] ?? USUAL, at);
+        want[AT.chest_yaw] += (at < 1 ? 46 * smooth(at) : at < 2 ? 46 - 92 * (at - 1) : -46 * (1 - smooth(at - 2)));
+        return;
+      case 'freeze':
+      case 'dread':
+        this.swing('skill', [1, 1, 2], at);
+        want[AT.chest_pitch] += (def.kind === 'freeze' ? 14 : -8) * k;
+        arms('handL', 0, 0.12, def.kind === 'freeze' ? -0.1 : 0.34);
+        return;
+      case 'frenzy':
+      case 'harvest':
+        this.swing('heavy', SWING[cast.name] ?? USUAL, at);
+        arms('handL', def.kind === 'harvest' ? 0.16 - 0.34 * Math.max(0, Math.min(1, at - 1)) : 0.1, 0.1, 0.3);
+        return;
+      case 'step':
+        want.set(cast.carriage.walk);
+        want[AT.chest_pitch] += 28;
+        want[AT.wind] = 1;
+        want[AT.footL] += 0.4;
+        want[AT.footR] -= 0.4;
+        this.legs = 'loose';
+        this.clip = 'step';
+        return;
+      case 'rain':
+        // As a full draw, but leaning back to send it over their heads.
+        this.swing('heavy', SWING[cast.name] ?? USUAL, at);
+        want[AT.chest_pitch] -= 34 * k;
+        want[AT.head_pitch] -= 14 * k;
+        return;
+      case 'spring':
+        this.swing('attack1', SWING[cast.name] ?? USUAL, at);
+        this.legs = 'loose';
+        this.lift = between ? Math.sin(((t - def.dash!.from) / (def.dash!.to - def.dash!.from)) * Math.PI) * 0.42 : 0;
+        want[AT.footL] += 0.2 * k;
+        want[AT.footR] += 0.12 * k;
+        want[AT.footL + 2] += 0.16 * k;
+        return;
+      case 'snare':
+        want[AT.drop] += 0.36 * k;
+        want[AT.chest_pitch] += 42 * k;
+        want[AT.head_pitch] -= 10 * k;
+        arms('handL', 0.2, -0.14, -0.42);
+        want[AT.footL] += 0.2 * k;
+        want[AT.footR] -= 0.18 * k;
+    }
   }
 
   private walkAs(gait: string, vigour = 1): void {

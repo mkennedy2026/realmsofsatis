@@ -36,8 +36,11 @@ export function fallenNear(state: WorldState, p: PlayerState): PlayerState | nul
   return best;
 }
 
-/** One tick of it. True if the use key is spoken for, and is not to open or take anything as well. */
-export function raiseFallen(p: PlayerState, input: PlayerInput, state: WorldState, events: SimEvent[], dt: number): boolean {
+/**
+ * One tick of it. True if the use key is spoken for, and is not to open or take anything as well.
+ * other: something else is in reach, which a body is not to keep them from when there is no raising it.
+ */
+export function raiseFallen(p: PlayerState, input: PlayerInput, state: WorldState, events: SimEvent[], dt: number, other = false): boolean {
   p.riteRest = Math.max(0, p.riteRest - dt);
   const target = p.action === 'dead' ? null : fallenNear(state, p);
   if (!target || !input.use) {
@@ -46,8 +49,9 @@ export function raiseFallen(p: PlayerState, input: PlayerInput, state: WorldStat
   }
   const with_ = means(p, state);
   if (!with_) {
-    if (!p.useHeld) events.push({ type: 'denied', actorId: p.id, why: 'stone' });
     p.raising = null;
+    if (other) return false;
+    if (!p.useHeld) events.push({ type: 'denied', actorId: p.id, why: 'stone' });
     return true;
   }
   const steady = p.action === 'idle' && Math.hypot(input.moveX, input.moveY) < 0.2 && !input.attack && !input.block && !input.dodge && !input.drink;

@@ -181,7 +181,7 @@ describe('boons', () => {
     const plain = empty().p;
     expect(taken('heart').p.maxHp).toBe(plain.maxHp + 20);
     expect(taken('lungs').p.maxStamina).toBe(plain.maxStamina + 20);
-    expect(taken('flask').p.flasks).toBe(plain.flasks + 1);
+    expect([taken('flask').p.flasks, taken('flask').p.flaskCap]).toEqual([plain.flasks + 1, plain.flaskCap + 1]);
     expect(taken('timing').p.parryEase).toBeGreaterThan(plain.parryEase);
     expect(rollCost(taken('boots').p)).toBeLessThan(rollCost(plain));
     expect(flaskHeal(taken('brew').p)).toBeCloseTo(flaskHeal(plain) * 1.25);

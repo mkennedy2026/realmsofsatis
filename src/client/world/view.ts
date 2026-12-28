@@ -4,6 +4,7 @@ import { RISE_TIME } from '../../sim/ai';
 import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
+import { SKILLS, type AbilityKind } from '../../sim/data/skills';
 import type { Dungeon } from '../../sim/dungeon/types';
 import { kitOf } from '../../sim/items';
 import type { Bolt, EnemyState, Entity, PlayerState, SimEvent, WorldState } from '../../sim/types';
@@ -17,6 +18,8 @@ import { Figure, dropsIn } from './figure';
 import { Fixtures, type Shown, piece } from './fixtures';
 import { type Flame, Flames } from './flames';
 import type { Foot } from './gait';
+import { Laid } from './laid';
+import { Phials } from './phials';
 import { type Kit, Level, loadKit } from './level';
 import { type Model, type Skin, model, picture, skin } from './load';
 import { Marks, type Tone, tone } from './marks';
@@ -24,6 +27,9 @@ import { MimicFigure } from './mimic';
 import { Pieces } from './things';
 import { type Spark, Stage } from './stage';
 
+/** Abilities that are done with the edge of what is in the hand. */
+const CUTS: ReadonlySet<AbilityKind> = new Set(['thrust', 'judge']);
+const GILT: Tone = [1, 0.82, 0.46];
 const RED: Tone = [0.8, 0.13, 0.08];
 /** The colour of the air behind a blade, by who holds it. */
 const STEEL: Tone = [0.92, 0.89, 0.83];
@@ -77,6 +83,8 @@ export class WorldView {
   private over!: Marks;
   private flames!: Flames;
   private bolts!: Bolts;
+  private laid!: Laid;
+  private readonly phials = new Phials();
   private field: Field | null = null;
   private dungeon: Dungeon | null = null;
   private readonly figures = new Map<number, Figure | MimicFigure>();
@@ -101,7 +109,8 @@ export class WorldView {
     this.flames = new Flames(stage.scene);
     this.effects = new Effects(stage.scene, stains, (p) => this.fixtures.inWater(p));
     this.bolts = new Bolts(kit, arms, this.iron(), this.effects.specks, this.effects.ribbons);
-    stage.scene.add(this.bolts.group);
+    this.laid = new Laid(arms, this.effects.specks);
+    stage.scene.add(this.bolts.group, this.laid.group, this.phials.group);
   }
   /** Fetches the figures of these. */
   async fetch(names: readonly CastId[]): Promise<void> {
@@ -173,6 +182,8 @@ export class WorldView {
     this.figures.clear();
     this.effects.clear();
     this.bolts.clear();
+    this.laid.clear();
+    this.phials.clear();
     this.fixtures.viewer = me.classId;
     this.fixtures.reset(state);
     this.pieces.reset();
@@ -257,6 +268,7 @@ export class WorldView {
       if (figure && dt > 0) for (const f of figure.steps as readonly Foot[]) this.steps.push({ e, x: f.x, y: f.y });
       this.underfoot(e, x, y, figure, e === me);
       if (e.kind === 'player' && e !== me && e.action !== 'dead') this.ally(e, x, y, figure);
+      if (e.kind === 'player' && e.action !== 'dead') this.gifts(e, x, y, state);
       if (e.action === 'dead' || hidden(e)) continue;
       this.blade(e, figure);
       if (e.kind === 'enemy' && e.owner !== undefined) {
@@ -293,6 +305,8 @@ export class WorldView {
     this.fixtures.update(state, seconds, dt, shown, v, marks, over);
     this.pieces.update(state, seconds, dt, v, me.classId, me.id, marks, over);
     this.bolts.update(state.bolts, m.boltAt, seconds, dt, marks);
+    this.laid.update(state, seconds, dt, marks);
+    this.phials.update(state, seconds, dt, v, marks);
     if (level) {
       level.smash(state.smashed);
       level.update(v);
@@ -331,17 +345,31 @@ export class WorldView {
     }
   }
 
+  /** What someone's skills have set going around them. */
+  private gifts(p: PlayerState, x: number, y: number, state: WorldState): void {
+    const { marks, seconds } = this;
+    const { p_shelter: shelter, w_frenzy: frenzy, p_linger: linger } = p.spans;
+    if (shelter) {
+      const k = Math.min(1, shelter / 0.5);
+      marks.shining(true).ring(x, y, SKILLS.p_shelter.ability!.reach, 0.05, GILT, 0.32 * k, 0.04 * k);
+      marks.ring(x, y, SKILLS.p_shelter.ability!.reach - 0.22, 0.02, GILT, (0.18 + 0.07 * Math.sin(seconds * 3)) * k);
+    }
+    if (linger) marks.shining(true).ring(x, y, 0.62, 0.025, GILT, 0.35 * Math.min(1, linger));
+    if (frenzy) for (const e of state.servants) if (e.owner === p.id && e.action !== 'dead') marks.shining(true).gleam(e.x, 0.02, e.y, 1.5, 1.5, [0.42, 0.24, 0.6], 0.26 + 0.08 * Math.sin(seconds * 13 + e.id), false);
+  }
+
   /** The line a blade draws through the air, from where it really is. */
   private blade(e: Entity, figure: Figure | MimicFigure | null): void {
-    if (e.action !== 'attack' || !(figure instanceof Figure) || !figure.edge) return;
-    const def = attackOf(e);
+    const able = e.kind === 'player' && e.action === 'ability' ? kitOf(e).ability : null;
+    if ((e.action !== 'attack' && !(able && CUTS.has(able.kind))) || !(figure instanceof Figure) || !figure.edge) return;
+    const def = able ?? attackOf(e);
     if (def.ranged) return;
     const { phase, progress } = attackPhase(def, e.actionTime);
     // It is seen a little before and after the part that cuts.
     const cuts = phase === 'active' || (phase === 'windup' && def.windup - e.actionTime < 0.05) || (phase === 'recovery' && progress * def.recovery < 0.06);
     if (!cuts || (def.shape && def.shape !== 'slam')) return;
     const [a, b] = figure.edge;
-    const heavy = e.kind === 'player' ? e.heavy : Boolean(def.heavy);
+    const heavy = e.kind === 'player' ? e.heavy || able !== null : Boolean(def.heavy);
     this.effects.ribbons.cut(e.id, figure.spot('weapon', 0, 0, a), figure.spot('weapon', 0, 0, b), STEEL, heavy ? 0.5 : 0.36);
   }
 
