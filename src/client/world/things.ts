@@ -117,6 +117,10 @@ export class Pieces {
         v.part = this.add(v, 'relics', 'relic', dyed('relics'));
         v.part.scale.setScalar(1.3);
         break;
+      case 'revival':
+        v.part = this.add(v, 'relics', 'relic', dyed('relics'));
+        v.part.scale.setScalar(0.9);
+        break;
       case 'ware':
       case 'altar':
       case 'fountain':
@@ -295,6 +299,15 @@ export class Pieces {
         marks.shining(true).ring(x, y, 0.5, 0.035, GOLD, had ? 0.12 : 0.35 + 0.3 * breath);
         marks.ring(x, y, 0.66, 0.018, GOLD, had ? 0.08 : 0.25 + 0.2 * breath);
         if (!had) this.glow(x, up + 0.3, y, [1, 0.8, 0.45], 1.5, 14 + 6 * breath);
+        break;
+      }
+      case 'revival': {
+        // Cold and pale, so it is not taken for a power.
+        v.part!.position.y = 0.34 + Math.sin(seconds * 1.6 + t.id) * 0.05;
+        v.part!.rotation.y = -seconds * 0.9;
+        shadow(0.34);
+        marks.shining(true).ring(x, y, 0.44, 0.04, [0.4, 0.75, 0.95], 0.4 + 0.3 * breath);
+        this.glow(x, 0.7, y, [0.45, 0.75, 1], 1.4, 12 + 6 * breath);
         break;
       }
       case 'ware':

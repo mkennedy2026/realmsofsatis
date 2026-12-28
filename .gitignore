@@ -3,3 +3,4 @@ dist/
 tools/art/out/
 __pycache__/
 *.log
+saves/

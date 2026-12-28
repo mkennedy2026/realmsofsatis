@@ -7,7 +7,11 @@ import { saveSettings, settings } from './settings';
 
 const KEY = 'realms-of-satis-progress';
 
+/** Where progress is kept when it belongs to an account on a host's computer and not to this browser. */
+let account: ((p: Profile) => void) | null = null;
+
 function read(): Profile | null {
+  if (account) return null;
   try {
     const saved = localStorage.getItem(KEY);
     return saved === null ? null : cleanProfile(JSON.parse(saved));
@@ -23,6 +27,7 @@ export const progress: Profile = read() ?? fresh();
 export let keeping = true;
 
 function write(): void {
+  if (account) return account(progress);
   try {
     localStorage.setItem(KEY, JSON.stringify(progress));
     keeping = true;
@@ -66,8 +71,20 @@ function fitSettings(): void {
 }
 
 /** Coins from a run that was cut short by the page closing. */
-export const rescued = progress.run ? change(settle) : 0;
+export let rescued = progress.run ? change(settle) : 0;
 fitSettings();
+
+/**
+ * Takes up an account in place of what this browser holds, which is left as it is.
+ * Every change from here on is handed to `save`.
+ */
+export function useAccount(profile: unknown, save: (p: Profile) => void): void {
+  account = save;
+  keeping = true;
+  Object.assign(progress, cleanProfile(profile));
+  rescued = progress.run ? change(settle) : 0;
+  fitSettings();
+}
 
 /** Asks the browser not to clear this away when it is short of room. It may well say no. */
 export function askToKeep(): void {
@@ -77,7 +94,7 @@ export function askToKeep(): void {
 /** Tells of changes made in another tab. */
 export function watchProgress(changed: () => void): void {
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY) return;
+    if (account || e.key !== KEY) return;
     Object.assign(progress, read() ?? fresh());
     changed();
   });

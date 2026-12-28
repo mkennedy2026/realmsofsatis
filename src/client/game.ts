@@ -1,7 +1,9 @@
 /** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
 import { carry, finish, settle } from '../meta/profile';
-import { LocalSession } from '../net/session';
+import type { OnlineSession } from '../net/online';
+import { LocalSession, type Session } from '../net/session';
 import { RISE_TIME } from '../sim/ai';
+import { CLASS_IDS } from '../sim/data/classes';
 import { ENEMIES } from '../sim/data/enemies';
 import { isPlain, kitOf } from '../sim/items';
 import { begun } from '../sim/things';
@@ -22,7 +24,7 @@ const density = (): number => Math.max(1, Math.min(window.devicePixelRatio || 1,
 const FOES = [...Object.keys(ENEMIES), 'mimic'] as CastId[];
 
 export class Game {
-  session: LocalSession;
+  session: Session;
   readonly controls: Controls;
   readonly audio: Sound;
   /** False while the title screen is up. */
@@ -32,9 +34,15 @@ export class Game {
   paused = false;
   /** A level is being put up: nothing moves and nothing new is drawn. */
   busy = true;
+  /** Whom you have chosen to watch, once fallen. */
+  private chosen: number | null = null;
+  /** The line to the host is gone. */
+  cut = false;
   /** A run has been set out on, and not yet come home from. */
   private out = false;
   private readonly hud: Hud;
+  /** Worlds from the host are put up one at a time. */
+  private arriving: Promise<void> = Promise.resolve();
   private loud = 0.8;
   private last = 0;
   private slow = 0;
@@ -43,8 +51,10 @@ export class Game {
   constructor(
     readonly view: WorldView,
     private readonly over: HTMLCanvasElement,
+    /** Set when the game is being played on a host program. */
+    readonly online?: OnlineSession,
   ) {
-    this.session = new LocalSession(1, settings.classId, startingGear(settings.classId), unlocked());
+    this.session = online ?? new LocalSession(1, settings.classId, startingGear(settings.classId), unlocked());
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
@@ -56,10 +66,18 @@ export class Game {
 
   /** Fetches everyone, puts the level up behind the title screen and starts the clock. */
   async start(): Promise<void> {
-    await this.view.fetch([settings.classId, ...FOES]);
+    // In a party, anyone may turn up as anything.
+    await this.view.fetch([...(this.online ? CLASS_IDS : [settings.classId]), ...FOES]);
     this.view.stage.setZoom(settings.fov);
     await this.enter();
     this.hud.open();
+    if (this.online) {
+      this.online.onWorld = (started, fresh) => {
+        this.arriving = this.arriving.then(() => this.arrive(started, fresh));
+      };
+      this.online.onParty = () => this.hud.party();
+      this.hud.party();
+    }
     requestAnimationFrame(this.frame);
   }
 
@@ -69,6 +87,53 @@ export class Game {
     this.audio.dungeon = this.session.dungeon;
     this.show();
     this.busy = false;
+  }
+
+  /** The host has put up a new world: a run is beginning, or has been called off. */
+  private async arrive(started: boolean, fresh: boolean): Promise<void> {
+    this.paused = false;
+    await this.enter();
+    this.home = null;
+    if (started) {
+      if (fresh) this.setOut();
+      this.hud.begin();
+    } else {
+      if (this.out) change(settle);
+      this.out = false;
+      this.started = false;
+      this.hud.title();
+    }
+  }
+
+  private setOut(): void {
+    this.audio.unlock();
+    const brought = depart(settings.classId);
+    this.online!.loadout({ classId: settings.classId, brought, unlocked: unlocked() });
+    this.started = true;
+    this.out = true;
+    this.controls.swallow();
+  }
+
+  /** Into a run already under way: a guest who has not been in it, or anyone coming back to it. */
+  stepIn(): void {
+    if (this.online!.fresh) this.setOut();
+    else {
+      // What they set out with and earned before has been seen to; nothing is taken from them again.
+      this.audio.unlock();
+      this.started = true;
+      this.controls.swallow();
+    }
+    this.online!.enter();
+  }
+
+  lost(): void {
+    this.cut = true;
+    this.paused = true;
+    this.hud.lost();
+  }
+
+  private loadout() {
+    return { classId: settings.classId, brought: startingGear(settings.classId), unlocked: unlocked() };
   }
 
   /** Draws everything afresh from the state as it now is. */
@@ -105,6 +170,24 @@ export class Game {
     }
   }
 
+  /** Once you have fallen in a party: the companion the eye follows. */
+  watchedPlayer(): PlayerState | undefined {
+    if (!this.online || this.me().action !== 'dead') return undefined;
+    const up = this.session.state.players.filter((p) => p.action !== 'dead');
+    return up.find((p) => p.id === this.chosen) ?? up[0];
+  }
+
+  watch(id: number): void {
+    this.chosen = id;
+  }
+
+  /** The next of those still standing, one way or the other. */
+  watchNext(way: number): void {
+    const up = this.session.state.players.filter((p) => p.action !== 'dead');
+    const at = up.indexOf(this.watchedPlayer()!);
+    if (up.length) this.chosen = up[(at + way + up.length) % up.length].id;
+  }
+
   me(): PlayerState {
     return this.session.state.players.find((p) => p.playerId === this.session.localId)!;
   }
@@ -134,6 +217,12 @@ export class Game {
 
   /** Back to an untouched dungeon behind the title screen. */
   async leave(): Promise<void> {
+    if (this.online) {
+      // The host calls the run off for everyone. A guest steps out alone, and may come back.
+      if (this.online.host) this.online.stop();
+      else location.reload();
+      return;
+    }
     if (this.out) change(settle); // whatever was in the purse comes home
     this.out = false;
     this.started = false;
@@ -143,6 +232,12 @@ export class Game {
   /** A new game at the chosen difficulty. */
   async restart(): Promise<void> {
     this.audio.unlock();
+    if (this.online) {
+      // The answer comes back as a new world.
+      this.online.loadout(this.loadout());
+      this.online.restart(settings.difficulty);
+      return;
+    }
     this.home = null;
     await this.begin(depart(settings.classId));
     this.started = true;
@@ -152,6 +247,11 @@ export class Game {
 
   /** In the camp, after a word with one of the traders: whoever is chosen now, with what they have now. */
   refit(): void {
+    if (this.online) {
+      if (!this.started) this.online.loadout(this.loadout());
+      else if (!begun(this.session.state)) this.session.refit(settings.classId, depart(settings.classId), unlocked());
+      return;
+    }
     if (begun(this.session.state)) return;
     this.session.refit(settings.classId, depart(settings.classId), unlocked());
     this.show();
@@ -204,7 +304,12 @@ export class Game {
     const { session, view, controls } = this;
     let me = this.me();
     const playing = this.started && !this.paused;
-    if (playing) {
+    if (this.online && !playing) {
+      // The others do not wait for your menu.
+      const { events, consumed } = session.update(dt, controls.idle());
+      if (consumed) controls.consumed();
+      for (const ev of events) this.react(ev);
+    } else if (playing) {
       const at = session.positionOf(me);
       const { attack } = kitOf(me);
       const reach = attack.ranged ? Math.min(8, attack.reach) : 0;
@@ -217,15 +322,18 @@ export class Game {
       controls.consumed();
     }
     me = this.me();
-    const at = session.positionOf(me);
+    // The fallen watch over whoever they choose of those still on their feet.
+    const watched = this.watchedPlayer();
+    controls.watching = !!watched;
+    const at = session.positionOf(watched ?? me);
     const lead = { x: 0, y: 0 };
-    if (!controls.touch && playing) {
+    if (!controls.touch && playing && !watched) {
       // Lean a little towards where you are looking.
       const { metre } = view.stage;
       lead.x = clamp((controls.pointer.x / this.density - window.innerWidth / 2) / metre, -9, 9) * 0.14;
       lead.y = clamp((controls.pointer.y / this.density - window.innerHeight / 2) / metre, -7, 7) * 0.14;
     }
-    const passed = this.paused ? 0 : dt;
+    const passed = this.paused && !this.online ? 0 : dt;
     view.update(
       {
         state: session.state,
@@ -235,11 +343,12 @@ export class Game {
         late: session.late,
         clear: (x0, y0, x1, y1) => session.map.clearShot(x0, y0, x1, y1),
         lead,
+        watched,
         tells: session.state.difficulty === 'squire',
       },
       passed,
     );
-    this.audio.update(dt, at, [...session.state.players, ...session.state.enemies], !this.started || this.paused, this.mood(), this.view.steps);
+    this.audio.update(dt, at, [...session.state.players, ...session.state.enemies], !this.started || (this.paused && !this.online), this.mood(), this.view.steps);
     view.render();
     this.hud.update();
   }

@@ -23,7 +23,10 @@ export interface Session {
   /** A new one each time a game starts. */
   readonly dungeon: Dungeon;
   readonly localId: PlayerId;
+  readonly level: number;
   readonly state: WorldState;
+  /** The map as the rules see it, for drawing lines of fire. */
+  readonly map: CollisionMap;
   /** Advance by real time, in seconds. What is held stays held throughout; an answer or an order is heard once. */
   update(seconds: number, input: PlayerInput): Frame;
   /** Where to draw an actor right now, smoothed between ticks. */
@@ -56,7 +59,6 @@ export class LocalSession implements Session {
     this.restart('knight', classId, brought, unlocked);
   }
 
-  /** The map as the rules see it, for drawing lines of fire. */
   get map(): CollisionMap {
     return this.sim.map;
   }

@@ -80,3 +80,16 @@ describe('music', () => {
     }
   });
 });
+
+describe('the pieces of a score', () => {
+  it('grow from walking about, to a fight, to the boss', () => {
+    const loud = (name: 'explore' | 'fight' | 'captain') => {
+      const work = TRACKS[name]();
+      let step = work.next();
+      while (!step.done) step = work.next();
+      return rms(step.value);
+    };
+    expect(loud('fight')).toBeGreaterThan(loud('explore'));
+    expect(loud('captain')).toBeGreaterThan(loud('fight'));
+  });
+});

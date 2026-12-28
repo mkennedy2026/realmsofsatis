@@ -53,6 +53,35 @@
         height: 100%;
         background: #7d1a14;
       }
+      .join {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: min(86vw, 340px);
+        letter-spacing: 0;
+        font-weight: 400;
+      }
+      .join h2 {
+        margin: 0;
+        color: #e6d9bd;
+      }
+      .join input,
+      .join button {
+        padding: 12px;
+        border: 1px solid #5c5142;
+        background: #16110f;
+        color: #e6d9bd;
+        font: 16px Georgia, serif;
+        -webkit-user-select: text;
+        user-select: text;
+        touch-action: manipulation;
+      }
+      .join button {
+        cursor: pointer;
+      }
+      .join button[value='in'] {
+        background: #5a1712;
+      }
       #loading p {
         margin: 0 24px;
         min-height: 1.2em;

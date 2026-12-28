@@ -86,7 +86,7 @@ void main() {
     a = k * k * ( 1.0 - smoothstep( 0.55, 1.05, turn ) );
   } else if ( kind == 13 ) { // the health of a foe
     vec2 e = vSize - abs( m ); float s = min( e.x, e.y ), k = vP.x * 0.5 + 0.5, w = 0.014;
-    c = s < w ? c : k * vSize.x * 2.0 < w + ( vSize.x * 2.0 - w * 2.0 ) * vMore.x ? ( vMore.y > 0.5 && vP.y < 0.0 ? vec3( 0.42, 0.55, 0.62 ) : vec3( 0.64, 0.14, 0.10 ) * ( vP.y < -0.2 ? 1.2 : 1.0 ) ) : vec3( 0.17, 0.065, 0.055 );
+    c = s < w ? c : k * vSize.x * 2.0 < w + ( vSize.x * 2.0 - w * 2.0 ) * vMore.x ? ( vMore.y > 0.5 && vP.y < 0.0 ? vec3( 0.42, 0.55, 0.62 ) : ( vMore.y < -0.5 ? vec3( 0.24, 0.50, 0.20 ) : vec3( 0.64, 0.14, 0.10 ) ) * ( vP.y < -0.2 ? 1.2 : 1.0 ) ) : vec3( 0.17, 0.065, 0.055 );
     a = s < w ? 0.95 : 0.92;
   }
   a *= vTint.a;
@@ -263,8 +263,9 @@ export class Marks {
     this.put(12, x, h, y, facing, r, r, false, c, alpha);
   }
   /** How much is left of a foe. ward: someone else is taking half of what is done to it. */
-  health(x: number, h: number, y: number, wide: number, share: number, c: Tone, ward: boolean): void {
-    this.put(13, x, h, y, 0, wide / 2, 0.055, true, c, 1, share, ward ? 1 : 0);
+  /** friend: a companion's, filled green so that it is not mistaken for a foe's. */
+  health(x: number, h: number, y: number, wide: number, share: number, c: Tone, ward: boolean, friend = false): void {
+    this.put(13, x, h, y, 0, wide / 2, 0.055, true, c, 1, share, friend ? -1 : ward ? 1 : 0);
   }
   drop(x: number, h: number, y: number, r: number, c: Tone, alpha: number): void {
     this.put(0, x, h, y, 0, r, r, true, c, alpha, 1, 1, 0, 0.01);

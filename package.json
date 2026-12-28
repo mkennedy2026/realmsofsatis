@@ -1,11 +1,12 @@
 {
   "name": "realms-of-satis",
   "private": true,
-  "version": "1.7.3",
+  "version": "1.11.0",
   "description": "Realms of Satis: a top-down medieval dungeon crawler.",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "host": "vite build && tsx server/host.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -13,11 +14,14 @@
   },
   "dependencies": {
     "@fontsource/cinzel": "^5.3.1",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

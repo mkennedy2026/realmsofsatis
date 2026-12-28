@@ -42,6 +42,8 @@ export interface Moment {
   clear(x0: number, y0: number, x1: number, y1: number): boolean;
   /** How far the eye leans away from the player. */
   lead: { x: number; y: number };
+  /** Whom the eye follows, if not the player. */
+  watched?: PlayerState;
   /** Whether the floor shows where ordinary foes are about to strike. */
   tells: boolean;
 }
@@ -197,6 +199,12 @@ export class WorldView {
     void this.field?.light(level.d, level.lamps, level.blocks(), area);
   }
 
+  /** How high the top of someone's head is, in metres, if they are being drawn. */
+  headOf(id: number): number | null {
+    const figure = this.figures.get(id);
+    return figure ? figure.tall + figure.lift : null;
+  }
+
   /** Someone's figure, made when they first come near the screen. Null while it is still on its way. */
   private figureOf(e: Entity): Figure | MimicFigure | null {
     const has = this.figures.get(e.id);
@@ -220,7 +228,7 @@ export class WorldView {
     const { state, me } = m;
     this.seconds += dt;
     const { seconds } = this;
-    const eye = m.at(me);
+    const eye = m.at(m.watched ?? me);
     const v = stage.view();
     marks.begin(seconds);
     over.begin(seconds);
@@ -248,6 +256,7 @@ export class WorldView {
       figure?.update(e, { x, y, wet }, seconds, dt, m.late);
       if (figure && dt > 0) for (const f of figure.steps as readonly Foot[]) this.steps.push({ e, x: f.x, y: f.y });
       this.underfoot(e, x, y, figure, e === me);
+      if (e.kind === 'player' && e !== me && e.action !== 'dead') this.ally(e, x, y, figure);
       if (e.action === 'dead' || hidden(e)) continue;
       this.blade(e, figure);
       if (e.kind === 'enemy' && m.tells && !ENEMIES[e.type].boss) this.warn(e, x, y, m);
@@ -354,6 +363,11 @@ export class WorldView {
     const mine = kitOf(m.me);
     const window = (def.heavy ? mine.parryWindowHeavy : mine.parryWindow) * m.me.parryEase;
     marks.slice(x, y, def.reach + 0.3, e.facing, def.arc / 2, RED, full, mine.shieldArc > 0 && (phase === 'active' || left <= window));
+  }
+
+  /** A green bar over a companion, so they can be told from the rest. */
+  private ally(p: PlayerState, x: number, y: number, figure: Figure | MimicFigure | null): void {
+    this.over.shining(false).health(x, (figure?.tall ?? 1.9) + 0.2, y, 0.66, Math.max(0, p.hp / p.maxHp), [0.3, 0.27, 0.22], false, true);
   }
 
   private health(e: EnemyState, x: number, y: number, figure: Figure | MimicFigure | null): void {

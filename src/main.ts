@@ -1,6 +1,7 @@
 import '@fontsource/cinzel/latin-600.css';
 import '@fontsource/cinzel/latin-700.css';
 import { Game } from './client/game';
+import { hosted, join } from './client/join';
 import { watch } from './client/world/load';
 import { WorldView } from './client/world/view';
 
@@ -18,8 +19,11 @@ async function start(): Promise<void> {
     await Promise.race([Promise.all([document.fonts.load('600 20px Cinzel'), document.fonts.load('700 40px Cinzel')]), new Promise((resolve) => setTimeout(resolve, 2500))]).catch(() => {});
     const view = new WorldView(world);
     await view.load();
-    const game = new Game(view, over);
+    // Served by a host program, this is a game for a party, and everyone signs in first.
+    const party = (await hosted()) ? await join(loading) : null;
+    const game = new Game(view, over, party?.session);
     await game.start();
+    party?.onLost(() => game.lost());
     loading.remove();
     // A handle for automated play-testing.
     (window as unknown as { realmsOfSatis: Game }).realmsOfSatis = game;

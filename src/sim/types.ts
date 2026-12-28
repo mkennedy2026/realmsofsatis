@@ -176,6 +176,10 @@ export interface PlayerState extends Actor {
   toll: number;
   /** Comforts they have bought. */
   perks: PerkId[];
+  /** Who they are bringing back, for how long so far, and their own health as of the last tick of it. */
+  raising: { id: number; time: number; hp: number } | null;
+  /** Seconds until a paladin's rite can be used again. */
+  riteRest: number;
   /** How many times they may still ask for other boons than the ones on offer. */
   rerolls: number;
   /** Boons that may be offered to them, by whatever they have unlocked outside the game. */
@@ -417,6 +421,11 @@ export interface WorldState {
   traps: TrapState[];
   /** Pieces of the key found so far. */
   fragments: number;
+  /** How many are in the run, which is what every foe's health is reckoned by. */
+  party: number;
+  /** Revival stones carried, and whether this level's has been set out. */
+  stones: number;
+  stonePlaced: boolean;
   /** Everything the party has read, in the order they found it. */
   read: NoteId[];
   exitOpen: boolean;
@@ -469,7 +478,9 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' }
+  | { type: 'revived'; actorId: number; by: number }
+  | { type: 'stone'; actorId: number }
   /** Coins in everyone's purse, from a foe or a chest; something bought; someone cursed, or free of it. */
   | { type: 'coins'; actorId: number; amount: number; x: number; y: number }
   | { type: 'bought'; actorId: number; thing: number; ware: Ware }

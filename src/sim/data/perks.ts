@@ -2,7 +2,7 @@
 export const STATIONS = ['class', 'arm', 'power', 'perk'] as const;
 
 /** Comforts bought for good in the camp. They open more choices; none of them makes anyone stronger by itself. */
-export type PerkId = 'dice' | 'token' | 'ware' | 'chart' | 'strongbox';
+export type PerkId = 'dice' | 'token' | 'ware' | 'chart' | 'strongbox' | 'rite';
 
 export interface PerkDef {
   name: string;
@@ -17,6 +17,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   dice: { name: 'Loaded Dice', note: 'Twice in a run, turn down what you are offered and see something else.', price: 200 },
   token: { name: 'Parting Token', note: 'Choose one of three gifts as you go in.', price: 250, retired: true },
   ware: { name: 'Good Name', note: 'The merchant shows you a fourth thing, and it is always a power.', price: 300 },
+  rite: { name: 'Rite of Return', note: 'In a party, your Paladin can raise the fallen without a revival stone, once every three minutes.', price: 350 },
   strongbox: { name: 'Strongbox', note: 'Keep one thing you found, and take it down with you next time.', price: 400 },
 };
 export const PERK_IDS = (Object.keys(PERKS) as PerkId[]).filter((id) => !PERKS[id].retired);

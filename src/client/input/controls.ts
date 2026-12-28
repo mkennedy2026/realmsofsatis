@@ -53,6 +53,11 @@ export class Controls {
   mapArea: { x: number; y: number; w: number; h: number } | null = null;
   /** Whether there is something here to open, and so a button to press. */
   canUse = false;
+  /** Fallen and looking on: left and right go from one companion to the next. */
+  watching = false;
+  onWatch: (way: number) => void = () => {};
+  /** Given each click and tap first, in case it is for something drawn over the world. */
+  onTap: (x: number, y: number) => boolean = () => false;
   /** Pressed since the simulation last looked, however briefly. */
   private readonly latch: Record<TouchName, boolean> = { attack: false, block: false, dodge: false, drink: false, use: false };
   /** Keys and mouse buttons that are down now. */
@@ -85,6 +90,7 @@ export class Controls {
       this.mouseAim = true;
       this.look(e);
       if (this.menuOpen) return;
+      if (e.button === 0 && this.onTap(...this.spot(e))) return;
       const code = `Mouse${e.button}`;
       const action = actionFor(settings.bindings, code);
       if (!action) return;
@@ -138,6 +144,7 @@ export class Controls {
 
   private press(code: string, action: ActionId): void {
     if (action === 'bag' || action === 'map' || action === 'pause' || action === 'mute') return this.onMenuKey(action);
+    if (this.watching && (action === 'left' || action === 'right')) return this.onWatch(action === 'left' ? -1 : 1);
     this.down.add(code);
     if ((PRESSES as string[]).includes(action)) this.latch[action as TouchName] = true;
   }
@@ -145,6 +152,7 @@ export class Controls {
   private touchDown(id: number, x: number, y: number): void {
     this.touch = true;
     this.mouseAim = false;
+    if (this.onTap(x, y)) return;
     const { width, height } = this.canvas;
     const map = this.mapArea;
     if (map && x > map.x && x < map.x + map.w && y > map.y && y < map.y + map.h) return this.onMenuKey('map');
@@ -158,6 +166,11 @@ export class Controls {
     } else if (x < width * 0.6) {
       this.stick = { id, ox: x, oy: y, x, y };
     }
+  }
+
+  /** What is sent while a menu is up in a game that does not stop for it: only what was chosen there. */
+  idle(): PlayerInput {
+    return { moveX: 0, moveY: 0, aim: this.lastAim, attack: false, block: false, dodge: false, drink: false, use: false, choose: this.choice, order: this.orders[0] ?? null };
   }
 
   /** Let go of everything, as when the window loses focus or a menu opens. */

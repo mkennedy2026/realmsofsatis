@@ -34,6 +34,8 @@ export const begun = (state: WorldState): boolean => state.rooms.some((r) => r.i
 export function usable(t: Thing, p: PlayerState, state: WorldState): boolean {
   if (t.kind === 'relic' || t.kind === 'altar' || t.kind === 'fountain') return !t.used.includes(p.id);
   if (HANDLED.has(t.kind)) return handles(t, state);
+  // Only one can be carried, and there is only the one to find.
+  if (t.kind === 'revival') return true;
   return t.kind === 'ware' ? t.ware !== null : t.kind === 'station' ? !begun(state) : t.kind === 'tablet';
 }
 
@@ -81,6 +83,11 @@ export const tollOf = (p: PlayerState): number => Math.round((p.maxHp + p.toll) 
 export function useThing(t: Thing, p: PlayerState, state: WorldState, d: Dungeon, events: SimEvent[]): void {
   const no = (why: 'blood' | 'whole') => events.push({ type: 'denied', actorId: p.id, why });
   if (t.kind === 'ware') return buy(t, p, events);
+  if (t.kind === 'revival') {
+    state.stones++;
+    state.things = state.things.filter((o) => o !== t);
+    return void events.push({ type: 'stone', actorId: p.id });
+  }
   if (t.kind === 'station') return void events.push({ type: 'station', actorId: p.id, mark: t.mark });
   if (t.kind === 'tablet') {
     const puzzle = d.puzzles[t.mark];

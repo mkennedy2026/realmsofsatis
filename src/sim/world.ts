@@ -4,6 +4,7 @@
  * A multiplayer server would run exactly this.
  */
 import { setAction, slideFromKnockback, stagger } from './actor';
+import { partyHealth, placeStone, raiseFallen } from './revive';
 import { updateEnemy } from './ai';
 import { CollisionMap } from './collision';
 import { attackOf, attackPhase, hidden, hurt, inSwing, skillNow, strike, untouchable } from './combat';
@@ -32,9 +33,8 @@ import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, EnemyTypeId, Pla
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 
-/** Health restored to the living, and to the fallen, when a room is cleared. */
+/** Health restored to those still standing when a room is cleared. */
 const CLEAR_HEAL = 0.35;
-const REVIVE_HEALTH = 0.4;
 /** How near an ally must stand to share in a paladin's parry. */
 const BESIDE = 3;
 /** How far from every one of its doors someone must be before a room locks. */
@@ -100,6 +100,9 @@ export class Simulation {
       smashed: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
       fragments: 0,
+      party: 1,
+      stones: 0,
+      stonePlaced: false,
       read: [],
       exitOpen: false,
       rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false, shut: false })),
@@ -112,6 +115,27 @@ export class Simulation {
     updateOpenings(this.state, this.map);
   }
 
+  /**
+   * How many are in the run. More of them means hardier foes, and more than one means there is
+   * someone to bring back, so the revival stone is put out.
+   */
+  setParty(party: number): void {
+    const s = this.state;
+    const now = Math.max(1, party);
+    if (now === s.party) return;
+    const by = partyHealth(now) / partyHealth(s.party);
+    s.party = now;
+    for (const e of s.enemies) {
+      if (e.action === 'dead') continue;
+      e.maxHp = Math.round(e.maxHp * by);
+      e.hp = Math.max(1, Math.round(e.hp * by));
+    }
+    if (now > 1 && !s.stonePlaced) {
+      s.stonePlaced = true;
+      placeStone(this.dungeon, s);
+    }
+  }
+
   private spawnEnemy(spawn: EnemySpawn): EnemyState {
     const def = ENEMIES[spawn.type];
     const level = DIFFICULTIES[this.state.difficulty];
@@ -119,7 +143,7 @@ export class Simulation {
     const { mod, depth = 0 } = this.dungeon.rooms[spawn.roomId];
     // It begins half way in. A boss is made for where he stands, and an elite has had half of this already.
     const deep = def.boss ? 0 : Math.max(0, depth * 2 - 1) * (elite ? 0.5 : 1);
-    const health = def.maxHp * level.health * (elite?.health ?? 1) * (1 + DEEPER.health * deep) * (mod === 'gilded' && !def.boss ? 1.3 : 1);
+    const health = def.maxHp * level.health * (elite?.health ?? 1) * (1 + DEEPER.health * deep) * (mod === 'gilded' && !def.boss ? 1.3 : 1) * partyHealth(this.state.party);
     const enemy: EnemyState = {
       ...this.body(spawn.x, spawn.y, def.radius * (elite ? ELITE_SIZE : 1), Math.round(health), spawn.facing),
       kind: 'enemy',
@@ -234,6 +258,8 @@ export class Simulation {
       curse: null,
       toll: 0,
       perks: PERK_IDS.filter((id) => perks.includes(id)),
+      raising: null,
+      riteRest: 0,
       rerolls: perks.includes('dice') ? REROLLS : 0,
       known: BOON_IDS.filter((id) => known.includes(id)),
       tally: 0,
@@ -316,7 +342,10 @@ export class Simulation {
       updatePlayer(p, input, this.map, dt, events, needed);
       if (prayer && p.action === 'drink' && p.flasks < flasks) this.pray(p, prayer, events);
       this.loose(p, events);
-      useThings(p, input, loot);
+      const claimed = raiseFallen(p, input, s, events, dt);
+      useThings(p, claimed ? { ...input, use: false } : input, loot);
+      // Still held, it is not to count as a fresh press once the raising is done.
+      if (claimed) p.useHeld = input.use;
       mindBag(p, input, s, events);
     }
 
@@ -710,13 +739,9 @@ export class Simulation {
         events.push({ type: 'lifted', actorId: p.id, id: p.curse.id });
         p.curse = null;
       }
-      if (p.action === 'dead') {
-        p.action = 'idle';
-        p.actionTime = 0;
-        p.hp = Math.round(p.maxHp * REVIVE_HEALTH);
-      } else {
-        p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * CLEAR_HEAL));
-      }
+      // The fallen stay fallen: bringing someone back is not so easy as winning a room.
+      if (p.action === 'dead') continue;
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * CLEAR_HEAL));
       p.stamina = p.maxStamina;
     }
   }

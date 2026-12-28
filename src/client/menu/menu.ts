@@ -16,6 +16,7 @@ import { askToKeep, change, progress, replaceProgress } from '../progress';
 import { saveSettings, settings } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import { bagPage } from './bag';
+import type { Member } from '../../net/protocol';
 import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, type CampActions, type Tab } from './camp';
 import { el } from './el';
 import type { Pack } from './pack';
@@ -97,6 +98,9 @@ export class Menu {
   /** Shown in place of the button that starts the game, while something is on its way. */
   private waitingFor = '';
   private timer = 0;
+
+  /** Set when playing in a party on a host program. */
+  party: { host: boolean; started: boolean; members: Member[]; cut: boolean } | null = null;
 
   constructor(private readonly on: MenuActions) {
     for (const name of ['portraits', 'arms']) this.root.style.setProperty(`--${name}`, assetUrl(`${name}.webp`));
@@ -221,19 +225,23 @@ export class Menu {
         el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => this.go('camp') }, `Camp: ${coins(progress.coins)}`),
       );
       page.className = 'title';
+      if (this.party) {
+        const who = this.party.members.map((m) => `${m.name}, ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
+        page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
+      }
       controls();
       page.append(
         classPicker(this.camp, this.trade),
         el('div', { class: 'columns' }, armsPicker(this.camp, this.trade), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
       );
     } else if (this.screen === 'pause') {
-      page.append(el('h1', {}, 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
+      page.append(el('h1', {}, this.party ? 'The fight goes on' : 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
       item('Inventory', this.on.bag);
       if (this.me?.boons.length) item(`Gifts and powers (${this.me.boons.length})`, () => this.go('boons'));
       if (this.read.length) item(`Writings (${this.read.length} of ${this.writings})`, () => this.go('writings'));
       controls();
-      item('Start again', this.on.again);
+      if (!this.party || this.party.host) item('Start again', this.on.again);
       item('Leave to the title', this.on.leave);
       page.append(list);
     } else if (this.screen === 'boon') {
@@ -278,7 +286,8 @@ export class Menu {
           );
         }
       }
-      item(won ? 'Play again' : 'Try again', this.on.again, true);
+      if (!this.party || this.party.host) item(won ? 'Play again' : 'Try again', this.on.again, true);
+      else page.append(el('p', {}, 'The host can begin another run.'));
       item('Spend coins at the camp', () => this.go('camp'));
       item('Leave to the title', this.on.leave);
       page.append(list);
@@ -289,11 +298,14 @@ export class Menu {
   /** The one button that matters on the title screen. */
   private enter(): HTMLElement {
     const go = () => !this.waitingFor && this.on.play();
+    const { party } = this;
+    const waits = !!party && !party.host && !party.started && !party.cut;
+    const label = !party ? 'Enter the dungeon' : party.cut ? 'Lost the host. Reconnect' : party.started ? 'Join the run' : party.host ? 'Enter the dungeon' : 'Waiting for the host';
     return el(
       'footer',
       {},
       ...(this.said ? [el('p', { class: 'said', role: 'status' }, this.said)] : []),
-      el('button', { type: 'button', class: 'main enter', 'data-key': 'enter', click: go }, this.waitingFor || 'Enter the dungeon'),
+      el('button', { type: 'button', class: 'main enter', 'data-key': 'enter', click: go, ...(waits ? { disabled: '' } : {}) }, this.waitingFor || label),
     );
   }
 

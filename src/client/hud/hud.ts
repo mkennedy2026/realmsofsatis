@@ -21,6 +21,8 @@ import { Pack, glance, gives, kindOf } from '../menu/pack';
 import { FAMILY_COLORS, RARITY_COLORS, familiesOf } from '../config';
 import { Chart } from './chart';
 import { Compare } from './compare';
+import { PartyView } from './party';
+import { fallenNear, means } from '../../sim/revive';
 import { Pen, Words } from './pen';
 import { progress, rescued, watchProgress } from '../progress';
 import { SIGNS } from '../signs';
@@ -95,11 +97,15 @@ export class Hud {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly bars: Pen;
   private readonly chart: Chart;
+  private readonly partyView: PartyView;
+  private stoneLabel!: Words;
   private readonly compare: Compare;
   /** The rooms found so far, under the corner of the map. */
   private roomsLabel!: Words;
   /** All the words that are kept between frames, in the order they are written. */
   private readonly words: Words[] = [];
+  /** The name over each of a party, by who they are. */
+  private readonly names = new Map<string, Words>();
   /** Words that rise off something in the world and fade. */
   private readonly floats: { words: Words; x: number; y: number; since: number }[] = [];
   private announced = { at: 0, title: 2200, note: 2200 };
@@ -146,7 +152,9 @@ export class Hud {
       return w;
     };
     this.chart = new Chart(this.bars, () => canvas, (size, color) => make(size, color, BODY));
+    this.partyView = new PartyView(this.ctx, this.bars, world, BODY);
     this.compare = new Compare(this.bars, (size, color, title) => make(size, color, title ? TITLE : BODY));
+    this.stoneLabel = text(12, '#9fc4d8', BODY).setOrigin(0, 0);
     this.roomsLabel = text(12, '#a89d87', BODY).setOrigin(1, 0);
     this.bossName = text(16, '#d9ccb0').setOrigin(0.5, 1);
     this.drinkKey = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
@@ -190,6 +198,8 @@ export class Hud {
         this.world.audio.play('click');
       },
     });
+    this.world.controls.onTap = (x, y) => this.screen === 'none' && !!this.world.online && this.partyView.tap(x, y);
+    this.world.controls.onWatch = (way) => this.world.watchNext(way);
     this.world.controls.onMenuKey = (action) => {
       if (action === 'pause') this.pause();
       else if (action === 'bag') this.openBag();
@@ -220,6 +230,33 @@ export class Hud {
     if (rescued) this.menu.say(`Your last run was cut short. Its ${coins(rescued)} came home.`);
   }
 
+  /** Who is in the party has changed, or whether the host has begun. */
+  party(): void {
+    const { online } = this.world;
+    if (!online) return;
+    this.menu.party = { host: online.host, started: online.started, members: online.members, cut: this.world.cut };
+    this.menu.refresh();
+  }
+
+  /** The host has begun a run, or you have stepped into one. */
+  begin(): void {
+    this.menu.wait('');
+    this.show('none');
+    this.forget();
+    this.onSim({ type: 'roomEntered', roomId: 0 });
+  }
+
+  /** The host has called the run off. */
+  title(): void {
+    this.forget();
+    this.show('title');
+  }
+
+  lost(): void {
+    this.show('title');
+    this.party();
+  }
+
   private async leave(): Promise<void> {
     this.show('title');
     await this.world.leave();
@@ -236,7 +273,10 @@ export class Hud {
 
   /** Puts the class and arms just picked behind the title screen, once their figure is here. */
   private async showClass(): Promise<void> {
-    if (await this.world.fetch(settings.classId)) this.world.show();
+    if (!(await this.world.fetch(settings.classId))) return;
+    // The host has to hear of it too.
+    if (this.world.online) this.world.refit();
+    this.world.show();
   }
 
   /** The same in the camp, where the game has begun but nobody has gone in. */
@@ -247,7 +287,16 @@ export class Hud {
   }
 
   private async play(): Promise<void> {
+    if (this.world.cut) return location.reload();
     if (this.world.busy) return; // pressed twice
+    const { online } = this.world;
+    if (online?.started && !this.world.started) {
+      // A run is under way: step into it, do not begin another.
+      this.world.stepIn();
+      return this.begin();
+    }
+    // A guest begins nothing.
+    if (online && !online.host) return;
     const { classId } = settings;
     this.menu.wait(`Fetching the ${CLASSES[classId].name.toLowerCase()}`);
     const here = await this.world.fetch(classId);
@@ -256,10 +305,9 @@ export class Hud {
     if (this.screen === 'none') return;
     this.menu.wait('Building the dungeon');
     await this.world.restart();
-    this.menu.wait('');
-    this.show('none');
-    this.forget();
-    this.onSim({ type: 'roomEntered', roomId: 0 });
+    // In a party the new dungeon comes from the host, and begin() follows it.
+    if (online) return;
+    this.begin();
   }
 
   pause(): void {
@@ -295,7 +343,14 @@ export class Hud {
     const me = this.world.me();
     const mine = 'actorId' in ev && ev.actorId === me.id;
     const room = 'roomId' in ev ? dungeon.rooms[ev.roomId] : null;
-    if (ev.type === 'roomEntered') {
+    const who = (id: number) => this.world.online?.members.find((o) => o.id === state.players.find((p) => p.id === id)?.playerId)?.name;
+    if (ev.type === 'death' && who(ev.actorId)) {
+      this.announce('', mine ? 'You have fallen. A companion can bring you back.' : `${who(ev.actorId)} has fallen.`);
+    } else if (ev.type === 'revived') {
+      this.announce('', mine ? `${who(ev.by)} brought you back.` : `${who(ev.actorId)} is back.`);
+    } else if (ev.type === 'stone') {
+      this.announce('', mine ? 'You have the revival stone. It brings back one who has fallen.' : `${who(ev.actorId)} found the revival stone.`);
+    } else if (ev.type === 'roomEntered') {
       if (ev.roomId === 0) return this.announce(LEVELS[level - 1].name, `Level ${level} of ${LEVELS.length}. Three key fragments open the captain's door.`);
       const { name, mod } = room!;
       const known = name === 'The Bell Room' && dungeon.puzzles.some((p) => p.roomId === ev.roomId && state.puzzles[p.id].known);
@@ -406,6 +461,7 @@ export class Hud {
       case 'blood': return 'You have not enough health left to give.';
       case 'whole': return near && 'thing' in near && near.thing.kind === 'ware' ? 'You have that already.' : 'You are not hurt. It will still be here when you are.';
       case 'begun': return 'Too late for that now.';
+      case 'stone': return 'You need a revival stone.';
     }
   }
 
@@ -452,18 +508,22 @@ export class Hud {
     const u = this.world.unit();
     const state = this.world.session.state;
     const me = this.world.me();
+    // Under everything else, so that no name lies across a gauge.
+    this.drawNames(u);
     const playing = this.screen !== 'title';
     const m = 14 * u;
     const barW = Math.min(230 * u, width * 0.46);
 
+    // A party's likenesses go above everything of your own, which moves down to make room.
+    const top0 = m + (playing && this.world.online ? this.partyView.row(m, m - 6 * u, barW, u) : 0);
     this.drinkKey.setVisible(playing);
-    this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, m - 2 * u).setText('VIGOUR');
+    this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 - 2 * u).setText('VIGOUR');
     if (playing) {
       const frame = (y: number, h: number) => {
         this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y - 3 * u, barW + 6 * u, h + 6 * u);
         this.bars.lineStyle(1.5 * u, 0x6d6253, 1).strokeRect(m - 3 * u, y - 3 * u, barW + 6 * u, h + 6 * u);
       };
-      const y = m + 17 * u;
+      const y = top0 + 17 * u;
       const hp = me.hp / me.maxHp;
       // The pale part drains after a blow, showing how much it took.
       this.shownHp = hp > this.shownHp ? hp : Math.max(hp, this.shownHp - 0.006);
@@ -487,11 +547,11 @@ export class Hud {
     }
 
     this.flaskCount = Math.max(this.flaskCount, me.flasks);
-    this.drawErrand(m, m + 82 * u, u, playing);
+    this.drawErrand(m, top0 + 82 * u, u, playing);
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
     if (playing) this.chart.look(state);
-    const area = this.chart.drawCorner(state, this.world.session.positionOf(me), width - m, m + 22 * u, u, playing, settings.mapSize);
+    const area = this.chart.drawCorner(state, this.world.session.positionOf(this.world.watchedPlayer() ?? me), width - m, m + 22 * u, u, playing, settings.mapSize);
     this.world.controls.mapArea = playing ? area : null;
     const { found, all } = explored(state, this.world.session.dungeon);
     this.roomsLabel
@@ -512,11 +572,48 @@ export class Hud {
 
     this.drawPad(u, open && this.world.controls.touch);
     for (const w of this.words) w.draw();
+    if (open && this.world.online) {
+      this.partyView.raising(width, height, u);
+      this.partyView.watching(width, height, u, this.world.controls.touch);
+    }
     this.drawFloats();
     for (const w of this.padLabels) w.draw();
     if (this.screen === 'map') {
       const touch = this.world.controls.touch;
       this.chart.drawPage(state, LEVELS[this.world.session.level - 1].name, touch ? 'Tap to put the map away.' : `Click, or press ${hint(settings.bindings, 'map', this.menu.layout)}, to put the map away.`, u);
+    }
+  }
+
+  /** Who is who, over their heads. */
+  private drawNames(u: number): void {
+    const { online, session, view } = this.world;
+    if (!online || this.screen !== 'none') return;
+    // Where names have already been written, so that a crowd's do not lie across one another.
+    const taken: { x: number; y: number; w: number }[] = [];
+    const line = 15 * u;
+    for (const p of session.state.players) {
+      const member = online.members.find((m) => m.id === p.playerId);
+      const head = view.headOf(p.id);
+      if (!member || head === null) continue;
+      let words = this.names.get(member.name);
+      if (!words) this.names.set(member.name, (words = new Words(this.ctx, 13, '#d8ccb2', BODY, 700).setOrigin(0.5, 1).setText(member.name)));
+      const spot = session.positionOf(p);
+      const down = p.action === 'dead';
+      const at = this.world.screenOf(spot.x, down ? 0.6 : head + 0.36, spot.y);
+      words.setFontSize(Math.round(13 * u));
+      const w = words.width + 8 * u;
+      let y = at.y;
+      // A name that would cross another moves up a line.
+      for (let hit = true; hit; ) {
+        hit = taken.some((t) => Math.abs(t.x - at.x) < (t.w + w) / 2 && Math.abs(t.y - y) < line);
+        if (hit) y -= line;
+      }
+      taken.push({ x: at.x, y, w });
+      words
+        .setColor(p.playerId === session.localId ? '#f0e2bf' : '#a9d39a')
+        .setPosition(at.x, y)
+        .setAlpha(down ? 0.55 : 1)
+        .draw();
     }
   }
 
@@ -575,14 +672,26 @@ export class Hud {
       powers.forEach((id, i) => this.drawGem(x + (8 + (i % 8) * 17) * u, foot + (8 + Math.floor(i / 8) * 18) * u, 6.5 * u, familiesOf(id).map((f) => FAMILY_COLORS[f])));
       foot += Math.ceil(powers.length / 8) * 18 * u;
     }
+    // The stone, and a paladin's rite, matter only when there is someone to lose.
+    const party = state.party > 1;
+    const rite = party && me.classId === 'paladin' && me.perks.includes('rite');
+    const lines = [...(state.stones ? ['Revival stone'] : []), ...(rite ? [me.riteRest > 0 ? `Rite in ${Math.floor(me.riteRest / 60)}:${String(Math.floor(me.riteRest % 60)).padStart(2, '0')}` : 'Rite ready'] : [])];
+    this.stoneLabel.setVisible(visible && lines.length > 0).setFontSize(Math.round(12 * u)).setPosition(x, foot - 4 * u).setText(lines.join('  ·  '));
+    if (visible && lines.length) foot += 18 * u;
     this.errandFoot = foot;
 
+    const fallen = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? fallenNear(state, me) : null;
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me) : null;
     const offered = !usable ? null : 'drop' in usable ? { item: usable.drop.item } : 'thing' in usable && usable.thing.kind === 'ware' && usable.thing.ware!.kind === 'item' ? { item: usable.thing.ware!.item, price: usable.thing.ware!.price } : null;
     this.compared = offered ? this.compare.draw(me, offered.item, offered.price, x, this.errandFoot + 8 * u, u) : false;
-    controls.canUse = usable !== null;
-    const prompt = usable && this.promptFor(usable, me);
-    this.padLabels[4].setText(prompt?.pad ?? '');
+    controls.canUse = usable !== null || fallen !== null;
+    // Someone lying here comes before anything else in reach. While they are being raised the bar says it all.
+    const name = fallen && this.world.online?.members.find((o) => o.id === fallen.playerId)?.name;
+    const how = fallen && means(me, state);
+    const prompt: Prompt | null = fallen
+      ? me.raising ? null : { text: how ? `Hold to bring back ${name}` : `${name} has fallen`, more: how === 'rite' ? 'Your rite. It will be three minutes before you can again.' : how === 'stone' ? 'It takes the revival stone.' : 'You need a revival stone.', pad: 'RAISE' }
+      : usable && this.promptFor(usable, me);
+    this.padLabels[4].setText(prompt?.pad ?? (fallen ? 'RAISE' : ''));
     const { width, height } = this.canvas;
     // On a touch screen the button says what to do, and only what has more to say needs naming.
     const { use } = touchButtons(width, height, u);
@@ -617,6 +726,7 @@ export class Hud {
       return { text: 'Open the chest', pad: 'OPEN', ...(vault ? { more: 'The other vault will shut for good.' } : {}) };
     }
     const { thing } = it;
+    if (thing.kind === 'revival') return { text: 'Take the revival stone', more: 'It will bring back one who has fallen.', pad: 'TAKE', color: 0x9fc4d8 };
     if (thing.kind === 'ware') return { text: `${wareName(thing.ware!)}, ${coins(thing.ware!.price)}`, more: this.wareNote(thing.ware!, me), pad: 'BUY', color: thing.ware!.kind === 'item' ? RARITY_COLORS[thing.ware!.item.rarity] : undefined };
     if (thing.kind === 'altar') return { text: `Give ${tollOf(me)} of your ${me.maxHp} health for a power`, more: 'You will not get it back until the run ends.', pad: 'GIVE', color: 0xd9705c };
     if (thing.kind === 'fountain') return { text: 'Drink from the spring', more: 'It mends everything, once.', pad: 'DRINK' };

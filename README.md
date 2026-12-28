@@ -124,6 +124,34 @@ holds everything. Keep it somewhere, and paste it in to get it all back, there o
 
 In the second half of a dungeon all but the bosses are tougher.
 
+## Play together
+
+Up to five players can share a run. One computer is the host: it runs the game, and everyone, the host included,
+plays it in a browser. It needs [Node](https://nodejs.org) 22 or newer.
+
+A run ends only when everyone has fallen. To raise a fallen companion, stand still over them and hold use for four
+seconds; a blow starts it over. It takes the run's one revival stone, or a Paladin who has bought the Rite of Return
+at the camp. Foes have more health the bigger the party. Once you have fallen, left and right (or the arrows and
+portraits on screen) choose whom you watch.
+
+On Windows, double-click `host.bat`. On a Mac or Linux, run `sh host.command`. Either one installs what is
+needed the first time, builds the game and starts it. (By hand: `npm ci` once, then `npm run host`.)
+Keep the window open while you play. It prints:
+
+- **Your link**, which makes you the host. Only the host begins a run.
+- A link for **your phone**, to host from it while the computer does the work.
+- A link for **friends on the same Wi-Fi**.
+
+For friends elsewhere, install [cloudflared](https://developers.cloudflare.com/tunnel/downloads/), run
+`cloudflared tunnel --url http://localhost:8080` in a second window and send them the link it prints.
+The link changes every time, and no router setting is needed. It is meant for trying things out and
+promises no uptime. If the computer asks about its firewall, allow the game on private networks.
+
+Everyone makes an account the first time. Accounts are kept in `saves/accounts.json` on the host's computer;
+copy that file to keep them safe. On the local network the password travels unencrypted, so use one that is
+used nowhere else. To bring progress over from the public link, copy the save code at the camp there and
+paste it at the camp here.
+
 ## Run it locally
 
 Needs Node 20.19 or newer.

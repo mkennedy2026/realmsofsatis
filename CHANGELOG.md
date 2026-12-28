@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.11.0 (2026-12-28)
+
+- New music, slower and darker: a drone, a men's choir, a bowed vielle and war drums, in an old minor mode.
+- The boss has a fiercer piece, at double the pace, with horns, the full choir and a tolling bell.
+- Each level has a score of its own. Dutches Dungeon has the first.
+
+## 1.10.0 (2026-12-28)
+
+- Foes have more health in a bigger party: 60% more for each companion.
+- A party finds one revival stone each run. Stand still over a fallen companion and hold use for four seconds.
+- A new camp perk, the Rite of Return, lets a Paladin raise the fallen without a stone, once every three minutes.
+- Once fallen, you watch a companion, and can switch between them.
+- Everyone's likeness and health show in the top left.
+
+## 1.9.0 (2026-12-28)
+
+- A party is up to five.
+- Each player's name shows above their hero.
+
+## 1.8.0 (2026-12-28)
+
+- Two can play together. One computer runs `npm run host`, and friends join by opening a link.
+- Accounts, with a name and a password, are kept on the host's computer, with their coins and unlocks.
+- A run goes on until everyone in it has fallen. Winning a room no longer raises the fallen.
+- The public link plays as before, alone, with progress kept in the browser.
+
 ## 1.7.3 (2026-12-25)
 
 - The version number is shown at the bottom left of the title and pause screens.

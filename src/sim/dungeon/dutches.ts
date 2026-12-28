@@ -251,6 +251,7 @@ function dressRoad(b: DungeonBuilder, road: Placed): void {
   b.carve(Math.max(x, door.x0 - 1), y - 1, Math.min(x + 15, door.x1 + 1), y - 1, Tile.Earth);
   for (let i = 0; i < 2; i++) b.playerSpawn(x + 7.2 + i * 1.6, y + 6.4);
   for (let i = 0; i < 2; i++) b.playerSpawn(x + 6.4 + i * 3.2, y + 7.4);
+  b.playerSpawn(x + 8, y + 7.4); // a party is up to five
   b.forest(x - 6, y - 1, x + 21, y + 22); // runs well south, for tall screens
   b.light({ x: x + 3, y: y + 4, h: 4.5, kind: 'moon' });
   b.light({ x: x + 12.5, y: y + 2, h: 4.5, kind: 'moon' });

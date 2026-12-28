@@ -99,7 +99,8 @@ export type ThingKind =
   | 'relic' | 'ware' | 'altar' | 'fountain' | 'tablet' | 'station'
   // puzzle pieces
   | 'lamp' | 'plate' | 'block' | 'bell' | 'candle' | 'hearth' | 'mirror' | 'lens' | 'eye' | 'lever'
-  | 'statue' | 'slab' | 'flag' | 'ossuary' | 'skull' | 'wisp' | 'scrap';
+  | 'statue' | 'slab' | 'flag' | 'ossuary' | 'skull' | 'wisp' | 'scrap'
+  | 'revival';
 
 export interface ThingSpot {
   kind: ThingKind;

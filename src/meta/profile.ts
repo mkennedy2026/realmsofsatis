@@ -51,6 +51,7 @@ export const ROLL: readonly Unlock[] = [
   'power:quench', 'power:boil', 'power:wildfire', 'power:brittle', 'power:frostbite', 'power:conduit',
   'power:whirl', 'power:relentless', 'power:wrath', 'power:iron', 'power:parting', 'power:hungry', 'power:firstblood', 'power:volley',
   'perk:chart', 'perk:dice', 'perk:token', 'perk:ware', 'perk:strongbox',
+  'perk:rite',
 ];
 
 export const kindOf = (u: Unlock): UnlockKind => u.slice(0, u.indexOf(':')) as UnlockKind;
