@@ -16,8 +16,16 @@ import { holdHall } from './bosses';
 import { attackDuration, attackOf, attackPhase, hidden } from './combat';
 import { ENEMIES, type EnemyDef } from './data/enemies';
 import { TAU, angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
-import { approach, between, inRoom, mayEngage, rest, surface, whoosh, type AiContext } from './senses';
+import { RISE_TIME, approach, between, inRoom, mayEngage, rest, surface, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
+
+export { RISE_TIME };
+
+/** What a foe can be after: someone, or something bound to them. */
+type Prey = Pick<PlayerState, 'id' | 'x' | 'y' | 'action' | 'radius' | 'facing'>;
+
+/** Bosses keep their minds on the living. */
+const preyFor = (e: EnemyState, ctx: AiContext): Prey[] => (ENEMIES[e.type].boss ? ctx.state.players : [...ctx.state.players, ...ctx.state.servants]);
 
 /** How much faster than others some of them live. */
 const SWIFT = 1.25;
@@ -29,8 +37,7 @@ const DIM = 0.6;
 /** How much of his speed someone keeps when the cold is on him. */
 const CHILLED = 0.5;
 const CHILLED_BOSS = 0.8;
-/** How long it takes to come out of hiding, and to go back into the water. */
-export const RISE_TIME = 0.85;
+/** How long it takes to go back into the water. */
 export const SINK_TIME = 0.6;
 /** Seconds for which the friends of someone who has been struck will follow whoever did it out of their room. */
 const FRIENDS_GRUDGE = 3;
@@ -43,7 +50,7 @@ const ASHORE = 3.4;
 /** How far from his post an armoured knight will meet you. */
 const POST = 5.5;
 
-function alert(e: EnemyState, target: PlayerState, ctx: AiContext): void {
+function alert(e: EnemyState, target: Prey, ctx: AiContext): void {
   e.targetId = target.id;
   e.mode = 'startle';
   e.unseen = 0;
@@ -55,7 +62,7 @@ function alert(e: EnemyState, target: PlayerState, ctx: AiContext): void {
 }
 
 /** Tells the others nearby. */
-function shout(e: EnemyState, target: PlayerState, ctx: AiContext): void {
+function shout(e: EnemyState, target: Prey, ctx: AiContext): void {
   for (const ally of ctx.state.enemies) {
     if (ally === e || ally.roomId !== e.roomId || ally.action === 'dead' || hidden(ally) || dist(e.x, e.y, ally.x, ally.y) >= SHOUT) continue;
     if (e.grudge > 0) ally.grudge = Math.max(ally.grudge, FRIENDS_GRUDGE);
@@ -63,11 +70,11 @@ function shout(e: EnemyState, target: PlayerState, ctx: AiContext): void {
   }
 }
 
-function look(e: EnemyState, def: EnemyDef, ctx: AiContext): PlayerState | null {
+function look(e: EnemyState, def: EnemyDef, ctx: AiContext): Prey | null {
   const room = ctx.map.dungeon.rooms[e.roomId];
-  let best: PlayerState | null = null;
+  let best: Prey | null = null;
   let bestD = Infinity;
-  for (const p of ctx.state.players) {
+  for (const p of preyFor(e, ctx)) {
     if (p.action === 'dead') continue;
     const d = dist(e.x, e.y, p.x, p.y);
     if (d >= bestD) continue;
@@ -121,7 +128,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
     setAction(e, 'idle');
   }
 
-  let target = ctx.state.players.find((p) => p.id === e.targetId && p.action !== 'dead') ?? null;
+  let target = preyFor(e, ctx).find((p) => p.id === e.targetId && p.action !== 'dead') ?? null;
   if (!target) {
     e.targetId = null;
     target = look(e, def, ctx);
@@ -136,7 +143,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
 
   if (!target) return goHome(e, def, ctx);
-  if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller') return holdHall(e, target, def, ctx);
+  if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller') return holdHall(e, target as PlayerState, def, ctx);
 
   const sees = ctx.map.lineOfSight(e.x, e.y, target.x, target.y);
   e.unseen = sees ? 0 : e.unseen + dt;
@@ -171,7 +178,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
 
 /** The one he is fighting, how far off, in what direction, and whether he can see them. */
 interface Foe {
-  target: PlayerState;
+  target: Prey;
   d: number;
   to: number;
   sees: boolean;

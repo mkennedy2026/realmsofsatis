@@ -19,7 +19,7 @@ from pack import lift
 from render_characters import cut_out
 
 HERE = pathlib.Path(__file__).parent
-CLASSES = ("knight", "paladin", "mage", "archer")
+CLASSES = ("knight", "paladin", "mage", "archer", "warlock")
 W, H = 200, 236
 PX_PER_M = 118
 # At rest they point their weapon at the viewer, who would see only the tip. Here it hangs at their side.

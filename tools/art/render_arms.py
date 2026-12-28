@@ -58,7 +58,7 @@ FACE = dict(yaw=-90 + 24, lean=0, tip=6)   # shields look a little past you
 
 
 TURNS = {
-    "charm": dict(lean=8), "tome": dict(yaw=16, lean=-8, tip=8), "censer": dict(yaw=10, lean=10),
+    "charm": dict(lean=8), "deathshead": dict(yaw=-90 + 20, lean=8), "grimoire": dict(yaw=16, lean=-8, tip=8), "soullantern": dict(yaw=10, lean=10), "tome": dict(yaw=16, lean=-8, tip=8), "censer": dict(yaw=10, lean=10),
     **{shield: FACE for shield in ("buckler", "heater", "tower", "crossed")},
     **{q: dict(yaw=-14, lean=20) for q in ("lightquiver", "quiver", "bodkins")},
 }

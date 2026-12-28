@@ -746,6 +746,86 @@ class Mage(Rig):
 
 
 # --------------------------------------------------------------------------
+# The warlock: a dark wizard in grave-clothes, hung with what is left of those who served him
+# --------------------------------------------------------------------------
+class Warlock(Rig):
+    shoulder = (0.0, 0.188, 0.155)
+
+    def __init__(self):
+        super().__init__("warlock")
+        robe = cloth("warlock_robe", (0.040, 0.030, 0.046), scale=7)
+        rag = cloth("warlock_cloak", (0.022, 0.018, 0.028), scale=5)
+        hood = cloth("warlock_cowl", (0.028, 0.022, 0.035), scale=6)
+        trim = cloth("warlock_trim", (0.105, 0.028, 0.135), scale=9)
+        wrap = cloth("warlock_wraps", (0.135, 0.115, 0.095), scale=14)
+        lt = leather("warlock_belt", (0.060, 0.036, 0.026))
+        skin = material("warlock_skin", (0.27, 0.235, 0.205), (0.16, 0.13, 0.125), rough=0.6, bump=0.08, ao=0.7)
+        bone = material("warlock_bone", (0.40, 0.35, 0.26), (0.18, 0.145, 0.10), rough=0.7, scale=9, bump=0.14, ao=0.6)
+        iron = steel("warlock_iron", 0.17, 0.45, 0.6)
+        brass = material("warlock_brass", (0.24, 0.16, 0.07), (0.08, 0.05, 0.02), rough=0.5, metal=1.0, ao=0.8)
+        blk = flat("warlock_void", (0.003, 0.002, 0.003))
+        eye = material("warlock_eye", (0.20, 0.05, 0.28), rough=0.4, emission=(0.55, 0.18, 0.95), emission_strength=5.0)
+
+        for s in "LR":
+            self.add("thigh" + s, capsule("thigh", 0.078, 0.060, self.thigh, robe))
+            self.add("shin" + s, capsule("boot", 0.056, 0.046, self.shin, lt, bulge=0.008))
+            self.add("foot" + s, put(ellipsoid("boot", (0.125, 0.048, 0.046), lt), (0.05, 0, -0.03)))
+            self.add("upper" + s, capsule("sleeve", 0.066, 0.058, self.upper, robe),
+                     put(ellipsoid("shoulder", (0.080, 0.080, 0.072), robe), (0, 0, 0)))
+            self.add("elbow" + s, ellipsoid("elbow", (0.060,) * 3, robe))
+            # Torn sleeves, and the forearm bound in grave linen
+            self.add("fore" + s, lathe("cuff", [(0.058, 0.0), (0.064, 0.06), (0.092, 0.135), (0.096, 0.150)], robe, solidify=0.010, cap=False,
+                                       bend=lambda p: p + V(-0.040 * max(0, p.z / 0.150) ** 2, 0, 0)),
+                     capsule("wrist", 0.038, 0.029, self.fore, wrap),
+                     *[lathe("wrap", [(0.040 - i * 0.002, 0.135 + i * 0.030), (0.043 - i * 0.002, 0.147 + i * 0.030), (0.039 - i * 0.002, 0.158 + i * 0.030)], wrap, cap=False, seg=14) for i in range(3)])
+            self.add("hand" + s, put(ellipsoid("hand", (0.033, 0.036, 0.048), skin), (0, 0, 0.03)),
+                     *[put(capsule("claw", 0.0085, 0.0030, 0.055, skin, seg=6), (0.012, (i - 1) * 0.018, 0.062), (0, 14, 0)) for i in range(3)])
+
+        skirt(self, "warlock_skirt", robe, waist=(0.125, 0.150), hem=(0.240, 0.268), top=0.10, length=0.90, folds=11, fold=0.015, nv=12, tatter=0.16)
+        cloak(self, "warlock_back", rag, width=0.235, length=1.12, top=(-0.105, 0.0, 0.20), tatter=0.24, flare=0.13)
+        self.add("chest",
+                 lathe("robe", [(0.130, -0.22), (0.132, -0.12), (0.156, 0.03), (0.164, 0.11), (0.145, 0.18), (0.08, 0.215)], robe, sx=0.80,
+                       sy=1.08, seg=26),
+                 lathe("belt", [(0.136, -0.215), (0.147, -0.200), (0.147, -0.168), (0.138, -0.152)], lt, sx=0.86, sy=1.08, cap=False),
+                 lathe("mantle", [(0.270, 0.040), (0.244, 0.108), (0.180, 0.190), (0.118, 0.255)], hood, sx=0.78, sy=1.02, cap=False, seg=30,
+                       solidify=0.012),
+                 lathe("mantle_edge", [(0.274, 0.026), (0.268, 0.052)], trim, sx=0.78, sy=1.02, cap=False, seg=30, solidify=0.008),
+                 # A high ragged collar standing behind the head
+                 lathe("collar", [(0.118, 0.215), (0.150, 0.300), (0.178, 0.370)], hood, sx=0.85, sy=1.05, cap=False, seg=24, arc=(80, 280), solidify=0.010))
+        # A long stole of dead violet, and ribs of bone laced over the breast
+        def stole(u, v):
+            y = (u - 0.5) * 0.072
+            return V(0.140 + 0.012 * math.sin(v * 3.1), y, 0.14 - v * 0.34)
+        self.add("chest", sheet("stole", 4, 10, stole, trim, solidify=0.006))
+        for i in range(3):
+            z = 0.085 - i * 0.058
+            for sy in (-1, 1):
+                self.add("chest", tube("rib", [(0.150, sy * 0.010, z), (0.146, sy * 0.075, z + 0.012), (0.105, sy * 0.140, z - 0.012)], 0.0095, bone, seg=7, r_end=0.004))
+
+        def skull(at, k, turn=0.0):
+            parts = [put(ellipsoid("skull", (0.055 * k, 0.050 * k, 0.052 * k), bone, seg=18, rings=12), at, (0, 0, turn)),
+                     put(ellipsoid("jaw", (0.032 * k, 0.030 * k, 0.022 * k), bone, seg=12, rings=8), (at[0] + 0.022 * k, at[1], at[2] - 0.048 * k))]
+            for sy in (-1, 1):
+                parts.append(put(ellipsoid("socket", (0.012 * k, 0.015 * k, 0.015 * k), blk, seg=10, rings=8), (at[0] + 0.047 * k, at[1] + sy * 0.018 * k, at[2] - 0.004 * k)))
+            return parts
+        # One on the left shoulder, two strung at the hip
+        self.add("chest", *skull((0.015, 0.215, 0.185), 1.15, 25))
+        self.add("chest", *skull((0.070, -0.205, 0.150), 0.70, -30),
+                 put(ellipsoid("pauldron", (0.090, 0.085, 0.050), iron, seg=18, rings=10), (0.0, -0.215, 0.160), (18, 0, 0)))
+        self.add("chest", *skull((0.110, -0.110, -0.262), 0.78, -20), *skull((0.075, -0.155, -0.300), 0.62, -45))
+        self.add("chest", tube("chain", [(0.135, -0.040, -0.190), (0.120, -0.110, -0.215), (0.085, -0.158, -0.262)], 0.006, iron, seg=6))
+        for i in range(5):
+            a = i / 5 * 2.2 - 1.1
+            self.add("chest", put(capsule("tooth", 0.010, 0.002, 0.052, bone, seg=8), (0.150 * math.cos(a * 0.5), 0.105 * a, 0.168 - 0.030 * math.cos(a)), (0, 165, 0)))
+
+        hooded_head(self, hood, skin, blk)
+        for sy in (-1, 1):
+            self.add("head", put(ellipsoid("socket", (0.016, 0.022, 0.016), blk, seg=10, rings=8), (0.104, sy * 0.030, 0.126)),
+                     put(ellipsoid("eye", (0.008, 0.009, 0.007), eye, seg=10, rings=8), (0.119, sy * 0.030, 0.126)))
+        flask(self, brass, "handL")
+
+
+# --------------------------------------------------------------------------
 # The archer: a forester in green wool and leather, with a yew longbow
 # --------------------------------------------------------------------------
 class Archer(Rig):
@@ -982,5 +1062,5 @@ class Hermit(Bandit):
 
 
 # The four that can be played (knight, paladin, mage, archer) come with empty hands: see arms.py.
-CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord,
+CAST = {"knight": Knight, "paladin": Paladin, "mage": Mage, "warlock": Warlock, "archer": Archer, "skeleton": Skeleton, "bandit": Bandit, "armored": ArmoredKnight, "crossbow": Crossbowman, "warlord": Warlord,
         "bonecaller": Bonecaller, "twin": Twin, "thief": Thief, "trader": Trader, "smith": Smith, "sergeant": Sergeant, "hermit": Hermit}

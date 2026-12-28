@@ -95,6 +95,11 @@ const FOCUS: Line[] = [
   { label: 'Slows for', of: (k) => k.skill?.chill ?? 0, show: seconds },
   { label: 'Ready again in', of: (k) => k.skill?.rest ?? 0, show: seconds, less: true },
 ];
+/** A warlock's focus is for commanding the dead, not for cold. */
+const COMMAND: Line[] = [
+  { label: 'Servants\' strength', of: (k) => k.command, show: percent },
+  { label: 'Ready again in', of: (k) => k.skill?.rest ?? 0, show: seconds, less: true },
+];
 const LINES: Record<Make, Line[]> = { blade: ARM, blunt: ARM, staff: ARM, bow: ARM, shield: SHIELD, focus: FOCUS, quiver: STRIKES };
 /** What the weight of it does to you. */
 const BODY: Line[] = [
@@ -118,7 +123,7 @@ export function compare(classId: ClassId, gear: Gear, item: Item): Row[] {
   const mine = kitOf({ classId, gear });
   const theirs = kitOf({ classId, gear: { ...gear, [slot]: item } });
   const weight = row({ label: 'Weight', of: (k) => k.weight, show: tenth, less: true }, mine, theirs)!;
-  return [...LINES[make].map((l) => row(l, mine, theirs)), { ...weight, now: tenth(gear[slot].weight), value: tenth(item.weight) }, ...BODY.map((l) => row(l, mine, theirs))].filter((r) => r !== null);
+  return [...(classId === 'warlock' && make === 'focus' ? COMMAND : LINES[make]).map((l) => row(l, mine, theirs)), { ...weight, now: tenth(gear[slot].weight), value: tenth(item.weight) }, ...BODY.map((l) => row(l, mine, theirs))].filter((r) => r !== null);
 }
 
 /** Such as "Rare shortsword". */

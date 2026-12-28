@@ -14,7 +14,7 @@ import { AT, type Air, type ClothShape, POSE_SIZE, type Pose, Rig, drape, mix } 
 
 /** Poses in wind-up, blow and recovery, for an ordinary blow and for the other way some have of reaching you. */
 type Parts = readonly [number, number, number];
-const SWING: Partial<Record<Cast['name'], Parts>> = { mage: [2, 2, 3], archer: [2, 2, 3], crossbow: [2, 2, 3], armored: [3, 3, 3], warlord: [3, 3, 3], twin: [3, 3, 3] };
+const SWING: Partial<Record<Cast['name'], Parts>> = { mage: [2, 2, 3], warlock: [2, 2, 3], archer: [2, 2, 3], crossbow: [2, 2, 3], armored: [3, 3, 3], warlord: [3, 3, 3], twin: [3, 3, 3] };
 const USUAL: Parts = [2, 3, 2];
 const TRICK: Partial<Record<Cast['name'], Parts>> = { skeleton: [2, 3, 2], bandit: [2, 1, 2], armored: [2, 4, 2], twin: [2, 4, 2] };
 /** Seconds it takes to fall. */

@@ -28,11 +28,11 @@ export interface Profile {
 export type Unlock = `class:${ClassId}` | `arm:${BaseId}` | `power:${PowerId}` | `perk:${PerkId}`;
 export type UnlockKind = 'class' | 'arm' | 'power' | 'perk';
 
-const FREE_POWERS: readonly PowerId[] = ['pitch', 'scorch', 'pyre', 'bite', 'coldwake', 'hardfrost', 'wounds', 'bloodprice', 'fury', 'third', 'quick', 'gathering', 'wave', 'hallow', 'embers', 'ricochet'];
+const FREE_POWERS: readonly PowerId[] = ['pitch', 'scorch', 'pyre', 'bite', 'coldwake', 'hardfrost', 'wounds', 'bloodprice', 'fury', 'third', 'quick', 'gathering', 'wave', 'hallow', 'embers', 'ricochet', 'legion'];
 const FREE_CLASS: ClassId = 'knight';
 const FREE_ARMS = new Set<BaseId>(CLASS_IDS.flatMap((c) => Object.values(USUAL[c])));
 
-const CLASS_PRICES: Record<ClassId, number> = { knight: 0, archer: 120, mage: 200, paladin: 300 };
+const CLASS_PRICES: Record<ClassId, number> = { knight: 0, archer: 120, mage: 200, paladin: 300, warlock: 350 };
 /** Lighter and heavier makes of what a class already has, and the plain powers against the ones that tie two families together. */
 const ARM_PRICE = 70;
 const POWER_PRICE = 60;
@@ -52,6 +52,7 @@ export const ROLL: readonly Unlock[] = [
   'power:whirl', 'power:relentless', 'power:wrath', 'power:iron', 'power:parting', 'power:hungry', 'power:firstblood', 'power:volley',
   'perk:chart', 'perk:dice', 'perk:token', 'perk:ware', 'perk:strongbox',
   'perk:rite',
+  'class:warlock', 'arm:bonerod', 'arm:reaper', 'arm:deathshead', 'arm:soullantern', 'power:gravebound', 'power:siphon',
 ];
 
 export const kindOf = (u: Unlock): UnlockKind => u.slice(0, u.indexOf(':')) as UnlockKind;

@@ -11,6 +11,8 @@ export const CONSOLATION = 40;
 export function fits(id: BoonId, p: PlayerState): boolean {
   const b = BOONS[id];
   if (p.boons.includes(id) || !p.known.includes(id) || (b.only && b.only !== p.classId)) return false;
+  // Raising the dead strikes nobody, so there is nothing for this to feed on.
+  if (id === 'bloodprice' && p.classId === 'warlock') return false;
   if (id === 'timing') return CLASSES[p.classId].shieldArc > 0;
   return !b.pair || b.pair.every((f) => p.boons.some((o) => BOONS[o].family === f));
 }

@@ -4,7 +4,7 @@ import type { ToHost, ToPlayer } from '../src/net/protocol';
 import { Room, type Send } from '../src/net/room';
 import { BOON_IDS } from '../src/sim/data/boons';
 import { TICK } from '../src/sim/world';
-import type { PlayerInput } from '../src/sim/types';
+import type { ClassId, PlayerInput } from '../src/sim/types';
 
 const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, use: false, choose: -1, order: null };
 
@@ -14,7 +14,7 @@ class Table {
   private now = 0;
   private readonly post: { at: number; deliver: () => void }[] = [];
 
-  seat(name: string, delay = 0, host = false) {
+  seat(name: string, delay = 0, host = false, classId: ClassId = 'knight') {
     const send: Send = (m) => {
       const text = JSON.stringify(m);
       this.post.push({ at: this.now + delay, deliver: () => open && session.receive(JSON.parse(text) as ToPlayer) });
@@ -25,7 +25,7 @@ class Table {
       this.post.push({ at: this.now + delay, deliver: () => open && this.room.receive(send, JSON.parse(text) as ToHost) });
     };
     const session = new OnlineSession({ send: say });
-    say({ t: 'hello', version: 'v', token: name, hostKey: host ? 'key' : undefined, classId: 'knight' });
+    say({ t: 'hello', version: 'v', token: name, hostKey: host ? 'key' : undefined, classId });
     const seat = { session, input: idle, events: [] as string[], drop: () => ((open = false), this.room.leave(send)) };
     this.seats.push(seat);
     return seat;
@@ -228,5 +228,32 @@ describe('choices made while the fight goes on', () => {
     t.run(30);
     expect(host.session.state.players.map((p) => p.classId)).toContain('paladin');
     expect(mine(guest.session).classId).toBe('paladin');
+  });
+});
+
+describe('a warlock in a party', () => {
+  it('has the dead they raise seen by everyone, moving as they move on the host', () => {
+    const t = new Table();
+    const host = t.seat('Ann', 0, true);
+    const guest = t.seat('Bo', 5, false, 'warlock');
+    t.run(30);
+    host.session.restart('knight');
+    t.run(30);
+    expect(mine(guest.session).classId).toBe('warlock');
+    guest.input = { ...idle, block: true };
+    t.run(6);
+    guest.input = idle;
+    t.run(90);
+    guest.input = { ...idle, moveX: 1 };
+    t.run(60);
+    guest.input = idle;
+    t.run(120);
+    const [bound] = t.room.state.servants;
+    expect(bound).toBeDefined();
+    for (const s of [host, guest]) {
+      expect(s.session.state.servants.map((e) => [e.id, e.owner])).toEqual([[bound.id, bound.owner]]);
+      const seen = s.session.positionOf(s.session.state.servants[0]);
+      expect(Math.hypot(seen.x - bound.x, seen.y - bound.y)).toBeLessThan(0.3);
+    }
   });
 });

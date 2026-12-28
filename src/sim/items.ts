@@ -107,6 +107,8 @@ export function outfit(classId: ClassId, brought: Partial<Record<Slot, unknown>>
 /** A class with its hands full: the same numbers, after what is in them has had its say. */
 export interface Kit extends ClassDef {
   weight: number;
+  /** How strong a warlock's servants are, against ordinary. */
+  command: number;
   /** 0 with the usual things in hand, less when lighter, more when heavier. */
   load: number;
   /** Multiplier on the stamina a blocked blow costs, and on damage taken. */
@@ -175,6 +177,8 @@ function assemble(classId: ClassId, { weapon, offhand }: Gear): Kit {
     roll: { ...roll, speed: roll.speed * (1 - 0.14 * load), duration: roll.duration * (1 + 0.14 * load), stamina: roll.stamina * (1 + 0.4 * load) * (1 - percent('nimble')) },
     flask: { ...flask, heal: flask.heal * (1 + percent('balm')) },
     ...(skill && skill.chill ? { skill: { ...skill, reach: skill.reach * both('ward'), chill: skill.chill * both('cold'), rest: skill.rest / both('recall') } } : {}),
+    command: both('ward'),
+    ...(skill?.weapon === 'raise' ? { skill: { ...skill, rest: skill.rest / both('recall') } } : {}),
     ...(answer ? { parryHeal: (cls.parryHeal ?? 0) + answer } : {}),
     shieldArc: Math.min(cls.shieldArc * both('cover'), Math.PI * 1.3),
     parryWindow: Math.min(LONGEST_PARRY, cls.parryWindow * both('timing')),

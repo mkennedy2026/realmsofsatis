@@ -3,6 +3,7 @@
  * network: give it everyone's input once per tick and it moves the world on.
  * A multiplayer server would run exactly this.
  */
+import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, updateServant } from './servants';
 import { setAction, slideFromKnockback, stagger } from './actor';
 import { partyHealth, placeStone, raiseFallen } from './revive';
 import { updateEnemy } from './ai';
@@ -49,6 +50,8 @@ const WARD = 7;
 /** Seconds before one of the volatile dead goes off, how far, and what it does. */
 const FUSE = 0.9;
 const BODY = { r: 1.7, damage: 18 };
+/** How much of a full shadow bolt's harm comes back as health. */
+const DRAIN = 0.3;
 const HALLOWED = 1.25;
 /** What a hungry elite gets back of the harm it does. */
 const HUNGER = 2.5;
@@ -84,7 +87,7 @@ export class Simulation {
       phase: 'playing',
       difficulty,
       players: [],
-      enemies: [],
+      enemies: [], servants: [],
       bolts: [],
       shells: [],
       patches: [],
@@ -291,7 +294,7 @@ export class Simulation {
   }
 
   entity(id: number): Entity | undefined {
-    return this.state.players.find((p) => p.id === id) ?? this.state.enemies.find((e) => e.id === id);
+    return this.state.players.find((p) => p.id === id) ?? this.state.enemies.find((e) => e.id === id) ?? this.state.servants.find((e) => e.id === id);
   }
 
   snapshot(): WorldState {
@@ -355,9 +358,11 @@ export class Simulation {
     const wards = s.enemies.filter((e) => e.elite === 'warding' && e.action !== 'dead' && !hidden(e));
     for (const e of s.enemies) e.warded = wards.some((w) => w !== e && w.roomId === e.roomId && !e.elite && dist(w.x, w.y, e.x, e.y) < WARD);
     for (const e of [...s.enemies]) updateEnemy(e, ai);
+    for (const e of s.servants) updateServant(e, ai);
+    s.servants = s.servants.filter(lingering);
     runPuzzles({ ...loot, dt, heading, raise });
 
-    const everyone: Entity[] = [...s.players, ...s.enemies];
+    const everyone: Entity[] = [...s.players, ...s.enemies, ...s.servants];
     const living = everyone.filter((a) => a.action !== 'dead');
     for (const a of everyone) slideFromKnockback(a, this.map, dt);
     this.separate(living);
@@ -439,6 +444,8 @@ export class Simulation {
         if (d >= min || untouchable(a) || untouchable(b)) continue; // you can roll past someone
         const nx = d > 1e-6 ? dx / d : 1;
         const ny = d > 1e-6 ? dy / d : 0;
+        // Your own dead step aside for you, and not you for them.
+        if ((a.kind === 'player' && b.kind === 'enemy' && b.owner !== undefined) || (b.kind === 'player' && a.kind === 'enemy' && a.owner !== undefined)) continue;
         const overlap = min - d;
         const share = mass(b) / (mass(a) + mass(b));
         this.map.move(a, -nx * overlap * share, -ny * overlap * share);
@@ -487,10 +494,11 @@ export class Simulation {
       }
       for (const b of living) {
         if (a.action !== 'attack') break; // parried halfway through
-        if (b.kind === a.kind || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
+        if (friend(b) === friend(a) || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
         if (!inSwing(a, b, def) || !this.map.lineOfSight(a.x, a.y, b.x, b.y)) continue;
         a.struck.push(b.id);
         if (this.strike(a, b, events) === 'parried' && b.kind === 'player') this.mend(b, events);
+        if (a.kind === 'enemy' && a.owner !== undefined && b.kind === 'enemy') this.turn(b, a);
       }
     }
   }
@@ -508,7 +516,7 @@ export class Simulation {
     p.struck.push(-1);
     const [cx, cy] = [Math.cos(p.facing), Math.sin(p.facing)];
     const from = this.map.clearShot(p.x, p.y, p.x + cx * 0.4, p.y + cy * 0.4) ? 0.4 : 0;
-    const kind: Bolt['kind'] = kitOf(p).weapon === 'bow' ? 'arrow' : 'ember';
+    const kind: Bolt['kind'] = kitOf(p).weapon === 'bow' ? 'arrow' : p.classId === 'warlock' ? 'hex' : 'ember';
     // Three in a fan for some: the outer ones as good as the first for an archer fresh from a roll, and all of them small for a mage.
     const three = !p.heavy && (kind === 'ember' ? p.boons.includes('embers') : p.nocked > 0);
     if (!p.heavy) p.nocked = 0;
@@ -528,15 +536,48 @@ export class Simulation {
       if (!skill || p.kind !== 'player') continue;
       p.struck.push(-1);
       let struck = 0;
+      if (skill.weapon === 'raise') this.bind(p, powers.events);
       if (skill.weapon === 'ward') events.push({ type: 'ward', actorId: p.id, x: p.x, y: p.y, r: skill.reach });
       for (const e of living) {
-        if (e.kind !== 'enemy' || e.action === 'dead' || untouchable(e) || !inSwing(p, e, skill) || !this.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
+        if (skill.weapon === 'raise' || e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e) || !inSwing(p, e, skill) || !this.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
         this.strike(p, e, events, { def: skill, dir: Math.atan2(e.y - p.y, e.x - p.x), how: 'skill' });
         if (skill.chill) chill(e, skill.chill, p, powers);
         struck++;
       }
       events.push({ type: 'skill', actorId: p.id, struck });
     }
+  }
+
+  /** Brings one of the dead up to serve. With their hands full already, the one worst off makes way. */
+  private bind(p: PlayerState, events: SimEvent[]): void {
+    const s = this.state;
+    const held = s.servants.filter((e) => e.owner === p.id && e.action !== 'dead');
+    if (held.length >= mostFor(p)) {
+      const worst = held.reduce((a, e) => (e.hp < a.hp ? e : a));
+      worst.hp = 0;
+      worst.action = 'dead';
+      worst.actionTime = 0;
+      events.push({ type: 'death', actorId: worst.id, by: -1, x: worst.x, y: worst.y, dir: worst.facing });
+    }
+    const at = beside(p, this.map);
+    const e = this.spawnEnemy({ type: 'skeleton', x: at.x, y: at.y, roomId: 0, facing: p.facing });
+    s.enemies.splice(s.enemies.indexOf(e), 1);
+    const strong = kitOf(p).command;
+    const bound = p.boons.includes('gravebound');
+    e.owner = p.id;
+    e.hp = e.maxHp = Math.round(BOUND_HEALTH * strong * (bound ? GRAVEBOUND : 1));
+    e.might = strong * (bound ? 1.3 : 1);
+    e.action = 'rise';
+    e.actionTime = 0;
+    s.servants.push(e);
+    events.push({ type: 'rise', actorId: e.id, x: e.x, y: e.y });
+  }
+
+  /** A foe struck by one of the bound dead turns on it, if it is nearer than whoever it was after. */
+  private turn(foe: EnemyState, by: EnemyState): void {
+    if (ENEMIES[foe.type].boss || foe.action === 'dead') return;
+    const after = this.state.players.find((p) => p.id === foe.targetId);
+    if (after && dist(foe.x, foe.y, after.x, after.y) > dist(foe.x, foe.y, by.x, by.y) + 0.4) foe.targetId = by.id;
   }
 
   /** The paladin has already been healed, as by a flask. This is what it does for everyone else. */
@@ -570,7 +611,7 @@ export class Simulation {
     events.push({ type: 'blast', actorId: owner.id, x: b.x, y: b.y, r });
     strikeSpot(b.x, b.y, r * 0.5, true, loot);
     for (const e of living) {
-      if (e.kind !== 'enemy' || e.action === 'dead' || untouchable(e) || dist(e.x, e.y, b.x, b.y) - e.radius > r) continue;
+      if (e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e) || dist(e.x, e.y, b.x, b.y) - e.radius > r) continue;
       if (!this.map.lineOfSight(b.x, b.y, e.x, e.y)) continue;
       this.strike(owner, e, events, { def, dir: Math.atan2(e.y - b.y, e.x - b.x), how: 'heavy' });
     }
@@ -586,7 +627,7 @@ export class Simulation {
       const dir = Math.atan2(b.vy, b.vx);
       const owner = this.entity(b.ownerId);
       if (!owner) return false;
-      const own = owner.kind !== 'player' ? null : b.kind === 'wave' ? WAVE : b.kind === 'arrow' || b.kind === 'ember' ? kitOf(owner)[b.heavy ? 'heavyAttack' : 'attack'] : null;
+      const own = owner.kind !== 'player' ? null : b.kind === 'wave' ? WAVE : b.kind === 'arrow' || b.kind === 'ember' || b.kind === 'hex' ? kitOf(owner)[b.heavy ? 'heavyAttack' : 'attack'] : null;
       const shot = own && b.might !== 1 ? { ...own, damage: own.damage * b.might } : own;
       const how = !shot ? 'other' : b.kind === 'wave' ? 'power' : b.heavy ? 'heavy' : 'strike';
       const def = shot ?? (b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
@@ -620,12 +661,18 @@ export class Simulation {
         }
       }
       for (const t of living) {
-        if ((t.kind === 'player') === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
+        if (friend(t) === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
         // Nearest point of this tick's flight to the target
         const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
         if (dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
         if (shot?.blast) return burst();
+        const before = t.hp;
         const outcome = this.strike(owner, t, events, { def, dir, how });
+        // A shadow bolt takes a little of what it wounds: a full one a third, and any at all with Siphon.
+        if (b.kind === 'hex' && owner.kind === 'player' && owner.action !== 'dead') {
+          const taken = b.heavy ? Math.round((before - t.hp) * DRAIN) : owner.boons.includes('siphon') && t.hp < before ? 2 : 0;
+          if (taken) mend(owner, taken, events);
+        }
         if (shot?.through) {
           b.struck.push(t.id);
           continue;
@@ -634,7 +681,7 @@ export class Simulation {
           // On to the nearest of the others that it has a clear way to.
           b.struck.push(t.id);
           const next = living
-            .filter((e) => e.kind === 'enemy' && e.action !== 'dead' && !untouchable(e) && !b.struck.includes(e.id) && dist(e.x, e.y, b.x, b.y) < 6 && this.map.clearShot(b.x, b.y, e.x, e.y))
+            .filter((e) => e.kind === 'enemy' && !friend(e) && e.action !== 'dead' && !untouchable(e) && !b.struck.includes(e.id) && dist(e.x, e.y, b.x, b.y) < 6 && this.map.clearShot(b.x, b.y, e.x, e.y))
             .sort((e, o) => dist(e.x, e.y, b.x, b.y) - dist(o.x, o.y, b.x, b.y))[0];
           if (!next) return false;
           const [speed, to] = [Math.hypot(b.vx, b.vy), Math.atan2(next.y - b.y, next.x - b.x)];

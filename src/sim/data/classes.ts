@@ -64,7 +64,8 @@ export interface SkillDef extends AttackDef {
   /** Seconds before it can be used again. */
   rest: number;
   stamina: number;
-  weapon: 'kick' | 'ward';
+  /** raise strikes nobody: it brings one of the dead up to serve. */
+  weapon: 'kick' | 'ward' | 'raise';
   /** Seconds for which whoever it touches is slowed. */
   chill?: number;
 }
@@ -279,6 +280,35 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     roll: { duration: 0.46, safeFrom: 0.03, safeTo: 0.34, speed: 8.9, stamina: 20 },
     flask: { count: 3, heal: 0.45, duration: 1.05, at: 0.7 },
     skill: { weapon: 'kick', windup: 0.13, active: 0.06, recovery: 0.25, damage: 9, reach: 1.25, arc: 110 * deg, knockback: 11, poise: 70, blockCost: 0, pierce: true, stamina: 18, rest: 1.8 },
+    shieldArc: 0,
+    parryWindow: 0,
+    parryWindowHeavy: 0,
+  },
+  warlock: {
+    id: 'warlock',
+    name: 'Warlock',
+    note: 'A dark wizard who binds the dead. Frail, so let the dead stand in front.',
+    moves: {
+      attack: { pad: 'HEX', help: 'throw a shadow bolt, or hold for one that drinks life' },
+      block: { pad: 'RAISE', help: 'raise one of the dead to fight for you' },
+      dodge: { pad: 'STEP', help: 'step through shadow' },
+      drink: { pad: 'DRINK', help: 'drink a flask' },
+    },
+    maxHp: 90,
+    maxStamina: 105,
+    staminaRegen: 30,
+    speed: 3.55,
+    blockSpeed: 3.55,
+    radius: 0.32,
+    attack: { windup: 0.24, active: 0.05, recovery: 0.26, damage: 17, ranged: 12, reach: 10, arc: 0, knockback: 2, poise: 20, blockCost: 0 },
+    weapon: 'staff',
+    attackStamina: 14,
+    heavyAttack: { windup: 0.1, active: 0.05, recovery: 0.45, damage: 44, ranged: 11, reach: 9, through: true, arc: 0, knockback: 5, poise: 100, blockCost: 0, pierce: true },
+    heavyStamina: 24,
+    chargeTime: 0.75,
+    roll: { duration: 0.32, safeFrom: 0, safeTo: 0.28, speed: 14.5, stamina: 30, step: true },
+    flask: { count: 3, heal: 0.45, duration: 1.05, at: 0.7 },
+    skill: { weapon: 'raise', windup: 0.34, active: 0.05, recovery: 0.34, damage: 0, reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, stamina: 30, rest: 6 },
     shieldArc: 0,
     parryWindow: 0,
     parryWindowHeavy: 0,

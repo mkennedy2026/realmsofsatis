@@ -348,7 +348,7 @@ export class Game {
       },
       passed,
     );
-    this.audio.update(dt, at, [...session.state.players, ...session.state.enemies], !this.started || (this.paused && !this.online), this.mood(), this.view.steps);
+    this.audio.update(dt, at, [...session.state.players, ...session.state.enemies, ...session.state.servants], !this.started || (this.paused && !this.online), this.mood(), this.view.steps);
     view.render();
     this.hud.update();
   }

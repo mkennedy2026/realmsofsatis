@@ -237,7 +237,7 @@ CAPTAIN, SAILOR = dutchman(), sailor()
 CLIPS.update(dutchman=lambda: CAPTAIN[0], sailor=lambda: SAILOR[0])
 first = lambda name: CLIPS[name]()["idle"][0]
 VARIANTS = {
-    "knight": swordsman(first("knight")), "paladin": swordsman(first("paladin")), "mage": spellcaster(first("mage")), "archer": bowman(CLIPS["archer"]()["attack1"]),
+    "knight": swordsman(first("knight")), "paladin": swordsman(first("paladin")), "mage": spellcaster(first("mage")), "warlock": spellcaster(first("warlock")), "archer": bowman(CLIPS["archer"]()["attack1"]),
     "skeleton": dead_swordsman(first("skeleton")), "bandit": axeman(first("bandit")), "armored": two_hander(first("armored")), "twin": two_hander(first("twin")), "warlord": two_hander(first("warlord")),
     "dutchman": CAPTAIN[1], "sailor": SAILOR[1],
 }

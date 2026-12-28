@@ -24,6 +24,9 @@ const MADE = {
   bone: { long: 0.4, scale: 1 },
 } as const;
 
+/** The colour of a warlock's bolt: a bruised violet. */
+const SHADOW: Tone = [0.55, 0.2, 0.9];
+
 export class Bolts {
   readonly group = new THREE.Group();
   private readonly flying = new Map<number, THREE.Mesh>();
@@ -96,6 +99,14 @@ export class Bolts {
         marks.shining(true).gleam(x, 0.02, y, b.heavy ? 1.3 : 0.85, b.heavy ? 1.3 : 0.85, FIRE, 0.24, false);
         this.lights.push(spark(x, HIGH, y, FIRE, b.heavy ? 60 : 30, b.heavy ? 5.5 : 4.2));
         if (dt > 0 && Math.random() < dt * (b.heavy ? 60 : 32)) this.specks.burst('embers', 1, x - ux * 0.2, HIGH, y - uy * 0.2);
+        continue;
+      }
+      if (b.kind === 'hex') {
+        const size = b.heavy ? 1.5 : 1;
+        line(b.heavy ? 1.6 : 0.95, 0.24 * size, SHADOW, 0.85);
+        marks.shining(true).gleam(x, HIGH, y, 0.55 * size, 0.55 * size, SHADOW, 0.8, false);
+        marks.shining(true).gleam(x, 0.02, y, 0.9 * size, 0.9 * size, SHADOW, 0.2, false);
+        this.lights.push(spark(x, HIGH, y, SHADOW, 34 * size, 4.4));
         continue;
       }
       if (b.kind === 'wave') {

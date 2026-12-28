@@ -238,7 +238,7 @@ export class Sound {
   }
 
   handle(ev: SimEvent, state: WorldState): void {
-    const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id);
+    const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id) ?? state.servants.find((e) => e.id === id);
     const kind = (e?: Entity) => (e?.kind === 'enemy' ? (e.type === 'skeleton' || e.type === 'bonecaller' ? 'bones' : e.type === 'bandit' || e.type === 'crossbow' || e.type === 'sailor' || e.type === 'thief' ? 'man' : e.type === 'mimic' ? 'wood' : 'armour') : 'man');
 
     switch (ev.type) {
@@ -248,6 +248,7 @@ export class Sound {
         if (shape) this.play(shape === 'whirl' ? 'anchorSwing' : 'anchorThrow', from);
         else if (ev.weapon === 'jaws') this.play('bite', from);
         else if (ev.weapon === 'bow') this.play('aim', from, 0.7);
+        else if (ev.weapon === 'raise') this.play('raiseDead', from);
         else if (ev.weapon === 'staff' || ev.weapon === 'ward') break; // heard when it goes off
         else if (ev.weapon === 'kick' || ev.weapon === 'mace') this.play(ev.weapon, from, 0.9);
         else this.play(ev.weapon === 'crossbow' ? 'aim' : ev.weapon === 'heavy' ? 'swingBig' : ev.weapon === 'greatsword' ? 'swingHeavy' : ev.weapon === 'cutlass' || ev.weapon === 'hook' || ev.weapon === 'axe' ? 'swingAxe' : from?.kind === 'player' && from.combo % 2 === 0 ? 'swingBack' : 'swing', from, 0.8);
@@ -290,11 +291,11 @@ export class Sound {
         this.play('roar', ev);
         break;
       case 'shot':
-        this.play(ev.kind === 'axe' || ev.kind === 'bone' ? 'swingAxe' : ev.kind === 'wave' ? 'swingHeavy' : ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : 'shot', ev);
+        this.play(ev.kind === 'axe' || ev.kind === 'bone' ? 'swingAxe' : ev.kind === 'wave' ? 'swingHeavy' : ev.kind === 'arrow' ? (ev.heavy ? 'bowBig' : 'bowShot') : ev.kind === 'ember' ? (ev.heavy ? 'emberBig' : 'ember') : ev.kind === 'hex' ? (ev.heavy ? 'hexBig' : 'hex') : 'shot', ev);
         break;
       case 'boltStopped':
         if (ev.kind === 'bone') this.play('stepBone', ev, 1.6);
-        else if (ev.kind !== 'ember' && ev.kind !== 'wave') this.play('boltStopped', ev);
+        else if (ev.kind !== 'ember' && ev.kind !== 'hex' && ev.kind !== 'wave') this.play('boltStopped', ev);
         break;
       case 'charged': {
         const who = find(ev.actorId);
@@ -543,10 +544,10 @@ export class Sound {
       return this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', at, 0.6);
     }
     // Your own: the ground, and then what you are wearing.
-    if (t === Tile.Water) this.play('stepWater', at, a.classId === 'mage' || a.classId === 'archer' ? 0.8 : 1.05, a.classId === 'paladin' ? 0.9 : 1);
+    if (t === Tile.Water) this.play('stepWater', at, a.classId === 'knight' || a.classId === 'paladin' ? 1.05 : 0.8, a.classId === 'paladin' ? 0.9 : 1);
     else this.play(t === Tile.Planks ? 'stepWood' : t === Tile.Earth ? 'stepEarth' : 'stepStone', at, a.classId === 'knight' ? 1 : a.classId === 'paladin' ? 1.1 : 0.75, a.classId === 'paladin' ? 0.9 : a.classId === 'knight' ? 1 : 1.1);
     this.play(GEAR_SOUND[a.classId], at, 0.9);
   }
 }
 
-const GEAR_SOUND = { knight: 'gearKnight', paladin: 'gearPaladin', mage: 'gearMage', archer: 'gearArcher' } as const;
+const GEAR_SOUND = { knight: 'gearKnight', paladin: 'gearPaladin', mage: 'gearMage', archer: 'gearArcher', warlock: 'gearMage' } as const;

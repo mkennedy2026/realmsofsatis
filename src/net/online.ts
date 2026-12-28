@@ -132,8 +132,8 @@ export class OnlineSession implements Session {
   }
 
   private remember(): void {
-    const { tick, players, enemies } = this.sim.state;
-    this.trail.push({ tick, at: new Map([...players, ...enemies].map((a) => [a.id, { x: a.x, y: a.y }])) });
+    const { tick, players, enemies, servants } = this.sim.state;
+    this.trail.push({ tick, at: new Map([...players, ...enemies, ...servants].map((a) => [a.id, { x: a.x, y: a.y }])) });
     while (this.trail.length > 30) this.trail.shift();
   }
 

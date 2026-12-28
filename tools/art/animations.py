@@ -364,6 +364,22 @@ def mage():
     )
 
 
+def warlock():
+    """Stooped, the free hand held out like a claw. He casts as the mage does, and raises the dead by dragging them up."""
+    ready = dict(drop=0.050, chest_pitch=11, chest_yaw=-14, handR=(0.29, -0.28, -0.04), weapon_yaw=-4, weapon_pitch=82, handL=(0.34, 0.22, -0.06),
+                 footL=(0.11, 0.13, 0), footR=(-0.09, -0.14, 0), head_pitch=-12)
+    # Reaching down into the earth, then hauling up what lies there.
+    raising = [
+        P(ready, chest_pitch=24, chest_yaw=4, handL=(0.42, 0.22, -0.30), handR=(0.26, -0.34, 0.04), head_pitch=2, drop=0.16, footL=(0.20, 0.15, 0), footR=(-0.16, -0.16, 0)),
+        P(ready, chest_pitch=30, chest_yaw=6, handL=(0.46, 0.14, -0.40), handR=(0.24, -0.36, 0.08), head_pitch=6, drop=0.21, footL=(0.22, 0.15, 0), footR=(-0.18, -0.16, 0), wind=0.1),
+        P(ready, chest_pitch=-12, chest_yaw=2, handL=(0.30, 0.30, 0.40), handR=(0.18, -0.40, 0.24), weapon_pitch=94, head_pitch=-26, drop=0.02,
+          footL=(0.20, 0.15, 0), footR=(-0.16, -0.16, 0), wind=0.35),
+        P(ready, chest_pitch=2, handL=(0.34, 0.26, 0.12), head_pitch=-14, drop=0.05, wind=0.15),
+    ]
+    cast = mage()
+    return dict(cast, idle=idle(ready, 4, 1.4), walk=walk(ready, reach=0.31, lift=0.08, lean=8, drop=0.07, arm=0.02, wind=0.05), skill=raising)
+
+
 def archer():
     ready = dict(drop=0.055, chest_pitch=8, chest_yaw=-20, handR=(0.22, -0.24, -0.12), handL=(0.30, 0.26, -0.06), off_yaw=14, off_pitch=22, off_roll=10,
                  footL=(0.14, 0.13, 0), footR=(-0.12, -0.14, 0), head_yaw=12, weapon_pitch=20)
@@ -496,11 +512,11 @@ def thief():
 # What a foe does when you will not come to it. Each has a sheet of its own (skeleton_trick), so that the first need not be rendered again.
 TRICKS = {"skeleton": leap, "bandit": hurl, "armored": shoulder, "twin": shoulder}
 
-CLIPS = {"paladin": paladin, "mage": mage, "archer": archer, "crossbow": crossbow, "warlord": warlord, "knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored,
+CLIPS = {"paladin": paladin, "mage": mage, "warlock": warlock, "archer": archer, "crossbow": crossbow, "warlord": warlord, "knight": knight, "skeleton": skeleton, "bandit": bandit, "armored": armored,
          "bonecaller": bonecaller, "twin": armored, "thief": thief}
 # How many frames of each attack belong to wind-up / strike / recovery.
-ATTACK_PHASES = {"paladin": (2, 3, 2), "mage": (2, 2, 3), "archer": (2, 2, 3), "knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3), "crossbow": (2, 2, 3), "warlord": (3, 3, 3), "bonecaller": (2, 3, 2), "twin": (3, 3, 3)}
+ATTACK_PHASES = {"paladin": (2, 3, 2), "mage": (2, 2, 3), "warlock": (2, 2, 3), "archer": (2, 2, 3), "knight": (2, 3, 2), "skeleton": (2, 3, 2), "bandit": (2, 3, 2), "armored": (3, 3, 3), "crossbow": (2, 2, 3), "warlord": (3, 3, 3), "bonecaller": (2, 3, 2), "twin": (3, 3, 3)}
 # Metres covered by one full walk cycle (4 x reach); the client advances the cycle by distance, so feet never slide.
-REACH = {"paladin": (0.37, 0.20), "mage": (0.33, 0), "archer": (0.38, 0), "knight": (0.37, 0.20), "skeleton": (0.27, 0), "bandit": (0.37, 0), "armored": (0.27, 0), "crossbow": (0.35, 0), "warlord": (0.29, 0), "bonecaller": (0.27, 0), "twin": (0.27, 0), "thief": (0.41, 0)}
+REACH = {"paladin": (0.37, 0.20), "mage": (0.33, 0), "warlock": (0.31, 0), "archer": (0.38, 0), "knight": (0.37, 0.20), "skeleton": (0.27, 0), "bandit": (0.37, 0), "armored": (0.27, 0), "crossbow": (0.35, 0), "warlord": (0.29, 0), "bonecaller": (0.27, 0), "twin": (0.27, 0), "thief": (0.41, 0)}
 # Size in the world relative to a 1.8 m man.
-SCALE = {"paladin": 1.02, "mage": 1.0, "archer": 0.98, "knight": 1.0, "skeleton": 0.98, "bandit": 0.98, "armored": 1.12, "crossbow": 0.98, "warlord": 1.36, "bonecaller": 1.24, "twin": 1.18, "thief": 0.97}
+SCALE = {"paladin": 1.02, "mage": 1.0, "warlock": 1.01, "archer": 0.98, "knight": 1.0, "skeleton": 0.98, "bandit": 0.98, "armored": 1.12, "crossbow": 0.98, "warlord": 1.36, "bonecaller": 1.24, "twin": 1.18, "thief": 0.97}

@@ -1,7 +1,7 @@
 # Realms of Satis
 
 A top-down medieval dungeon crawler, built with three.js and TypeScript.
-Four classes, one drowned keep in a black pine wood, and everything in it trying to kill you.
+Five classes, one drowned keep in a black pine wood, and everything in it trying to kill you.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 [ROADMAP.md](ROADMAP.md) for the way to online co-op.
@@ -40,6 +40,7 @@ coins you found come home with you.
 | Paladin | Mace, half through armour | Smites the ground all round it | Shield and parry, which mends | Prayer, for everyone near |
 | Mage | Ember | Ball of fire | Ring of cold: throws back, slows | Flasks |
 | Archer | Arrow | Full draw, through everyone in line | Kick | Flasks |
+| Warlock | Shadow bolt | A bolt that goes through and drinks life | Raises a dead servant, two at most | Flasks |
 
 The mage steps out of the world where the others roll. The thin third bar shows when a
 ward or a kick is ready again.

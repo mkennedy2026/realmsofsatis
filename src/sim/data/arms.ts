@@ -8,7 +8,9 @@ export type BaseId =
   | 'shortbow' | 'longbow' | 'warbow'
   | 'buckler' | 'heater' | 'tower'
   | 'charm' | 'tome' | 'censer'
-  | 'lightquiver' | 'quiver' | 'bodkins';
+  | 'lightquiver' | 'quiver' | 'bodkins'
+  | 'bonerod' | 'skullcrook' | 'reaper'
+  | 'deathshead' | 'grimoire' | 'soullantern';
 
 /**
  * Each is a multiplier on what the class does anyway, so 1 is ordinary and more is
@@ -60,6 +62,12 @@ export const BASES: Record<BaseId, BaseDef> = {
   lightquiver: base('lightquiver', 'Fowling Quiver', 'offhand', ['archer'], 'quiver', 0.8, { might: 0.94, pace: 1.1 }, 'Light shafts, quick to the string.'),
   quiver: base('quiver', 'Hide Quiver', 'offhand', ['archer'], 'quiver', 2, {}, 'Ordinary arrows. The quiver an archer is given.'),
   bodkins: base('bodkins', 'Bodkin Sheaf', 'offhand', ['archer'], 'quiver', 4, { might: 1.06, pace: 0.93, bore: 0.45 }, 'Long steel points for getting through plate.'),
+  bonerod: base('bonerod', 'Bone Rod', 'weapon', ['warlock'], 'staff', 0.9, { might: 0.82, pace: 1.28, stagger: 0.75 }, 'Quick little curses, one after another.'),
+  skullcrook: base('skullcrook', 'Skull Crook', 'weapon', ['warlock'], 'staff', 3, {}, 'The staff a warlock is given.'),
+  reaper: base('reaper', 'Reaping Staff', 'weapon', ['warlock'], 'staff', 5.2, { might: 1.38, pace: 0.8, stagger: 1.45 }, 'A blade of old iron at its head. Slow, and it bites deep.'),
+  deathshead: base('deathshead', 'Death\'s Head', 'offhand', ['warlock'], 'focus', 0.8, { ward: 0.8, recall: 1.4 }, 'Frailer servants, raised far sooner.'),
+  grimoire: base('grimoire', 'Black Grimoire', 'offhand', ['warlock'], 'focus', 2, {}, 'The book a warlock is given.'),
+  soullantern: base('soullantern', 'Soul Lantern', 'offhand', ['warlock'], 'focus', 3.8, { ward: 1.35, recall: 0.78 }, 'Stronger servants, slower to answer.'),
 };
 export const BASE_IDS = Object.keys(BASES) as BaseId[];
 
@@ -69,6 +77,7 @@ export const USUAL: Record<ClassId, Record<Slot, BaseId>> = {
   paladin: { weapon: 'mace', offhand: 'heater' },
   mage: { weapon: 'staff', offhand: 'tome' },
   archer: { weapon: 'longbow', offhand: 'quiver' },
+  warlock: { weapon: 'skullcrook', offhand: 'grimoire' },
 };
 
 export const usable = (id: BaseId, classId: ClassId): boolean => BASES[id].for.includes(classId);

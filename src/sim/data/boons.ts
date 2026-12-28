@@ -21,7 +21,8 @@ export type PowerId =
   | 'wave' | 'whirl' | 'relentless'
   | 'hallow' | 'wrath' | 'iron'
   | 'embers' | 'parting' | 'hungry'
-  | 'ricochet' | 'firstblood' | 'volley';
+  | 'ricochet' | 'firstblood' | 'volley'
+  | 'legion' | 'gravebound' | 'siphon';
 export type BoonId = GiftId | PowerId;
 
 export interface BoonDef {
@@ -58,25 +59,25 @@ const LIST: BoonDef[] = [
 
   power('fire', 'pitch', 'Pitch and Flame', 'Your ordinary blows set foes alight.'),
   power('fire', 'scorch', 'Scorched Earth', 'Heavy blows leave the ground burning where they land.'),
-  power('fire', 'backdraft', 'Backdraft', 'A parry throws a ring of fire out around you.', 'Your ward or kick throws a ring of fire out around you.'),
+  power('fire', 'backdraft', 'Backdraft', 'A parry throws a ring of fire out around you.', 'Your ward, kick or raising throws a ring of fire out around you.'),
   power('fire', 'cinders', 'Trail of Cinders', 'You leave fire behind you when you dodge.'),
   power('fire', 'pyre', 'Pyre', 'Foes you kill burst into flame, and set light to those beside them.'),
 
   power('cold', 'bite', "Winter's Bite", 'Your ordinary blows chill, and the chilled do everything at half speed.'),
   power('cold', 'hardfrost', 'Hard Frost', 'Heavy blows chill everyone near whoever they hit.'),
-  power('cold', 'blackice', 'Black Ice', 'A parry leaves the ground around you frozen, and it chills whoever crosses it.', 'Your ward or kick leaves the ground around you frozen, and it chills whoever crosses it.'),
+  power('cold', 'blackice', 'Black Ice', 'A parry leaves the ground around you frozen, and it chills whoever crosses it.', 'Your ward, kick or raising leaves the ground around you frozen, and it chills whoever crosses it.'),
   power('cold', 'coldwake', 'Cold Wake', 'When you dodge, everyone you leave behind is chilled.'),
   power('cold', 'shatter', 'Shatter', 'Foes you kill break apart, and the shards cut and chill those beside them.'),
 
   power('blood', 'wounds', 'Open Wounds', 'Your ordinary blows leave wounds that bleed, up to three at once.'),
   power('blood', 'butcher', "Butcher's Stroke", 'Heavy blows open two wounds, and do 6 more damage for each wound already there.'),
-  power('blood', 'bloodprice', 'Blood Price', 'A parry gives you back 5 health.', 'Your ward or kick gives you back 2 health for each foe it strikes.'),
+  power('blood', 'bloodprice', 'Blood Price', 'A parry gives you back 5 health.', 'Your ward, kick or raising gives you back 2 health for each foe it strikes.'),
   power('blood', 'roused', 'Roused', 'The first blow you land after a dodge does 35% more damage.'),
   power('blood', 'fury', 'Fury', 'For three seconds after a kill you are faster, and strike 15% harder.'),
 
   power('storm', 'third', 'Third Stroke', 'Every third ordinary blow you land looses lightning that jumps to one more foe.'),
   power('storm', 'thunderhead', 'Thunderhead', 'Heavy blows call lightning down on whoever they hit, and those beside them.'),
-  power('storm', 'answer', 'Thunderous Answer', 'A parry sends lightning through the one who struck at you and one more.', 'Your ward or kick sends lightning through the nearest foe and one more.'),
+  power('storm', 'answer', 'Thunderous Answer', 'A parry sends lightning through the one who struck at you and one more.', 'Your ward, kick or raising sends lightning through the nearest foe and one more.'),
   power('storm', 'quick', 'Quick as Lightning', 'As you come out of a dodge, lightning strikes the nearest foe.'),
   power('storm', 'gathering', 'Gathering Storm', 'A kill gives back 18 stamina, and lightning goes looking for the next foe.'),
 
@@ -96,6 +97,9 @@ const LIST: BoonDef[] = [
   own('mage', 'embers', 'Three Embers', 'You throw three small embers at a time, in a fan.'),
   own('mage', 'parting', 'Parting Gift', 'You leave a blast behind where you stepped from.'),
   own('mage', 'hungry', 'Hungry Flame', 'Your embers and fireballs bend towards foes.'),
+  own('warlock', 'legion', 'Legion', 'You can hold a third servant.'),
+  own('warlock', 'gravebound', 'Grave Bond', 'Your servants have half again as much health, and hit harder.'),
+  own('warlock', 'siphon', 'Siphon', 'Every shadow bolt that wounds gives you back 2 health.'),
   own('archer', 'ricochet', 'Ricochet', 'Your ordinary arrows go on from the first foe they hit to one more.'),
   own('archer', 'firstblood', 'First Blood', 'A full draw does half as much again to a foe who has not been hurt yet.'),
   own('archer', 'volley', 'Volley', 'The first shot after a roll looses three arrows.'),

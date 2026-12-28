@@ -9,6 +9,9 @@ import { dist, nextRandom, type Vec } from './math';
 import type { Nav } from './nav';
 import type { EnemyState, EnemyTypeId, SimEvent, WorldState } from './types';
 
+/** How long it takes to come out of hiding. */
+export const RISE_TIME = 0.85;
+
 export interface AiContext {
   state: WorldState;
   map: CollisionMap;

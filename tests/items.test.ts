@@ -54,9 +54,9 @@ describe('what can be held', () => {
 
   it('leaves a class exactly as it was with the usual things in hand', () => {
     for (const id of CLASS_IDS) {
-      const { weight, load, guard, taken, leech, cruelty, ambush, bane, ...rest } = kitOf({ classId: id, gear: outfit(id) });
+      const { weight, load, guard, taken, leech, cruelty, ambush, bane, command, ...rest } = kitOf({ classId: id, gear: outfit(id) });
       expect(rest).toEqual(CLASSES[id]);
-      expect([load, guard, taken, leech, cruelty, ambush, bane]).toEqual([0, 1, 1, 0, 0, 0, 0]);
+      expect([load, guard, taken, leech, cruelty, ambush, bane, command]).toEqual([0, 1, 1, 0, 0, 0, 0, 1]);
       expect(weight).toBeGreaterThan(0);
     }
   });

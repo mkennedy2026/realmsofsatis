@@ -3,7 +3,7 @@ Everything that can be held, one builder for each of BASES in src/sim/data/arms.
 
 `build(base, bench)` adds the bare thing to anything with an `add(bone, *objects)`,
 with its grip at the origin: render_arms.py takes its picture like that.
-`hold(rig, base)` puts it where one of the four players carries it, and render_characters.py
+`hold(rig, base)` puts it where a player carries it, and render_characters.py
 draws it there in every pose. Keep the shapes shared, so the two always agree.
 """
 import math
@@ -235,6 +235,90 @@ def quivers(b, m, base, **more):
         quiver(b, leather("arm_black_leather", (0.040, 0.030, 0.026)), m.dl, (m.crow, m.ash, 12), heads=m.st, long=0.36, wide=1.12, **more)
 
 
+def bonerod(x, m):
+    """A thigh bone with a jaw lashed to the top of it, and a cold violet stone in the jaw."""
+    glow = material("arm_hex", (0.16, 0.04, 0.24), rough=0.4, emission=(0.50, 0.16, 0.90), emission_strength=4.5)
+    x.add("", tube("shaft", [(0, 0, -0.20), (0.006, 0.004, -0.04), (-0.004, 0, 0.12), (0, 0, 0.27)], 0.015, m.bone, seg=10),
+          put(capsule("grip", 0.020, 0.020, 0.13, m.dl, seg=12), (0, 0, -0.065)),
+          put(ellipsoid("knuckle", (0.026, 0.022, 0.028), m.bone, seg=12, rings=8), (0, 0, -0.205)),
+          put(ellipsoid("stone", (0.028, 0.028, 0.034), glow, seg=14, rings=10), (0, 0, 0.335)))
+    for s in (-1, 1):
+        x.add("", tube("horn", [(0, s * 0.012, 0.265), (0, s * 0.052, 0.305), (0, s * 0.048, 0.365), (0, s * 0.018, 0.400)], 0.011, m.bone, seg=8, r_end=0.003))
+
+
+def skull_top(x, m, z, k, glow):
+    blk = flat("arm_void", (0.006, 0.005, 0.005))
+    x.add("", put(ellipsoid("skull", (0.062 * k, 0.056 * k, 0.060 * k), m.bone, seg=20, rings=14), (0, 0, z)),
+          put(ellipsoid("jaw", (0.040 * k, 0.036 * k, 0.024 * k), m.bone, seg=14, rings=8), (0.026 * k, 0, z - 0.054 * k)))
+    for s in (-1, 1):
+        x.add("", put(ellipsoid("socket", (0.014 * k, 0.018 * k, 0.018 * k), blk, seg=12, rings=8), (0.052 * k, s * 0.022 * k, z - 0.004 * k)),
+              put(ellipsoid("ember", (0.006 * k, 0.008 * k, 0.008 * k), glow, seg=8, rings=6), (0.064 * k, s * 0.022 * k, z - 0.004 * k)))
+
+
+def violet(strength=5.0):
+    return material("arm_hex", (0.16, 0.04, 0.24), rough=0.4, emission=(0.50, 0.16, 0.90), emission_strength=strength)
+
+
+def skullcrook(x, m, foot=0.62, head=0.55):
+    """A crooked black staff with a skull hung in the crook."""
+    x.add("", tube("staff", [(0, 0, -foot), (0.012, 0.008, -foot * 0.5), (-0.008, -0.004, 0), (0.006, 0.004, head * 0.6), (-0.010, 0, head), (0.018, 0, head + 0.13),
+                             (0.085, 0, head + 0.17), (0.130, 0, head + 0.115)], 0.022, m.black, seg=11, r_end=0.012),
+          lathe("shoe", [(0.022, -foot - 0.02), (0.028, -foot), (0.025, -foot + 0.09)], m.dark, seg=14),
+          put(capsule("grip", 0.027, 0.027, 0.22, m.dl, seg=12), (0, 0, -0.05)),
+          tube("cord", [(0.128, 0, head + 0.115), (0.118, 0, head + 0.055)], 0.0050, m.iron, seg=6))
+    skull_top(x, m, head - 0.005, 1.0, violet())
+
+
+def reaper(x, m, foot=0.62, head=0.60):
+    """A heavy staff with a sickle of black iron."""
+    x.add("", tube("staff", [(0, 0, -foot), (0.006, 0.004, -foot * 0.4), (-0.004, 0, head * 0.3), (0, 0, head)], 0.028, m.black, seg=11, r_end=0.024),
+          lathe("shoe", [(0.028, -foot - 0.02), (0.036, -foot), (0.031, -foot + 0.10)], m.dark, seg=14),
+          put(capsule("grip", 0.032, 0.032, 0.24, m.dl, seg=12), (0, 0, -0.06)),
+          lathe("socket", [(0.028, head - 0.10), (0.042, head - 0.07), (0.046, head + 0.02), (0.020, head + 0.05)], m.dark, seg=16))
+    spine = [(0.0, head), (0.09, head + 0.085), (0.20, head + 0.095), (0.29, head + 0.035), (0.34, head - 0.075)]
+    edge = [(0.0, head - 0.045), (0.09, head + 0.015), (0.18, head + 0.022), (0.27, head - 0.02), (0.34, head - 0.075)]
+    k = len(spine)
+    v = [(px, 0.008, pz) for px, pz in spine + edge] + [(px, -0.008, pz) for px, pz in spine + edge]
+    faces = []
+    for j in range(k - 1):
+        faces += [(j, j + 1, k + j + 1, k + j), (2 * k + j, 3 * k + j, 3 * k + j + 1, 2 * k + j + 1),
+                  (j, 2 * k + j, 2 * k + j + 1, j + 1), (k + j, k + j + 1, 3 * k + j + 1, 3 * k + j)]
+    faces.append((0, k, 3 * k, 2 * k))
+    x.add("", obj("sickle", v, faces, m.iron, smooth=False),
+          put(ellipsoid("stone", (0.034, 0.040, 0.034), violet(3.5), seg=14, rings=10), (0, 0, head - 0.02)))
+
+
+def deathshead(x, m, glow=4.0):
+    """A skull on a short chain, something burning inside it."""
+    x.add("", tube("chain", [(0, 0, 0.07), (0, 0, 0.26)], 0.0065, m.iron, seg=6),
+          put(lathe("ring", [(0.028, -0.006), (0.034, 0), (0.028, 0.006)], m.iron, seg=20, solidify=0.008, cap=False), (0, 0, 0.29), (90, 0, 0)))
+    skull_top(x, m, 0.0, 1.35, violet(glow))
+
+
+def grimoire(x, m):
+    hide = leather("arm_grimoire", (0.026, 0.018, 0.030))
+    x.add("", box("pages", (0.23, 0.080, 0.31), m.bone, bevel=0.006, center=(0.012, 0, 0)),
+          box("front", (0.26, 0.018, 0.34), hide, bevel=0.006, center=(0, -0.050, 0)), box("back", (0.26, 0.018, 0.34), hide, bevel=0.006, center=(0, 0.050, 0)),
+          put(capsule("spine", 0.054, 0.054, 0.33, hide, seg=14, sx=0.5), (-0.125, 0, -0.165)),
+          put(ellipsoid("face", (0.048, 0.022, 0.052), m.bone, seg=16, rings=10), (0.005, -0.062, 0.012)),
+          put(ellipsoid("jaw", (0.028, 0.016, 0.022), m.bone, seg=12, rings=8), (0.005, -0.064, -0.040)))
+    for s in (-1, 1):
+        x.add("", put(ellipsoid("eye", (0.010, 0.008, 0.010), violet(3.0), seg=10, rings=8), (0.005 + s * 0.018, -0.082, 0.014)),
+              put(tube("band", [(-0.12, -0.062, s * 0.115), (0.12, -0.062, s * 0.115)], 0.008, m.iron, seg=6)))
+
+
+def soullantern(x, m, glow=4.0):
+    """An iron lantern with a caged light that is not fire."""
+    soul = violet(glow)
+    x.add("", lathe("base", [(0.0006, -0.150), (0.075, -0.140), (0.090, -0.115), (0.070, -0.100)], m.dark, seg=24),
+          lathe("roof", [(0.092, 0.075), (0.070, 0.095), (0.030, 0.140), (0.0006, 0.165)], m.dark, seg=24),
+          put(ellipsoid("soul", (0.044, 0.044, 0.062), soul, seg=16, rings=12), (0, 0, -0.015)))
+    for i in range(6):
+        a = i / 6 * math.tau + 0.3
+        x.add("", tube("bar", [(math.cos(a) * r, math.sin(a) * r, z) for r, z in ((0.072, -0.105), (0.086, -0.015), (0.076, 0.080))], 0.0070, m.iron, seg=6))
+    x.add("", tube("handle", [(-0.050, 0, 0.125), (-0.030, 0, 0.225), (0.030, 0, 0.225), (0.050, 0, 0.125)], 0.0065, m.iron, seg=6))
+
+
 BUILD = {
     "shortsword": lambda x, m: sword(x, "", m.st, m.lt, m.brass, length=0.52, width=0.038, guard=0.16),
     "armingsword": lambda x, m: sword(x, "", m.st, m.lt, m.brass, length=0.80, width=0.034, guard=0.21),
@@ -257,6 +341,12 @@ BUILD = {
     "lightquiver": lambda x, m: quivers(x, m, "lightquiver"),
     "quiver": lambda x, m: quivers(x, m, "quiver"),
     "bodkins": lambda x, m: quivers(x, m, "bodkins"),
+    "bonerod": bonerod,
+    "skullcrook": skullcrook,
+    "reaper": reaper,
+    "deathshead": deathshead,
+    "grimoire": grimoire,
+    "soullantern": soullantern,
 }
 
 
@@ -265,7 +355,7 @@ def build(base, bench):
 
 
 # --------------------------------------------------------------------------
-# In the hands of the four who can be played
+# In the hands of those who can be played
 # --------------------------------------------------------------------------
 SHIELDS = ("heater", "buckler", "tower")
 CARRIES = {
@@ -273,6 +363,7 @@ CARRIES = {
     "paladin": (("mace", "cudgel", "maul"), SHIELDS),
     "mage": (("staff", "wand", "stave"), ("tome", "charm", "censer")),
     "archer": (("longbow", "shortbow", "warbow"), ("quiver", "lightquiver", "bodkins")),
+    "warlock": (("skullcrook", "bonerod", "reaper"), ("grimoire", "deathshead", "soullantern")),
 }
 
 
@@ -349,6 +440,18 @@ def hold(rig, base):
         g = Grip(rig, "weapon")
         staves(g, m, base, foot=0.98)
         return g.parts
+    elif base == "bonerod":
+        g = Grip(rig, "weapon", loc=(0, 0, 0.08), scale=1.3)
+    elif base in ("skullcrook", "reaper"):
+        g = Grip(rig, "weapon")
+        BUILD[base](g, m, foot=0.98)
+        return g.parts
+    elif base in ("deathshead", "soullantern"):
+        k = 0.95 if base == "deathshead" else 1.0
+        g = Grip(rig, "handL", loc=(0, 0, -0.29 if base == "deathshead" else -0.225), scale=k)
+        BUILD[base](g, m, glow=1.8)
+        dangle(rig, g, 0.42)
+        return g.parts
     elif base in BOWS:
         g = Grip(rig, "off")
         bows(g, m, base, strung=False)
@@ -361,7 +464,7 @@ def hold(rig, base):
         return g.parts
     elif base in ("heater", "tower"):
         g = Grip(rig, "off")
-    elif base == "tome":
+    elif base in ("tome", "grimoire"):
         # On a strap at the left hip.
         g = Grip(rig, "pelvis", loc=(0.02, 0.262, -0.13), rot=(-8, 0, 180), scale=0.95)
     elif base == "charm":
@@ -380,7 +483,7 @@ def hold(rig, base):
         quivers(g, m, base, strap=False)
         return g.parts
     BUILD[base](g, m)
-    if base == "tome":
+    if base in ("tome", "grimoire"):
         strap = tube("strap", [(0.02, 0.262, 0.03), (0.02, 0.235, 0.10), (0.0, 0.175, 0.13)], 0.012, m.dl, seg=6)
         rig.add("pelvis", strap)
         g.parts.append(strap)

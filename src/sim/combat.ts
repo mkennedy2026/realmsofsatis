@@ -199,6 +199,8 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   let damage = def.damage * (armored ? 1 - enemy.frontArmor * (1 - (def.crush ?? 0)) : 1);
   const kit = attacker.kind === 'player' ? kitOf(attacker) : null;
   let third = false;
+  // One of the bound dead strikes as hard as its master can make it.
+  if (attacker.kind === 'enemy') damage *= attacker.might;
   if (attacker.kind === 'player' && kit) {
     if (target.action === 'stagger') damage *= 1 + kit.cruelty;
     if (target.hp === target.maxHp) damage *= 1 + kit.ambush;

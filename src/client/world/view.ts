@@ -238,7 +238,7 @@ export class WorldView {
     const shown: Shown[] = [];
     const flames: Flame[] = [];
     const here = new Set<number>();
-    for (const e of [...state.players, ...state.enemies] as Entity[]) {
+    for (const e of [...state.players, ...state.enemies, ...state.servants] as Entity[]) {
       here.add(e.id);
       const { x, y } = m.at(e);
       const inside = x > v.x0 - ROOM && x < v.x1 + ROOM && y > v.y0 - ROOM && y < v.y1 + ROOM;
@@ -259,6 +259,13 @@ export class WorldView {
       if (e.kind === 'player' && e !== me && e.action !== 'dead') this.ally(e, x, y, figure);
       if (e.action === 'dead' || hidden(e)) continue;
       this.blade(e, figure);
+      if (e.kind === 'enemy' && e.owner !== undefined) {
+        // Your own dead stand in a violet ring, so they are never taken for the other sort.
+        marks.shining(true).ring(x, y, 0.42, 0.035, [0.55, 0.25, 0.95], 0.65);
+        effects.watch(e);
+        if (e.hp < e.maxHp) this.health(e, x, y, figure);
+        continue;
+      }
       if (e.kind === 'enemy' && m.tells && !ENEMIES[e.type].boss) this.warn(e, x, y, m);
       effects.watch(e);
       if (e.kind === 'enemy') {
@@ -453,7 +460,7 @@ export class WorldView {
     }
   }
   private wayBetween(from: number, to: number, state: WorldState): number {
-    const all = [...state.players, ...state.enemies];
+    const all = [...state.players, ...state.enemies, ...state.servants];
     const [a, b] = [all.find((e) => e.id === from), all.find((e) => e.id === to)];
     return a && b ? Math.atan2(b.y - a.y, b.x - a.x) : 0;
   }

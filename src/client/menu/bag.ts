@@ -24,7 +24,7 @@ export function portrait(classId: ClassId, arms: Record<Slot, BaseId>): HTMLElem
   return el('span', { class: 'face', 'aria-hidden': 'true', style: `background-position: ${at.join(', ')}` });
 }
 
-const OFFHAND: Partial<Record<ClassId, string>> = { mage: 'Focus', archer: 'Quiver' };
+const OFFHAND: Partial<Record<ClassId, string>> = { mage: 'Focus', warlock: 'Focus', archer: 'Quiver' };
 export const slotName = (classId: ClassId, slot: Slot): string => (slot === 'weapon' ? 'Weapon' : (OFFHAND[classId] ?? 'Shield'));
 
 /** "Heavy, 13.5. 6% slower on your feet, ..." */

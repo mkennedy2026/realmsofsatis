@@ -53,6 +53,8 @@ interface Bolt {
   left: number;
 }
 
+const SHADOW: [number, number, number] = [0.55, 0.2, 0.9];
+
 export class Effects {
   readonly specks: Specks;
   readonly ribbons: Ribbons;
@@ -117,7 +119,7 @@ export class Effects {
 
   handle(ev: SimEvent, state: WorldState): void {
     const { specks } = this;
-    const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id);
+    const find = (id: number): Entity | undefined => state.players.find((p) => p.id === id) ?? state.enemies.find((e) => e.id === id) ?? state.servants.find((e) => e.id === id);
     switch (ev.type) {
       case 'hit': {
         const target = find(ev.targetId);
@@ -175,6 +177,7 @@ export class Effects {
         specks.burst('motes', 40, ev.x, 0.7, ev.y, undefined, 1.6);
         return this.halo(ev.x, 0.8, ev.y, 1.2, GOLD);
       case 'shot':
+        if (ev.kind === 'hex') return this.flash(ev.x, 1.2, ev.y, SHADOW, ev.heavy ? 130 : 55, 5, 0.2);
         if (ev.kind === 'ember') {
           const [x, y] = [ev.x + Math.cos(ev.dir) * 0.75, ev.y + Math.sin(ev.dir) * 0.75];
           specks.burst('blaze', ev.heavy ? 14 : 5, x, 1.15, y);
@@ -306,6 +309,7 @@ export class Effects {
         specks.burst('fog', 26, ev.x, 0.5, ev.y, undefined, 2.5);
         return this.wave(ev.x, ev.y, 2.2, [0.5, 0.75, 0.76], 0.7, 0.7);
       case 'boltStopped':
+        if (ev.kind === 'hex') return this.flash(ev.x, 1, ev.y, SHADOW, 70, 4, 0.22);
         if (ev.kind === 'ember') {
           specks.burst('blaze', 9, ev.x, 1.05, ev.y);
           specks.burst('embers', 6, ev.x, 1, ev.y);

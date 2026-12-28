@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 (2026-12-28)
+
+- A fifth class, the Warlock: a dark wizard who binds the dead. It costs 350 coins at the camp.
+- The Warlock raises skeletons that walk at its side, fight what has noticed the party and draw blows. Two at most, three with the Legion power.
+- Its full-charged bolt drinks life. It has three staves and three offhands of its own, and three powers: Legion, Grave Bond and Siphon.
+
 ## 1.11.0 (2026-12-28)
 
 - New music, slower and darker: a drone, a men's choir, a bowed vielle and war drums, in an old minor mode.

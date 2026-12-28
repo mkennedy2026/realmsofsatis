@@ -385,6 +385,11 @@ const WRITTEN = {
   bowShot: [1, 2].map((s) => () => finish(mix(0.4, [modes(0.3, [[118 + s * 7, 1, 0.14], [237, 0.6, 0.09], [391, 0.25, 0.05]]), 1], [burst(0.04, 170 + s, 'high', 1900, 0.02), 0.5], [swoosh(0.32, 900, 2400, 172 + s), 0.7, 0.02]), 0.5)),
   bowBig: [() => finish(mix(0.6, [modes(0.4, [[92, 1, 0.2], [185, 0.7, 0.13], [310, 0.3, 0.07]]), 1.1], [burst(0.05, 175, 'high', 1700, 0.025), 0.6], [swoosh(0.45, 700, 3000, 176), 0.9, 0.02]), 0.68)],
   ember: [1, 2].map((s) => () => finish(mix(0.45, [swoosh(0.4, 260, 1100 + s * 90, 177 + s), 1], [rattle(0.4, 9, 179 + s, 900, 2600, 0.012, 1), 0.3], [thump(0.16, 170, 80, 0.1), 0.4]), 0.46)),
+  // The warlock's: a low breath drawn through something hollow, with no fire in it.
+  hex: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(noise(0.45, s + 600), 'band', (t) => 620 - 700 * t + s * 40, 3.5), swell(0.05, 0.45)), 1], [thump(0.3, 92, 44, 0.2), 0.6]), 0.4)),
+  hexBig: [() => finish(mix(1.1, [shape(filter(noise(1, 610), 'band', (t) => 240 + 520 * t, 3), swell(0.5, 1)), 1], [shape(voice(0.9, (t) => 70 - t * 18, [380, 760, 1900], 1.4, 1.2, 612), swell(0.2, 0.9)), 0.5], [thump(0.5, 80, 36, 0.35), 0.8, 0.45]), 0.55)],
+  // Earth giving way, and old bones knocking together as they stand.
+  raiseDead: [0, 1, 2].map((s) => () => finish(mix(1.1, [shape(filter(noise(0.7, s + 620), 'low', (t) => 220 + 500 * t), swell(0.25, 0.7)), 1], [clatter(s + 9, 16, 0.8, 520), 0.55, 0.25], [shape(voice(0.8, () => 58 + s * 4, [420, 700, 1800], 1.2, 1.4, 624 + s), swell(0.2, 0.8)), 0.35]), 0.5)),
   emberBig: [() => finish(mix(0.8, [swoosh(0.7, 130, 760, 182), 1], [rattle(0.7, 18, 183, 700, 2200, 0.014, 1), 0.3], [thump(0.3, 130, 50, 0.22), 0.7]), 0.62)],
   blast: [1, 2].map((s) => () => finish(mix(1.3, [thump(0.9, 128 + s * 6, 34, 0.65), 1.2], [burst(0.9, 184 + s, 'low', (t) => 2300 * Math.exp(-t * 6) + 130, 0.6), 1.1], [rattle(1.2, 30, 186 + s, 500, 2400, 0.016, 1.9), 0.3, 0.05]), 0.8)),
   ward: [() => finish(mix(1.2, [thump(0.3, 190, 70, 0.2), 0.8], [burst(0.7, 189, 'high', (t) => 1500 + 2400 * Math.exp(-t * 5), 0.4), 0.5], [rattle(1.1, 34, 190, 1900, 5200, 0.05, 2), 0.5], [steel(1, 880, 0.7, 0.35), 0.12]), 0.55)],

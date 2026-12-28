@@ -12,7 +12,7 @@ import type { CurseId, EliteId } from './data/hazards';
 import type { Barrier, ThingKind } from './dungeon/types';
 
 export type PlayerId = string;
-export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer';
+export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer' | 'warlock';
 export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'bonecaller' | 'twin' | 'thief' | 'mimic' | 'sailor' | 'dutchman';
 
 export type Slot = 'weapon' | 'offhand';
@@ -204,6 +204,8 @@ export type AiMode = 'idle' | 'startle' | 'chase' | 'circle' | 'retreat' | 'hold
 
 export interface EnemyState extends Actor {
   kind: 'enemy';
+  /** The player this one is bound to, for a warlock's servant. */
+  owner?: number;
   type: EnemyTypeId;
   roomId: number;
   homeX: number;
@@ -261,7 +263,7 @@ export interface EnemyState extends Actor {
 /** A crossbow bolt or a bandit's hatchet in the air, or what an archer or a mage has let fly. */
 export interface Bolt {
   id: number;
-  kind: 'bolt' | 'axe' | 'bone' | 'arrow' | 'ember' | 'wave';
+  kind: 'bolt' | 'axe' | 'bone' | 'arrow' | 'ember' | 'hex' | 'wave';
   /** The charged kind. */
   heavy: boolean;
   /** Multiplier on the damage it does, and how many more foes it may go on to. */
@@ -398,6 +400,8 @@ export interface WorldState {
   difficulty: DifficultyId;
   players: PlayerState[];
   enemies: EnemyState[];
+  /** The warlocks' bound dead. Kept apart, so that nothing counts them among the foes. */
+  servants: EnemyState[];
   bolts: Bolt[];
   shells: Shell[];
   patches: Patch[];
@@ -434,7 +438,7 @@ export interface WorldState {
 
 /** Things that happened during a tick, for sound, blood and screen shake. */
 export type SimEvent =
-  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' | 'mace' | 'bow' | 'staff' | 'kick' | 'ward' }
+  | { type: 'swing'; actorId: number; weapon: 'sword' | 'axe' | 'greatsword' | 'heavy' | 'crossbow' | 'jaws' | 'hook' | 'cutlass' | 'mace' | 'bow' | 'staff' | 'kick' | 'ward' | 'raise' }
   | { type: 'hit'; targetId: number; sourceId: number; damage: number; x: number; y: number; dir: number; armored: boolean; how: How; element?: Element; third?: boolean }
   /** shot: it came through the air. */
   | { type: 'block'; targetId: number; sourceId: number; x: number; y: number; broken: boolean; shot: boolean }
