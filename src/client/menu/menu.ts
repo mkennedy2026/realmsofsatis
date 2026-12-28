@@ -7,6 +7,7 @@ import { CLASSES } from '../../sim/data/classes';
 import { CURSES } from '../../sim/data/hazards';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
 import { NOTES, type NoteId } from '../../sim/data/notes';
+import type { Standing } from '../../sim/data/xp';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { isTouchDevice } from '../input/controls';
@@ -17,7 +18,7 @@ import { saveSettings, settings } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import { bagPage } from './bag';
 import type { Member } from '../../net/protocol';
-import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, type CampActions, type Tab } from './camp';
+import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, learnedPage, type CampActions, type Tab } from './camp';
 import { el } from './el';
 import type { Pack } from './pack';
 
@@ -59,6 +60,8 @@ export interface Homecoming {
   /** All that was carried out, to pick something for the strongbox from, and what is in there already. */
   things: Item[];
   before: Item | null;
+  /** What was learned, the level it began from and where it stands now. Null where nothing is. */
+  learned: { xp: number; from: number; now: Standing } | null;
 }
 
 export class Menu {
@@ -274,7 +277,8 @@ export class Menu {
       const next = LEVELS[this.level.number];
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       if (this.home) {
-        const { purse, triumph, things, before } = this.home;
+        const { purse, triumph, things, before, learned } = this.home;
+        if (learned) page.append(learnedPage(CLASSES[this.me?.classId ?? settings.classId].name, learned));
         page.append(el('p', { class: 'purse' }, `You brought home ${coins(purse)}${triumph ? `, and ${triumph} more for the win` : ''}. You have ${coins(progress.coins)}.`));
         if (has(progress, 'perk:strongbox') && things.length) {
           page.append(

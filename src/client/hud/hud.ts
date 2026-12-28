@@ -107,10 +107,15 @@ export class Hud {
   /** The name over each of a party, by who they are. */
   private readonly names = new Map<string, Words>();
   /** Words that rise off something in the world and fade. */
-  private readonly floats: { words: Words; x: number; y: number; since: number }[] = [];
+  private readonly floats: { words: Words; x: number; y: number; lift: number; since: number }[] = [];
   private announced = { at: 0, title: 2200, note: 2200 };
   private health!: Words;
   private foes!: Words;
+  private level!: Words;
+  private xpLabel!: Words;
+  private healthLabel!: Words;
+  private stamina!: Words;
+  private staminaLabel!: Words;
   private heading!: Words;
   private note!: Words;
   private padLabels: Words[] = [];
@@ -120,6 +125,9 @@ export class Hud {
   private openedAt = 0;
   private shownHp = 1;
   private shownBossHp = 1;
+  /** The level last shown, 0 before any has been, and how much of the gauge was full. */
+  private shownLevel = 0;
+  private shownXp = 0;
   /** How far down the screen the key, the purse and the powers reach. */
   private errandFoot = 0;
   /** Whether the window that compares things is up. */
@@ -165,7 +173,12 @@ export class Hud {
     this.useHint = text(15, USE, BODY).setOrigin(0.5);
     this.dropNote = text(13, '#c5b9a1', BODY).setOrigin(0.5, 0).setAlign('center');
     this.health = text(12, '#cbbfa6');
+    this.healthLabel = text(12, '#d99a8c', BODY).setOrigin(1, 0);
+    this.stamina = text(12, '#cbbfa6');
+    this.staminaLabel = text(12, '#c4b274', BODY).setOrigin(1, 0);
     this.foes = text(13, '#cbbfa6').setOrigin(1, 0);
+    this.level = text(12, '#cbbfa6').setOrigin(0, 1);
+    this.xpLabel = text(12, '#c9b3da', BODY).setOrigin(1, 1);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setItalic().setAlign('center');
     this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'BAG'].map((s) => make(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
@@ -265,6 +278,7 @@ export class Hud {
 
   forget(): void {
     this.shownHp = 1;
+    this.shownLevel = 0;
     this.chart.begin(this.world.session.dungeon);
     this.flaskCount = 0;
     this.taken = 0;
@@ -401,6 +415,9 @@ export class Hud {
       this.announce('', CLASSES[me.classId].flask.prayer ? 'Something within. One more prayer.' : 'A flask, tucked inside.');
     } else if (ev.type === 'coins') {
       this.float(`+${ev.amount}`, ev.x, ev.y, '#e8c27a');
+    } else if (ev.type === 'xp') {
+      // Above the coins that come from the same foe.
+      if (this.world.standing()) this.float(`+${ev.amount} XP`, ev.x, ev.y, '#c9b3da', 20);
     } else if (ev.type === 'scrap' && mine) {
       const spot = dungeon.puzzles[ev.puzzle];
       this.announce('A scrap of paper', HINTS[spot.kind][ev.mark]);
@@ -478,9 +495,10 @@ export class Hud {
     this.announced = { at: performance.now(), title: 2200, note: title ? 3000 : 2200 };
   }
 
-  private float(text: string, x: number, y: number, color: string): void {
+  /** lift: how far above the usual height it starts. */
+  private float(text: string, x: number, y: number, color: string, lift = 0): void {
     const words = new Words(this.ctx, 17, color, BODY, 700).setOrigin(0.5).setText(text);
-    this.floats.push({ words, x, y, since: performance.now() });
+    this.floats.push({ words, x, y, lift, since: performance.now() });
   }
 
   /** In over half a second, held, and out again. */
@@ -517,7 +535,11 @@ export class Hud {
     // A party's likenesses go above everything of your own, which moves down to make room.
     const top0 = m + (playing && this.world.online ? this.partyView.row(m, m - 6 * u, barW, u) : 0);
     this.drinkKey.setVisible(playing);
-    this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 - 2 * u).setText('VIGOUR');
+    // Each gauge is named on the left, with what you have of it on the right.
+    this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 - 2 * u).setText('HEALTH');
+    this.healthLabel.setVisible(playing).setFontSize(Math.round(12 * u)).setPosition(m + barW, top0 - 2 * u).setText(`${Math.ceil(me.hp)} / ${Math.round(me.maxHp)}`);
+    this.stamina.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 + 35 * u).setText('STAMINA');
+    this.staminaLabel.setVisible(playing).setFontSize(Math.round(12 * u)).setPosition(m + barW, top0 + 35 * u).setText(`${Math.floor(me.stamina)} / ${Math.round(me.maxStamina)}`);
     if (playing) {
       const frame = (y: number, h: number) => {
         this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y - 3 * u, barW + 6 * u, h + 6 * u);
@@ -532,22 +554,23 @@ export class Hud {
       this.bars.fillStyle(0xc9a58a, 0.7).fillRect(m, y, barW * this.shownHp, 14 * u);
       this.bars.fillStyle(0x8e1b12, 1).fillRect(m, y, barW * hp, 14 * u);
       this.bars.fillStyle(0xffffff, 0.09).fillRect(m, y, barW * hp, 5 * u);
-      frame(y + 23 * u, 5 * u);
-      this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 23 * u, barW, 5 * u);
-      this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 23 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
+      frame(y + 37 * u, 5 * u);
+      this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 37 * u, barW, 5 * u);
+      this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 37 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
       // Under it, for a class with a skill in place of a shield: how soon it can be used again.
       const { skill } = kitOf(me);
       if (skill) {
         const ready = 1 - me.skillRest / skill.rest;
-        this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 31 * u, barW + 6 * u, 5 * u);
-        this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(m, y + 31.5 * u, barW * ready, 3 * u);
+        this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 45 * u, barW + 6 * u, 5 * u);
+        this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(m, y + 45.5 * u, barW * ready, 3 * u);
       }
-      for (let i = 0; i < this.flaskCount; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * 21) * u, y + 48 * u, u, i < me.flasks);
-      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + this.flaskCount * 21) * u, y + 46 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
+      for (let i = 0; i < this.flaskCount; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * 21) * u, y + 62 * u, u, i < me.flasks);
+      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + this.flaskCount * 21) * u, y + 60 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
     }
 
     this.flaskCount = Math.max(this.flaskCount, me.flasks);
-    this.drawErrand(m, top0 + 82 * u, u, playing);
+    const learning = this.drawLearning(m, top0, barW, u, playing);
+    this.drawErrand(m, top0 + (learning ? 128 : 96) * u, u, playing);
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
     if (playing) this.chart.look(state);
@@ -582,6 +605,33 @@ export class Hud {
       const touch = this.world.controls.touch;
       this.chart.drawPage(state, LEVELS[this.world.session.level - 1].name, touch ? 'Tap to put the map away.' : `Click, or press ${hint(settings.bindings, 'map', this.menu.layout)}, to put the map away.`, u);
     }
+  }
+
+  /** The level, and under the flasks a thin line for how far it is to the next. True if there is anything to show. */
+  private drawLearning(x: number, top: number, w: number, u: number, playing: boolean): boolean {
+    const now = this.world.standing();
+    this.level.setVisible(playing && !!now);
+    this.xpLabel.setVisible(playing && !!now);
+    if (!playing || !now) return false;
+    const { level, into, next } = now;
+    if (level !== this.shownLevel) {
+      if (this.shownLevel && level > this.shownLevel) {
+        this.announce('Level up', `Your ${CLASSES[this.world.me().classId].name} is now level ${level}.`);
+        this.world.audio.play('levelUp');
+      }
+      this.shownXp = this.shownLevel ? 0 : into / (next || 1);
+      this.shownLevel = level;
+    }
+    const full = next ? into / next : 1;
+    // What has just been learned shows pale for a moment, and then settles.
+    this.shownXp = Math.min(full, this.shownXp + Math.max(0.0008, (full - this.shownXp) * 0.03));
+    const y = top + 110 * u;
+    this.level.setFontSize(12 * u).setPosition(x, y - 4 * u).setText(`LEVEL ${level}`);
+    this.xpLabel.setFontSize(Math.round(12 * u)).setPosition(x + w, y - 4 * u).setText(next ? `${into} / ${next} XP` : 'Highest level');
+    this.bars.fillStyle(0x0c0908, 0.88).fillRect(x - 3 * u, y - 2 * u, w + 6 * u, 7 * u);
+    this.bars.fillStyle(0xd9cba6, 0.9).fillRect(x, y, w * full, 3 * u);
+    this.bars.fillStyle(0x7d6a8a, 1).fillRect(x, y, w * this.shownXp, 3 * u);
+    return true;
   }
 
   /** Who is who, over their heads. */
@@ -626,7 +676,7 @@ export class Hud {
         continue;
       }
       const at = this.world.screenOf(f.x, 1.5, f.y);
-      f.words.setFontSize(Math.round(17 * this.world.unit())).setPosition(at.x, at.y - 34 * this.world.unit() * (1 - (1 - t) ** 3)).setAlpha((1 - t) / 0.4).draw();
+      f.words.setFontSize(Math.round(17 * this.world.unit())).setPosition(at.x, at.y - (f.lift + 34 * (1 - (1 - t) ** 3)) * this.world.unit()).setAlpha((1 - t) / 0.4).draw();
     }
   }
 

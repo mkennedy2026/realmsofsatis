@@ -313,6 +313,7 @@
 #menu .classes button {
   display: grid;
   justify-items: center;
+  align-content: start;
   gap: 4px;
   padding: 4px 2px 10px;
   border: 1px solid transparent;
@@ -742,6 +743,24 @@
 #menu .purse {
   color: var(--gold);
   font: 600 18px/1.4 Cinzel, Georgia, serif;
+}
+#menu .learned {
+  max-width: 420px;
+  margin: 12px auto;
+}
+#menu .learned strong {
+  color: var(--bone);
+}
+#menu .gauge {
+  height: 8px;
+  margin: 8px 0 4px;
+  border: 1px solid var(--iron);
+  background: #0c0908;
+}
+#menu .gauge i {
+  display: block;
+  height: 100%;
+  background: #7d6a8a;
 }
 #menu .short {
   color: #d58a77;

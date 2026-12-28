@@ -7,6 +7,8 @@ import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
+import { standing, type Standing } from '../../sim/data/xp';
+import { xpOf } from '../../meta/characters';
 import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId, Item, Slot } from '../../sim/types';
 import { familiesOf } from '../config';
@@ -65,7 +67,7 @@ export function classPicker(state: CampState, on: CampActions): HTMLElement {
     const what: Unlock = `class:${id}`;
     const open = has(progress, what);
     const act = open ? () => on.choose(id) : () => on.eye(what);
-    const words = open ? [CLASSES[id].name] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
+    const words = open ? [CLASSES[id].name, el('small', {}, `Level ${standing(xpOf(progress.characters, id)).level}`)] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
     const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': `class-${id}`, click: act }, portrait(id, settings.loadouts[id]), el('span', {}, ...words));
     if (!open) button.classList.add('locked');
     if (eyed === id) button.classList.add('eyed');
@@ -149,7 +151,11 @@ function perksPage(on: CampActions): HTMLElement[] {
   ];
 }
 
-const holds = (p: Profile): string => `${coins(p.coins)}, ${p.owned.length} of ${ROLL.length} unlocks${p.kept ? `, and ${p.kept.name} in the strongbox` : ''}`;
+const holds = (p: Profile): string => {
+  const levels = p.characters.map((c) => `a level ${standing(c.xp).level} ${CLASSES[c.classId].name}`);
+  const all = [coins(p.coins), `${p.owned.length} of ${ROLL.length} unlocks`, ...levels, ...(p.kept ? [`${p.kept.name} in the strongbox`] : [])];
+  return `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+};
 
 function savePage(state: CampState, on: CampActions): HTMLElement[] {
   const mine = el('textarea', { class: 'code', readonly: '', rows: '3', 'aria-label': 'Your save code', 'data-key': 'code', spellcheck: 'false' });
@@ -194,6 +200,14 @@ export const boughtLine = (what: Unlock): string => {
 export function boonList(ids: readonly BoonId[], classId: ClassId): HTMLElement {
   const sorted = [...ids].sort((a, b) => Number(BOONS[a].kind === 'gift') - Number(BOONS[b].kind === 'gift') || BOON_IDS.indexOf(a) - BOON_IDS.indexOf(b));
   return el('ul', { class: 'wares' }, ...sorted.map((id) => el('li', { class: familyClass(id) }, gem(id), el('div', {}, el('strong', {}, BOONS[id].name), el('span', { class: 'kin' }, familyName(id)), el('p', {}, boonNote(id, isSkilled(classId)))))));
+}
+
+/** What a run has taught, and how far it is to the next level. */
+export function learnedPage(name: string, { xp, from, now }: { xp: number; from: number; now: Standing }): HTMLElement {
+  const { level, into, next } = now;
+  const words = level > from ? `Your ${name} rose from level ${from} to level ${level}.` : `Your ${name} is level ${level}.`;
+  const gauge = el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level', 'aria-valuemin': '0', 'aria-valuemax': String(next || 1), 'aria-valuenow': String(next ? into : 1) }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` }));
+  return el('div', { class: 'learned' }, el('p', {}, el('strong', {}, `+${xp} XP`), ` ${words}`), gauge, el('p', { class: 'note' }, next ? `${into} of ${next} XP to level ${level + 1}` : 'This is the highest level there is.'));
 }
 
 /** One thing to put in the strongbox, out of all that was carried out. */

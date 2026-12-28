@@ -1,5 +1,5 @@
 /**
- * What someone keeps from one run to the next: coins, and what they have been spent on.
+ * What someone keeps from one run to the next: coins, what they have been spent on, and what each class has learned.
  * It is kept in the player's own browser, and can be carried to another as a short code.
  * Nothing here touches a page or a disk, so that a server could keep it instead one day.
  */
@@ -10,6 +10,7 @@ import { TRIUMPH } from '../sim/data/coins';
 import { PERKS, PERK_IDS, type PerkId } from '../sim/data/perks';
 import { cleanItem, plain } from '../sim/items';
 import type { ClassId, Gear, Item, Slot } from '../sim/types';
+import { cleanCharacters, teach, type Character } from './characters';
 
 export interface Profile {
   coins: number;
@@ -21,8 +22,9 @@ export interface Profile {
   owned: Unlock[];
   /** The one thing in the strongbox. */
   kept: Item | null;
-  /** The run under way: what is in the purse, and what was taken out of the strongbox for it. */
-  run: { coins: number; brought: Item | null } | null;
+  characters: Character[];
+  /** The run under way: what is in the purse, what was taken out of the strongbox for it, and what has been learned by whom. */
+  run: { coins: number; brought: Item | null; classId: ClassId | null; xp: number } | null;
 }
 
 export type Unlock = `class:${ClassId}` | `arm:${BaseId}` | `power:${PowerId}` | `perk:${PerkId}`;
@@ -70,7 +72,7 @@ export function priceOf(u: Unlock): number {
 
 const retired = (u: Unlock): boolean => kindOf(u) === 'perk' && !!PERKS[idOf(u) as PerkId].retired;
 
-export const fresh = (): Profile => ({ coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, run: null });
+export const fresh = (): Profile => ({ coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, characters: [], run: null });
 
 const free = (u: Unlock): boolean => {
   const id = idOf(u);
@@ -116,21 +118,29 @@ export function gearFor(p: Profile, classId: ClassId, wanted: Record<Slot, BaseI
 }
 
 /** Whoever set out with something from the strongbox has it with them, and not in the box. */
-export function setOut(p: Profile, brings: boolean): void {
+export function setOut(p: Profile, brings: boolean, classId: ClassId | null = null): void {
   settle(p);
-  p.run = { coins: 0, brought: brings ? p.kept : null };
+  p.run = { coins: 0, brought: brings ? p.kept : null, classId, xp: 0 };
   if (brings) p.kept = null;
 }
 
-/** Remembers what is in the purse, in case the page is closed. */
-export function carry(p: Profile, coins: number): void {
-  if (p.run) p.run.coins = Math.max(0, Math.floor(coins));
+/** Remembers what is in the purse and what has been learned, in case the page is closed. */
+export function carry(p: Profile, coins: number, xp = 0): void {
+  if (!p.run) return;
+  p.run.coins = Math.max(0, Math.floor(coins));
+  p.run.xp = Math.max(p.run.xp, Math.floor(xp));
 }
 
-/** A run that was broken off. Its coins come home, and what was brought goes back in the box. */
+/** What was learned goes to whoever learned it. It is never lost, however the run ended. */
+function remember(p: Profile): void {
+  if (p.run?.classId) teach(p.characters, p.run.classId, p.run.xp);
+}
+
+/** A run that was broken off. Its coins come home, what was learned stays learned, and what was brought goes back in the box. */
 export function settle(p: Profile): number {
   if (!p.run) return 0;
   const { coins, brought } = p.run;
+  remember(p);
   p.run = null;
   p.coins += coins;
   p.earned += coins;
@@ -138,8 +148,10 @@ export function settle(p: Profile): number {
   return coins;
 }
 
-/** A run that was seen through, one way or the other. Returns what it came to. */
-export function finish(p: Profile, coins: number, won: boolean): { purse: number; triumph: number } {
+/** A run that was seen through, one way or the other. Returns what it came to in coins. */
+export function finish(p: Profile, coins: number, won: boolean, xp = 0): { purse: number; triumph: number } {
+  carry(p, coins, xp);
+  remember(p);
   const [purse, triumph] = [Math.max(0, Math.floor(coins)), won ? TRIUMPH : 0];
   p.run = null;
   p.coins += purse + triumph;
@@ -167,7 +179,8 @@ export function cleanProfile(raw: unknown): Profile {
   const refund = owned.filter(retired).reduce((sum, u) => sum + priceOf(u), 0);
   return {
     coins: Math.min(MOST, count(r.coins) + refund), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
-    owned: owned.filter((u) => !retired(u)), kept: cleanItem(r.kept), run: run && { coins: count(run.coins), brought: cleanItem(run.brought) },
+    owned: owned.filter((u) => !retired(u)), kept: cleanItem(r.kept), characters: cleanCharacters(r.characters, count),
+    run: run && { coins: count(run.coins), brought: cleanItem(run.brought), classId: CLASS_IDS.find((c) => c === run.classId) ?? null, xp: count(run.xp) },
   };
 }
 
@@ -211,7 +224,9 @@ export function toCode(profile: Profile): string {
   const hex = (marks.match(/.{1,4}/g) ?? []).map((four) => parseInt(four.padEnd(4, '0'), 2).toString(16)).join('');
   const { kept } = p;
   const item = kept ? [kept.base, kept.rarity, kept.name, kept.weight, kept.rolls, kept.traits.map((t) => [t.id, t.value])] : 0;
-  const body = pack(new TextEncoder().encode(JSON.stringify([p.coins, p.earned, p.runs, p.wins, hex, ...(item ? [item] : [])])));
+  // By name, so that classes can come and go. Codes from before there were levels end sooner.
+  const learned = p.characters.length ? [Object.fromEntries(p.characters.map((c) => [c.classId, c.xp]))] : [];
+  const body = pack(new TextEncoder().encode(JSON.stringify([p.coins, p.earned, p.runs, p.wins, hex, ...(item || learned.length ? [item] : []), ...learned])));
   return `${PREFIX}${body}.${sum(body)}`;
 }
 
@@ -225,11 +240,12 @@ export function fromCode(text: string): Profile | null {
   try {
     const list: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (!Array.isArray(list) || typeof list[4] !== 'string' || !/^[0-9a-f]*$/.test(list[4])) return null;
-    const [coins, earned, runs, wins, hex, item] = list as [unknown, unknown, unknown, unknown, string, unknown];
+    const [coins, earned, runs, wins, hex, item, learned] = list as [unknown, unknown, unknown, unknown, string, unknown, unknown];
+    const characters = typeof learned === 'object' && learned !== null ? Object.entries(learned).map(([classId, xp]: [string, unknown]) => ({ classId, xp })) : [];
     const marks = [...hex].map((h) => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
     const i = Array.isArray(item) ? item : null;
     const kept = i && { base: i[0], rarity: i[1], name: i[2], weight: i[3], rolls: i[4], traits: Array.isArray(i[5]) ? i[5].map((t: unknown) => (Array.isArray(t) ? { id: t[0], value: t[1] } : t)) : [] };
-    return cleanProfile({ coins, earned, runs, wins, owned: ROLL.filter((_, k) => marks[k] === '1'), kept });
+    return cleanProfile({ coins, earned, runs, wins, owned: ROLL.filter((_, k) => marks[k] === '1'), kept, characters });
   } catch {
     return null;
   }

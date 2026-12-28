@@ -425,6 +425,8 @@ export interface WorldState {
   traps: TrapState[];
   /** Pieces of the key found so far. */
   fragments: number;
+  /** What the party has learned in this run. */
+  xp: number;
   /** How many are in the run, which is what every foe's health is reckoned by. */
   party: number;
   /** Revival stones carried, and whether this level's has been set out. */
@@ -487,6 +489,8 @@ export type SimEvent =
   | { type: 'stone'; actorId: number }
   /** Coins in everyone's purse, from a foe or a chest; something bought; someone cursed, or free of it. */
   | { type: 'coins'; actorId: number; amount: number; x: number; y: number }
+  /** What a foe or a puzzle has taught, and where. */
+  | { type: 'xp'; amount: number; x: number; y: number }
   | { type: 'bought'; actorId: number; thing: number; ware: Ware }
   | { type: 'cursed' | 'lifted'; actorId: number; id: CurseId }
   /** A power lies here for the taking. */

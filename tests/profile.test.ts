@@ -111,7 +111,7 @@ describe('a run', () => {
     setOut(p, false);
     carry(p, 30);
     setOut(p, false);
-    expect([p.coins, p.run]).toEqual([30, { coins: 0, brought: null }]);
+    expect([p.coins, p.run]).toEqual([30, { coins: 0, brought: null, classId: null, xp: 0 }]);
   });
 
   it('starts with what was asked for if it is had, and the usual if not', () => {

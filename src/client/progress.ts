@@ -114,7 +114,7 @@ export function depart(classId: ClassId): Gear {
   return change((p) => {
     settle(p);
     const gear = startingGear(classId);
-    setOut(p, bringing(classId));
+    setOut(p, bringing(classId), classId);
     return gear;
   });
 }

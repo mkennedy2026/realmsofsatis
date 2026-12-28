@@ -400,6 +400,8 @@ const WRITTEN = {
   paper: [1, 2].map((s) => () => finish(mix(0.55, [shape(filter(noise(0.4, s + 160), 'band', (t) => 2600 + 1500 * Math.sin(t * 21 + s), 0.8), (t) => swell(0.05, 0.4)(t) * (0.45 + 0.55 * Math.abs(Math.sin(t * 47 + s)))), 1], [burst(0.08, s + 163, 'high', 2200, 0.05), 0.5, 0.3]), 0.24)),
   // Something with steel and leather in it, landing on stone.
   spoils: [1, 2].map((s) => () => finish(mix(0.7, [steel(0.5, 720 + s * 90, 0.35, 0.5), 0.6, 0.02], [thump(0.16, 190, 90, 0.09), 0.7], [rattle(0.45, 6, s + 170, 900, 2600, 0.05, 1.6), 0.55, 0.05]), 0.32)),
+  // Two strokes on a war drum, a low chord from the men, and one bell under it.
+  levelUp: [() => finish(mix(2.8, [thump(0.7, 104, 40, 0.42), 1.1], [thump(0.8, 92, 36, 0.5), 1.2, 0.32], [shape(voice(1.9, (t) => 98 + 1.5 * Math.sin(t * 5), [420, 820, 2200], 0.3, 0.35, 660), swell(0.4, 1.9)), 0.7, 0.36], [shape(voice(1.9, (t) => 147 + 2 * Math.sin(t * 4.7), [420, 860, 2300], 0.3, 0.35, 661), swell(0.45, 1.9)), 0.45, 0.4], [bell(2.4, 147), 0.45, 0.34]), 0.5)],
   treasure: [() => finish(mix(2.2, [bell(2, 392), 0.5, 0.18], [bell(1.8, 587), 0.35, 0.34]), 0.26)],
   take: [1, 2].map((s) => () => finish(mix(0.4, [shape(filter(noise(0.26, s + 174), 'band', (t) => 700 + 900 * t, 1), swell(0.07, 0.26)), 1], [rattle(0.2, 3, s + 176, 1500, 3000, 0.04, 1), 0.35, 0.08]), 0.28)),
   buckle: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(noise(0.22, s + 180), 'low', 1300, 0.8), swell(0.05, 0.22)), 0.9], [modes(0.2, [[1240 + s * 60, 1, 0.07], [2380, 0.5, 0.05]]), 0.5, 0.17], [steel(0.3, 900, 0.2, 0.4), 0.25, 0.19]), 0.32)),

@@ -17,6 +17,7 @@ import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
+import { learn } from './experience';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { cleanInput } from './input';
 import { kitOf, outfit } from './items';
@@ -103,6 +104,7 @@ export class Simulation {
       smashed: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
       fragments: 0,
+      xp: 0,
       party: 1,
       stones: 0,
       stonePlaced: false,
@@ -392,6 +394,7 @@ export class Simulation {
       if (by?.elite === 'hungry' && by.action !== 'dead') by.hp = Math.min(by.maxHp, Math.round(by.hp + ev.damage * HUNGER));
     }
     this.updateRooms(events);
+    learn(s, this.dungeon, events);
     return events;
   }
 

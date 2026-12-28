@@ -52,6 +52,7 @@ function uncannyThings(sim: Simulation, events: readonly SimEvent[]): string | n
     if (took.length && !s.rooms[took[0] === a ? b : a].shut) return 'the other vault is still to be had';
   }
   for (const e of events) if (e.type === 'coins' && e.amount <= 0) return `a purse of ${e.amount}`;
+  if (!Number.isInteger(s.xp) || s.xp < 0) return `the party has learned ${s.xp}`;
   if (events.length > 400) return `${events.length} things happened at once`;
   return null;
 }

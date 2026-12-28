@@ -1,10 +1,12 @@
 /** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
+import { xpOf } from '../meta/characters';
 import { carry, finish, settle } from '../meta/profile';
 import type { OnlineSession } from '../net/online';
 import { LocalSession, type Session } from '../net/session';
 import { RISE_TIME } from '../sim/ai';
 import { CLASS_IDS } from '../sim/data/classes';
 import { ENEMIES } from '../sim/data/enemies';
+import { standing, type Standing } from '../sim/data/xp';
 import { isPlain, kitOf } from '../sim/items';
 import { begun } from '../sim/things';
 import type { ClassId, EnemyState, Gear, PlayerState, SimEvent } from '../sim/types';
@@ -40,6 +42,8 @@ export class Game {
   cut = false;
   /** A run has been set out on, and not yet come home from. */
   private out = false;
+  /** What whoever is playing had learned before this run. */
+  private knew = 0;
   private readonly hud: Hud;
   /** Worlds from the host are put up one at a time. */
   private arriving: Promise<void> = Promise.resolve();
@@ -188,6 +192,16 @@ export class Game {
     if (up.length) this.chosen = up[(at + way + up.length) % up.length].id;
   }
 
+  /** What this run has taught so far. Runs on a host teach nothing yet: that will be for the host to say. */
+  private learned(): number {
+    return this.online ? 0 : this.session.state.xp;
+  }
+
+  /** The level of whoever is playing, as it is this moment. */
+  standing(): Standing | null {
+    return this.online ? null : standing(this.knew + this.learned());
+  }
+
   me(): PlayerState {
     return this.session.state.players.find((p) => p.playerId === this.session.localId)!;
   }
@@ -254,11 +268,13 @@ export class Game {
     }
     if (begun(this.session.state)) return;
     this.session.refit(settings.classId, depart(settings.classId), unlocked());
+    this.knew = xpOf(progress.characters, settings.classId);
     this.show();
   }
 
   private async begin(gear: Gear): Promise<void> {
     this.paused = false;
+    this.knew = xpOf(progress.characters, settings.classId);
     this.session.restart(settings.difficulty, settings.classId, gear, unlocked());
     await this.enter();
   }
@@ -362,11 +378,13 @@ export class Game {
       const who = state.enemies.find((e) => e.id === ev.actorId);
       if (who && dropsIn(who, this.view.fixtures.inWater(ev))) setTimeout(() => this.audio.play('stepHeavy', ev, 1.6), RISE_TIME * 980);
     }
-    if (ev.type === 'coins' || ev.type === 'bought') change((p) => carry(p, me.coins));
+    // Noted at every room, so that a page that closes loses very little.
+    if (ev.type === 'coins' || ev.type === 'bought' || ev.type === 'roomEntered' || ev.type === 'roomCleared' || ev.type === 'solved') change((p) => carry(p, me.coins, this.learned()));
     else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
       this.out = false;
-      const came = change((p) => finish(p, me.coins, ev.type === 'victory'));
-      this.home = { ...came, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
+      const came = change((p) => finish(p, me.coins, ev.type === 'victory', this.learned()));
+      const learned = this.online ? null : { xp: this.learned(), from: standing(this.knew).level, now: standing(this.knew + this.learned()) };
+      this.home = { ...came, learned, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
     }
     this.hud.onSim(ev);
   }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.0 (2026-12-28)
+
+- Each class now earns experience and rises in level, up to 20. It comes from foes, elites, bosses, new rooms, solved puzzles and seeing a run through.
+- What you learn is yours whether you win or fall, and is saved at every room.
+- The level and the way to the next are shown under the flasks in numbers, at the end of a run and when choosing a class. Save codes carry them, and old codes still work.
+- Each foe shows what it was worth as it falls.
+- Health and stamina are named, and show what you have of each in numbers.
+- Levels are for solo runs so far. Games on a host do not give experience yet.
+
 ## 1.12.0 (2026-12-28)
 
 - A fifth class, the Warlock: a dark wizard who binds the dead. It costs 350 coins at the camp.
