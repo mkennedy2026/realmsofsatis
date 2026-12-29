@@ -2,7 +2,7 @@
 import { USUAL, choices, usable, type BaseId } from '../sim/data/arms';
 import type { ClassId, Gear, Slot } from '../sim/types';
 import type { Unlocked } from '../sim/world';
-import { characterOf, cleanCharacters } from '../meta/characters';
+import { characterOf, cleanCharacters, keyOf, type Character } from '../meta/characters';
 import { boonsOf, count, cleanProfile, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
 import { saveSettings, settings } from './settings';
 
@@ -10,6 +10,17 @@ const KEY = 'realms-of-satis-progress';
 
 /** Where progress is kept when it belongs to an account on a host's computer and not to this browser. */
 let account: ((p: Profile) => void) | null = null;
+
+/** What the browser held before there were heroes is set aside once, in case it is ever wanted. */
+function setAside(): void {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved && !saved.includes('"look"') && localStorage.getItem(`${KEY}-before-heroes`) === null) localStorage.setItem(`${KEY}-before-heroes`, saved);
+  } catch {
+    // Nothing is kept here anyway.
+  }
+}
+setAside();
 
 function read(): Profile | null {
   if (account) return null;
@@ -57,7 +68,15 @@ export function replaceProgress(p: Profile): void {
 function fitSettings(): void {
   const { loadouts } = settings;
   let changed = false;
-  if (!has(progress, `class:${settings.classId}`)) {
+  // A hero from before there were heroes goes down with what their class did.
+  for (const hero of progress.characters) hero.arms ??= { ...loadouts[hero.classId] };
+  const hero = activeHero() ?? progress.characters.find((c) => c.classId === settings.classId) ?? progress.characters[0];
+  if (hero) {
+    changed = settings.heroId !== keyOf(hero) || settings.classId !== hero.classId || JSON.stringify(loadouts[hero.classId]) !== JSON.stringify(hero.arms);
+    settings.heroId = keyOf(hero);
+    settings.classId = hero.classId;
+    loadouts[hero.classId] = { ...hero.arms! };
+  } else if (!has(progress, `class:${settings.classId}`)) {
     settings.classId = 'knight';
     changed = true;
   }
@@ -69,6 +88,23 @@ function fitSettings(): void {
     }
   }
   if (changed) saveSettings();
+}
+
+/** The hero who has been picked, if there is one of the class that is picked. */
+export const activeHero = (): Character | undefined => progress.characters.find((c) => keyOf(c) === settings.heroId && c.classId === settings.classId);
+
+/** What the record of whoever plays this class is known by: the picked hero, or else the first of the class. */
+export function who(classId: ClassId = settings.classId): string {
+  const mine = activeHero();
+  const hero = mine?.classId === classId ? mine : progress.characters.find((c) => c.classId === classId);
+  return hero ? keyOf(hero) : classId;
+}
+
+export function selectHero(hero: Character): void {
+  settings.heroId = keyOf(hero);
+  settings.classId = hero.classId;
+  if (hero.arms) settings.loadouts[hero.classId] = { ...hero.arms };
+  saveSettings();
 }
 
 /** Coins from a run that was cut short by the page closing. */
@@ -109,13 +145,14 @@ export const startingGear = (classId: ClassId): Gear => gearFor(progress, classI
 
 /** What they have unlocked and learned that the game itself needs to know of. */
 export function unlocked(classId: ClassId = settings.classId): Unlocked {
-  const { xp, learned, ability } = characterOf(progress.characters, classId);
+  const { xp, learned, ability } = characterOf(progress.characters, who(classId));
   return { known: boonsOf(progress), perks: perksOf(progress), xp, skills: { learned, ability } };
 }
 
 /** The host has said what each class has learned. It is the host's to keep, so it is only taken note of here. */
 export function taught(characters: unknown): void {
   progress.characters = cleanCharacters(characters, count);
+  fitSettings();
 }
 
 /** Sets out: whatever run came before is over, and what comes along has left the strongbox. */
@@ -123,7 +160,7 @@ export function depart(classId: ClassId): Gear {
   return change((p) => {
     settle(p);
     const gear = startingGear(classId);
-    setOut(p, bringing(classId), classId);
+    setOut(p, bringing(classId), classId, who(classId));
     return gear;
   });
 }

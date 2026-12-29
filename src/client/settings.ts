@@ -29,6 +29,8 @@ export interface Settings {
   mapSize: number;
   difficulty: DifficultyId;
   classId: ClassId;
+  /** Which hero was last picked. */
+  heroId: string;
   /** What each class goes down with. */
   loadouts: Record<ClassId, Record<Slot, BaseId>>;
   /** Whether what is in the strongbox comes along. */
@@ -58,6 +60,7 @@ export function readSettings(raw: unknown): Settings {
     mapSize: typeof mapSize === 'number' && mapSize >= 0 && mapSize <= 1 ? mapSize : 0.4,
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
+    heroId: typeof saved.heroId === 'string' ? saved.heroId.slice(0, 16) : '',
     loadouts: readLoadouts(saved.loadouts),
     brings: saved.brings !== false,
     bindings: readBindings(saved.bindings),

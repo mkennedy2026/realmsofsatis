@@ -1,6 +1,6 @@
 /** The game's menus: title, pause, the inventory, the camp where coins are spent, the choice of a gift or a power, what is written on a scroll or a tablet, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
-import { characterOf, type Character, type Training } from '../../meta/characters';
+import { characterOf, forget, keyOf, makeHero, nameOf, type Character, type Training } from '../../meta/characters';
 import { fromCode, has, buy, keep, kindOf as unlockKind, type Unlock } from '../../meta/profile';
 import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, boonNote, type BoonId } from '../../sim/data/boons';
@@ -13,15 +13,16 @@ import type { Standing } from '../../sim/data/xp';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { isTouchDevice } from '../input/controls';
-import type { ClassId, Item, Order, PlayerState } from '../../sim/types';
+import type { ClassId, Item, Order, PlayerState, Slot } from '../../sim/types';
 import { assetUrl } from '../assets';
-import { askToKeep, change, progress, replaceProgress } from '../progress';
+import { activeHero, askToKeep, change, progress, replaceProgress, selectHero, who } from '../progress';
 import { PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import { bagPage } from './bag';
 import type { Member } from '../../net/protocol';
-import { armsPicker, boonList, boughtLine, campPage, campState, classPicker, coins, familyName, gem, isSkilled, keepPage, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
+import { armsPicker, boonList, boughtLine, campPage, campState, coins, familyName, gem, isSkilled, keepPage, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
 import { el } from './el';
+import { creatorPage, freshDraft, heroPage, heroSlots } from './heroes';
 import type { Pack } from './pack';
 
 /** RUSH as Rush. */
@@ -40,6 +41,8 @@ export interface MenuActions {
   train(order: Training): void;
   /** A save code has been taken up in place of what there was. */
   restored(characters: Character[]): void;
+  /** A hero has been retired. */
+  dismissed(key: string): void;
   /** Coins have changed hands. */
   bought(): void;
   resume(): void;
@@ -60,7 +63,7 @@ export interface MenuActions {
   touched(): void;
 }
 
-type Page = 'main' | 'controls' | 'writings' | 'letter' | 'boons' | 'camp';
+type Page = 'main' | 'controls' | 'writings' | 'letter' | 'boons' | 'camp' | 'creator' | 'hero';
 
 /** What a run came to. */
 export interface Homecoming {
@@ -102,6 +105,9 @@ export class Menu {
   private left = 0;
   private tab: Tab = 'class';
   private camp = campState();
+  private draft = freshDraft();
+  /** Retiring has been asked for once. */
+  private retiring = false;
   /** The thing being looked at in the inventory, or for the strongbox. */
   private picked: Item | null = null;
   private pickedAt = 0;
@@ -200,7 +206,9 @@ export class Menu {
     } else this.root.replaceChildren(page);
     // In the bottom left corner of the two screens the game can always be got back to, so a report can say which game it was.
     if ((this.screen === 'title' || this.screen === 'pause') && this.page === 'main') this.root.append(el('small', { class: 'version' }, `v${__VERSION__}`));
-    if (keep) this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`)?.focus({ preventScroll: true });
+    const held = keep ? this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`) : null;
+    held?.focus({ preventScroll: true });
+    if (held instanceof HTMLInputElement && held.type === 'text') held.setSelectionRange(held.value.length, held.value.length);
   }
 
   private content(): HTMLElement {
@@ -210,6 +218,8 @@ export class Menu {
     if (this.page === 'controls') return this.controlsPage();
     if (this.page === 'writings') return this.writingsPage();
     if (this.page === 'boons') return this.boonsPage();
+    if (this.page === 'creator') return creatorPage(this.draft, this.said, { redraw: () => this.draw(), make: () => this.make(), back: () => this.go('main') });
+    if (this.page === 'hero' && activeHero()) return this.characterPage();
     return this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
   }
 
@@ -217,6 +227,7 @@ export class Menu {
     this.page = page;
     this.waiting = null;
     this.said = '';
+    this.retiring = false;
     this.camp = campState();
     this.draw();
     (this.root.querySelector('.scroll') ?? this.root).scrollTop = 0;
@@ -228,6 +239,36 @@ export class Menu {
     this.tab = 'skill';
     if (classId !== settings.classId) this.trade.choose(classId);
     this.go('camp');
+  }
+
+  private make(): void {
+    const { name, look, classId } = this.draft;
+    const hero = has(progress, `class:${classId}`) ? change((p) => makeHero(p.characters, { name, look, classId, arms: settings.loadouts[classId] })) : null;
+    if (!hero) return this.say('Give your hero a name.');
+    askToKeep();
+    selectHero(hero);
+    this.draft = freshDraft();
+    this.go('main');
+    this.on.picked();
+  }
+
+  private characterPage(): HTMLElement {
+    const hero = activeHero()!;
+    return heroPage(hero, armsPicker(this.camp, this.trade), pointsLeft(hero.classId), this.retiring, {
+      back: () => this.go('main'),
+      skills: () => this.toSkills(),
+      retire: () => {
+        if (!this.retiring) {
+          this.retiring = true;
+          return this.draw();
+        }
+        const key = keyOf(hero);
+        change((p) => forget(p.characters, key));
+        this.on.dismissed(key);
+        this.go('main');
+        this.on.picked();
+      },
+    });
   }
 
   private mainPage(): HTMLElement {
@@ -243,6 +284,13 @@ export class Menu {
         el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`),
         el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => this.go('camp') }, `Camp: ${coins(progress.coins)}`),
       );
+      const hero = activeHero();
+      page.append(heroSlots(hero, (picked) => {
+        selectHero(picked);
+        this.draw();
+        this.on.picked();
+      }, () => this.go('creator')));
+      if (hero) page.append(el('button', { type: 'button', class: 'points', 'data-key': 'character', click: () => this.go('hero') }, `${nameOf(hero)}: character screen`));
       const free = pointsLeft(settings.classId);
       if (free) page.append(el('button', { type: 'button', class: 'points', 'data-key': 'points', click: () => this.toSkills() }, `${CLASSES[settings.classId].name}: ${free} skill ${free === 1 ? 'point' : 'points'} to spend`));
       page.className = 'title';
@@ -259,8 +307,7 @@ export class Menu {
       }
       controls();
       page.append(
-        classPicker(this.camp, this.trade),
-        el('div', { class: 'columns' }, armsPicker(this.camp, this.trade), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
+        el('div', { class: 'columns' }, hero ? armsPicker(this.camp, this.trade) : el('p', {}, 'Make a hero to begin.'), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
       );
     } else if (this.screen === 'pause') {
       page.append(el('h1', {}, this.party ? 'The fight goes on' : 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
@@ -328,10 +375,11 @@ export class Menu {
 
   /** The one button that matters on the title screen. */
   private enter(): HTMLElement {
-    const go = () => !this.waitingFor && this.on.play();
     const { party } = this;
     const waits = !!party && !party.host && !party.started && !party.cut;
-    const label = !party ? 'Enter the dungeon' : party.cut ? 'Lost the host. Reconnect' : party.started ? 'Join the run' : party.host ? 'Enter the dungeon' : 'Waiting for the host';
+    const nobody = !progress.characters.length && !party?.cut && !waits;
+    const go = () => (nobody ? this.go('creator') : !this.waitingFor && this.on.play());
+    const label = nobody ? 'Make your first hero' : !party ? 'Enter the dungeon' : party.cut ? 'Lost the host. Reconnect' : party.started ? 'Join the run' : party.host ? 'Enter the dungeon' : 'Waiting for the host';
     return el(
       'footer',
       {},
@@ -357,12 +405,15 @@ export class Menu {
     choose: (id) => {
       this.camp.eyed = null;
       if (settings.classId === id) return this.draw();
-      settings.classId = id;
+      const hero = progress.characters.find((c) => c.classId === id);
+      if (hero) selectHero(hero);
+      else if (progress.characters.length) return this.answer(`You have no ${CLASSES[id].name.toLowerCase()} yet. Make one on the title screen.`);
+      else settings.classId = id;
       this.settle();
     },
     hold: (slot, id) => {
       this.camp.eyed = null;
-      settings.loadouts[settings.classId][slot] = id;
+      this.arm(slot, id);
       this.settle();
     },
     bring: (on) => {
@@ -398,6 +449,17 @@ export class Menu {
     },
   };
 
+  /** Puts something in the picked hero's hand, to stay there. */
+  private arm(slot: Slot, id: BaseId): void {
+    const arms = { ...settings.loadouts[settings.classId], [slot]: id };
+    const key = who();
+    change((p) => {
+      const hero = p.characters.find((c) => keyOf(c) === key);
+      if (hero) hero.arms = arms;
+    });
+    settings.loadouts[settings.classId] = { ...arms };
+  }
+
   /** Saves what was chosen, and lets it be seen. */
   private settle(): void {
     saveSettings();
@@ -410,8 +472,8 @@ export class Menu {
     askToKeep();
     const id = what.slice(what.indexOf(':') + 1);
     // Whatever has just been bought is what you want to go down as, or with.
-    if (unlockKind(what) === 'class') settings.classId = id as ClassId;
-    else if (unlockKind(what) === 'arm') settings.loadouts[settings.classId][BASES[id as BaseId].slot] = id as BaseId;
+    if (unlockKind(what) === 'class' && !progress.characters.length) settings.classId = id as ClassId;
+    else if (unlockKind(what) === 'arm' && BASES[id as BaseId].for.includes(settings.classId)) this.arm(BASES[id as BaseId].slot, id as BaseId);
     this.camp.eyed = null;
     this.on.bought();
     this.settle();
@@ -556,7 +618,7 @@ export class Menu {
     const b = settings.bindings;
     const name = (a: ActionId) => hint(b, a, this.layout);
     const { moves } = CLASSES[settings.classId];
-    const learned = characterOf(progress.characters, settings.classId).ability;
+    const learned = characterOf(progress.characters, who()).ability;
     const ability = learned && SKILLS[learned].name;
     if (touch) {
       const pads = Object.values(moves).flatMap(({ pad, help }) => [el('dt', {}, titled(pad)), el('dd', {}, help)]);
@@ -667,6 +729,8 @@ export class Menu {
     const { tagName } = (e.target as HTMLElement | null) ?? {};
     if (tagName === 'TEXTAREA' && e.code !== 'Escape') return void e.stopPropagation(); // someone is typing
     this.on.touched();
+    const typing = tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'text';
+    if (typing && e.code !== 'Escape') return void e.stopPropagation();
     const slider = tagName === 'INPUT';
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;

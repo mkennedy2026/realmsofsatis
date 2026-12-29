@@ -1146,3 +1146,65 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Heroes: their slots, the making of one, and the sheet that shows them. */
+#menu .slots {
+  margin-top: 16px;
+}
+#menu .slots button.empty b {
+  display: grid;
+  place-items: center;
+  width: min(100%, 120px, 26vh);
+  aspect-ratio: 200 / 236;
+  font-size: 44px;
+  color: var(--iron);
+}
+#menu .heroes input[type='text'] {
+  font: inherit;
+  padding: 8px 12px;
+  width: min(100%, 280px);
+  border: 1px solid var(--iron);
+  background: rgb(18 14 12 / 0.86);
+  color: var(--bone);
+}
+#menu .heroes .pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0;
+}
+#menu .heroes .pick .label {
+  width: 100%;
+  margin: 0;
+}
+#menu .heroes .pick button {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--iron);
+}
+#menu .heroes .pick button[aria-checked='true'] {
+  border-color: var(--gold);
+  background: rgb(58 44 14 / 0.6);
+}
+#menu .swatch {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  vertical-align: middle;
+}
+#menu .sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 18px;
+  align-items: start;
+}
+#menu .sheet > div > .face {
+  display: block;
+  width: min(100%, 220px);
+  margin: 0 auto 10px;
+}

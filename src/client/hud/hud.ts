@@ -27,7 +27,7 @@ import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
 import { wordsFor } from './realm';
 import { Pen, Words } from './pen';
 import { train } from '../../meta/characters';
-import { change, progress, rescued, watchProgress } from '../progress';
+import { change, progress, rescued, watchProgress, who } from '../progress';
 import { SIGNS } from '../signs';
 import { settings, saveSettings } from '../settings';
 import type { Game } from '../game';
@@ -206,10 +206,11 @@ export class Hud {
       train: (order) => {
         const { online } = this.world;
         // The host does it there, and its answer is what is shown.
-        if (online) return online.train(settings.classId, order);
-        change((p) => train(p.characters, settings.classId, order));
+        if (online) return online.train(settings.classId, order, who());
+        change((p) => train(p.characters, who(), order));
         void (this.screen === 'camp' ? this.refit() : this.showClass());
       },
+      dismissed: (key) => this.world.online?.dismiss(key),
       restored: (characters) => this.world.online?.restore(characters),
       resume: () => this.resume(),
       bag: () => this.openBag(),

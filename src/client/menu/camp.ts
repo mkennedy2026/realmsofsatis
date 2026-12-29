@@ -10,11 +10,11 @@ import { holdOn, pointsAt, rankOf, spentIn } from '../../sim/build';
 import { BRANCHES, SIX, SKILLS, skillNote, skillsFor, type SkillId } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
-import { characterOf, xpOf, type Training } from '../../meta/characters';
+import { characterOf, nameOf, xpOf, type Training } from '../../meta/characters';
 import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId, Item, Slot } from '../../sim/types';
 import { familiesOf } from '../config';
-import { keeping, progress } from '../progress';
+import { keeping, progress, who } from '../progress';
 import { settings } from '../settings';
 import { icon, loadoutPicker, portrait } from './bag';
 import { el } from './el';
@@ -71,7 +71,7 @@ export function classPicker(state: CampState, on: CampActions): HTMLElement {
     const what: Unlock = `class:${id}`;
     const open = has(progress, what);
     const act = open ? () => on.choose(id) : () => on.eye(what);
-    const words = open ? [CLASSES[id].name, el('small', {}, `Level ${standing(xpOf(progress.characters, id)).level}`)] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
+    const words = open ? [CLASSES[id].name, el('small', {}, `Level ${standing(xpOf(progress.characters, who(id))).level}`)] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
     const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': `class-${id}`, click: act }, portrait(id, settings.loadouts[id]), el('span', {}, ...words));
     if (!open) button.classList.add('locked');
     if (eyed === id) button.classList.add('eyed');
@@ -143,7 +143,7 @@ function powersPage(on: CampActions): HTMLElement[] {
 
 /** Points this class has earned and not yet spent. */
 export function pointsLeft(classId: ClassId): number {
-  const { xp, learned } = characterOf(progress.characters, classId);
+  const { xp, learned } = characterOf(progress.characters, who(classId));
   return pointsAt(standing(xp).level) - learned.length;
 }
 
@@ -153,7 +153,7 @@ const points = (n: number): string => `${n} ${n === 1 ? 'point' : 'points'}`;
 function skillsPage(on: CampActions): HTMLElement[] {
   const { classId } = settings;
   const { name } = CLASSES[classId];
-  const { xp, learned, ability } = characterOf(progress.characters, classId);
+  const { xp, learned, ability } = characterOf(progress.characters, who(classId));
   const free = pointsLeft(classId);
   const line = (id: SkillId): HTMLElement[] => {
     const { ranks, needs, branch, ability: able } = SKILLS[id];
@@ -177,7 +177,7 @@ function skillsPage(on: CampActions): HTMLElement[] {
   const reset = el('button', { type: 'button', class: 'buy plain', 'data-key': 'forget', click: () => on.train({ act: 'reset' }, `The ${name.toLowerCase()} has forgotten every skill, and has the points back.`) }, `Forget them all and take back ${points(learned.length)}`);
   return [
     el('p', { class: 'free' }, `${name}, level ${standing(xp).level}. `, el('strong', {}, free ? `${points(free)} to spend` : 'No points to spend')),
-    el('p', {}, 'Every level gives one point. You can take them all back whenever you are out of the dungeon, at no cost. Pick another class to see its skills.'),
+    el('p', {}, 'Every level gives one point. You can take them all back whenever you are out of the dungeon, at no cost. To see another hero’s skills, pick them first.'),
     el('div', { class: 'branches' }, ...BRANCHES[classId].map(branch)),
     ...(learned.length ? [reset] : []),
   ];
@@ -198,7 +198,7 @@ function perksPage(on: CampActions): HTMLElement[] {
 }
 
 const holds = (p: Profile): string => {
-  const levels = p.characters.map((c) => `a level ${standing(c.xp).level} ${CLASSES[c.classId].name}`);
+  const levels = p.characters.map((c) => `${c.name ? `${nameOf(c)}, ` : ''}a level ${standing(c.xp).level} ${CLASSES[c.classId].name}`);
   const all = [coins(p.coins), `${p.owned.length} of ${ROLL.length} unlocks`, ...levels, ...(p.kept ? [`${p.kept.name} in the strongbox`] : [])];
   return `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 };
@@ -228,7 +228,7 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
 
 export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
   const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
-  const body = tab === 'class' ? [classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. Pick another class to see its arms.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  const body = tab === 'class' ? [el('p', {}, 'Classes are unlocked here. A hero’s class is for good: picking one goes to your hero of it.'), classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. To see another hero’s arms, pick them first.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
   return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
 }
 

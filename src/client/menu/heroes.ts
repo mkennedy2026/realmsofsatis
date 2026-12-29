@@ -1,0 +1,98 @@
+/** The hero slots, the making of a new hero, and the page that shows one and what they carry. */
+import { LOOKS, LOOK_KEYS, MAX_HEROES, NAME_LENGTH, keyOf, nameOf, type Character, type Look } from '../../meta/characters';
+import { has, priceOf } from '../../meta/profile';
+import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
+import { standing } from '../../sim/data/xp';
+import type { ClassId } from '../../sim/types';
+import { progress } from '../progress';
+import { settings } from '../settings';
+import { portrait } from './bag';
+import { el } from './el';
+
+/** A hero being made. */
+export interface Draft {
+  name: string;
+  look: Look;
+  classId: ClassId;
+}
+export const freshDraft = (): Draft => ({ name: '', look: { face: 0, hair: 1, beard: 0, skin: 1, hairColour: 2, cloth: 0 }, classId: 'knight' });
+
+const LOOK_NAMES: Record<keyof Look, string> = { face: 'Face', hair: 'Hair', beard: 'Beard', skin: 'Skin', hairColour: 'Hair colour', cloth: 'Cloth colour' };
+const isColour = (v: string): boolean => v.startsWith('#');
+const swatch = (colour: string): HTMLElement => el('i', { class: 'swatch', style: `background:${colour}` });
+const levelLine = (c: Character): string => `${CLASSES[c.classId].name} · Level ${standing(c.xp).level}`;
+const face = (c: Character): HTMLElement => portrait(c.classId, c.arms ?? settings.loadouts[c.classId]);
+
+export function heroSlots(picked: Character | undefined, pick: (hero: Character) => void, make: () => void): HTMLElement {
+  const group = el('div', { class: 'classes slots', role: 'group', 'aria-label': 'Your heroes' });
+  for (const hero of progress.characters) {
+    group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(hero === picked), 'data-key': `hero-${keyOf(hero)}`, click: () => pick(hero) }, face(hero), el('span', {}, nameOf(hero), el('small', {}, levelLine(hero)))));
+  }
+  for (let i = progress.characters.length; i < MAX_HEROES; i++) group.append(el('button', { type: 'button', class: 'empty', 'data-key': `new-${i}`, click: make }, el('b', { 'aria-hidden': 'true' }, '+'), el('span', {}, 'New hero')));
+  return group;
+}
+
+export function creatorPage(draft: Draft, said: string, on: { redraw(): void; make(): void; back(): void }): HTMLElement {
+  const name = el('input', { type: 'text', maxlength: String(NAME_LENGTH), 'aria-label': 'Name', placeholder: 'Name', autocomplete: 'off', 'data-key': 'hero-name' });
+  name.value = draft.name;
+  name.addEventListener('input', () => (draft.name = name.value));
+  name.addEventListener('keydown', (e) => e.key === 'Enter' && on.make());
+  const rows = LOOK_KEYS.map((key) => {
+    const choices = LOOKS[key].map((value: string, i: number) => {
+      const choose = () => {
+        draft.look[key] = i;
+        on.redraw();
+      };
+      return el('button', { type: 'button', role: 'radio', 'aria-checked': String(draft.look[key] === i), 'aria-label': `${LOOK_NAMES[key]} ${isColour(value) ? i + 1 : value}`, 'data-key': `${key}-${i}`, click: choose }, isColour(value) ? swatch(value) : value);
+    });
+    return el('div', { class: 'pick', role: 'radiogroup', 'aria-label': LOOK_NAMES[key] }, el('span', { class: 'label' }, LOOK_NAMES[key]), ...choices);
+  });
+  const classes = CLASS_IDS.map((id) => {
+    const open = has(progress, `class:${id}`);
+    const choose = () => {
+      draft.classId = id;
+      on.redraw();
+    };
+    const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(draft.classId === id), 'data-key': `make-${id}`, click: choose, ...(open ? {} : { disabled: '' }) }, portrait(id, settings.loadouts[id]), el('span', {}, CLASSES[id].name, ...(open ? [] : [el('small', {}, `Locked, ${priceOf(`class:${id}`)} coins`)])));
+    if (!open) button.classList.add('locked');
+    return button;
+  });
+  return el(
+    'section',
+    { class: 'wide heroes' },
+    el('h2', {}, 'New hero'),
+    name,
+    ...rows,
+    el('p', { class: 'label' }, 'Class. It can never be changed.'),
+    el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' }, ...classes),
+    el('p', { class: 'note' }, CLASSES[draft.classId].note),
+    el('p', { class: 'said', role: 'status' }, said),
+    el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'make', click: on.make }, `Make this ${CLASSES[draft.classId].name.toLowerCase()}`), el('button', { type: 'button', 'data-key': 'back', click: on.back }, 'Back')),
+  );
+}
+
+export function heroPage(hero: Character, arms: HTMLElement, free: number, retiring: boolean, on: { skills(): void; retire(): void; back(): void }): HTMLElement {
+  const { level, into, next } = standing(hero.xp);
+  const looks = hero.look
+    ? LOOK_KEYS.flatMap((key) => {
+        const value: string = LOOKS[key][hero.look![key]];
+        return [el('dt', {}, LOOK_NAMES[key]), el('dd', {}, isColour(value) ? swatch(value) : value)];
+      })
+    : [];
+  return el(
+    'section',
+    { class: 'wide heroes' },
+    el('h2', {}, nameOf(hero)),
+    el('p', {}, levelLine(hero)),
+    el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level' }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` })),
+    el('p', { class: 'note' }, next ? `${into} of ${next} XP to level ${level + 1}` : 'This is the highest level there is.'),
+    el('div', { class: 'sheet' }, el('div', {}, face(hero), ...(looks.length ? [el('dl', { class: 'keys' }, ...looks)] : [])), el('div', {}, arms, el('p', { class: 'label' }, 'Armor'), el('p', { class: 'note' }, 'To come.'))),
+    el(
+      'div',
+      { class: 'list' },
+      el('button', { type: 'button', class: 'main', 'data-key': 'back', click: on.back }, 'Done'),
+      el('button', { type: 'button', 'data-key': 'skills', click: on.skills }, free ? `Skills (${free} to spend)` : 'Skills'),
+      el('button', { type: 'button', 'data-key': 'retire', click: on.retire }, retiring ? `Retire ${nameOf(hero)} for good? Level and skills are lost. Press again.` : 'Retire this hero'),
+    ),
+  );
+}

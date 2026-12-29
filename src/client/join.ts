@@ -4,7 +4,7 @@
  */
 import { OnlineSession } from '../net/online';
 import type { Refusal, ToHost, ToPlayer } from '../net/protocol';
-import { progress, startingGear, taught, unlocked, useAccount } from './progress';
+import { progress, startingGear, taught, unlocked, useAccount, who } from './progress';
 import { settings } from './settings';
 import { el } from './menu/el';
 
@@ -113,7 +113,7 @@ export function join(cover: HTMLElement): Promise<Joined> {
         useAccount(message.profile, (p) => send({ t: 'save', profile: p }));
         // A run cut short has just been brought home, so say so to the host.
         send({ t: 'save', profile: progress });
-        send({ t: 'hello', version: __VERSION__, token: message.name, hostKey: stored('realms-host') ?? undefined, classId: settings.classId, brought: startingGear(settings.classId), unlocked: unlocked() });
+        send({ t: 'hello', version: __VERSION__, token: message.name, hostKey: stored('realms-host') ?? undefined, classId: settings.classId, hero: who(), brought: startingGear(settings.classId), unlocked: unlocked() });
       } else {
         session.receive(message);
         if (!seated && session.ready) {

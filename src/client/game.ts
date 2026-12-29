@@ -15,7 +15,7 @@ import { type Mood, Sound } from './audio/sound';
 import { Hud } from './hud/hud';
 import { Controls } from './input/controls';
 import type { Homecoming } from './menu/menu';
-import { change, depart, progress, startingGear, unlocked } from './progress';
+import { change, depart, progress, startingGear, unlocked, who } from './progress';
 import { saveSettings, settings } from './settings';
 import type { CastId } from './world/cast';
 import { dropsIn } from './world/figure';
@@ -113,7 +113,7 @@ export class Game {
   private setOut(): void {
     this.audio.unlock();
     const brought = depart(settings.classId);
-    this.online!.loadout({ classId: settings.classId, brought, unlocked: unlocked() });
+    this.online!.loadout({ classId: settings.classId, hero: who(), brought, unlocked: unlocked() });
     this.started = true;
     this.out = true;
     this.controls.swallow();
@@ -138,7 +138,7 @@ export class Game {
   }
 
   private loadout() {
-    return { classId: settings.classId, brought: startingGear(settings.classId), unlocked: unlocked() };
+    return { classId: settings.classId, hero: who(), brought: startingGear(settings.classId), unlocked: unlocked() };
   }
 
   /** Draws everything afresh from the state as it now is. */
@@ -200,14 +200,14 @@ export class Game {
 
   /** The level of whoever is playing, as it is this moment. */
   standing(): Standing {
-    return standing(this.online ? xpOf(progress.characters, this.me().classId) + this.online.learning : this.knew + this.learned());
+    return standing(this.online ? xpOf(progress.characters, who(this.me().classId)) + this.online.learning : this.knew + this.learned());
   }
 
   /** What the whole run taught, the level it began from and where that has come to. */
   private lesson(): { xp: number; from: number; now: Standing } {
     if (!this.online) return { xp: this.learned(), from: standing(this.knew).level, now: this.standing() };
     const { learned, learning } = this.online;
-    const all = xpOf(progress.characters, this.me().classId) + learning;
+    const all = xpOf(progress.characters, who(this.me().classId)) + learning;
     return { xp: learned, from: standing(all - learned).level, now: standing(all) };
   }
 
@@ -272,18 +272,18 @@ export class Game {
   refit(): void {
     if (this.online) {
       if (!this.started) this.online.loadout(this.loadout());
-      else if (!begun(this.session.state)) this.session.refit(settings.classId, depart(settings.classId), unlocked());
+      else if (!begun(this.session.state)) this.online.refit(settings.classId, depart(settings.classId), unlocked(), who());
       return;
     }
     if (begun(this.session.state)) return;
     this.session.refit(settings.classId, depart(settings.classId), unlocked());
-    this.knew = xpOf(progress.characters, settings.classId);
+    this.knew = xpOf(progress.characters, who());
     this.show();
   }
 
   private async begin(gear: Gear): Promise<void> {
     this.paused = false;
-    this.knew = xpOf(progress.characters, settings.classId);
+    this.knew = xpOf(progress.characters, who());
     this.session.restart(settings.difficulty, settings.classId, gear, unlocked());
     await this.enter();
   }
