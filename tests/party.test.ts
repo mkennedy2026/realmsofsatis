@@ -440,3 +440,38 @@ describe('what a hosted game teaches', () => {
     expect(Math.abs(mine(guest.session).abilityRest - told(t, 'p2').abilityRest)).toBeLessThan(0.2);
   });
 });
+
+describe('heroes in a hosted game', () => {
+  const look = { face: 0, hair: 0, beard: 0, skin: 0, hairColour: 0, cloth: 0 };
+
+  it('pays the hero who went in, holds them to their class, and lets them be dismissed', () => {
+    const book = new Pages();
+    book.set('Bo', [{ classId: 'knight', xp: 900 }, { id: 'h1', classId: 'mage', xp: 0, name: 'Sera', look }]);
+    const t = new Table(book);
+    const host = t.seat('Ann', 0, true);
+    const guest = t.seat('Bo');
+    t.run(10);
+    // Says knight, but the hero named is a mage for good.
+    guest.session.loadout({ classId: 'knight', hero: 'h1' });
+    t.run(10);
+    host.session.restart('knight');
+    t.run(10);
+    host.session.enter();
+    guest.session.enter();
+    t.run(10);
+    expect(mine(guest.session).classId).toBe('mage');
+    // Once the run has begun, naming someone else changes nothing about who is paid.
+    t.room.state.rooms.find((r) => r.id > 0)!.entered = true;
+    guest.session.loadout({ classId: 'knight' });
+    t.run(10);
+    t.room.state.xp += 100;
+    t.room.close();
+    expect(book.of('Bo').map((c) => c.xp)).toEqual([900, 100]);
+    guest.session.stop();
+    host.session.stop();
+    t.run(10);
+    guest.session.dismiss('h1');
+    t.run(10);
+    expect(book.of('Bo').map((c) => c.classId)).toEqual(['knight']);
+  });
+});

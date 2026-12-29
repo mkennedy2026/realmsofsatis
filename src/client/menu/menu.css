@@ -1197,9 +1197,12 @@
   border: 1px solid rgb(255 255 255 / 0.35);
   vertical-align: middle;
 }
+#menu.title .scroll > section.heroes {
+  width: min(100%, 780px);
+}
 #menu .sheet {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 18px;
   align-items: start;
 }
