@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.0 (2026-12-29)
+
+- Hits throw what they strike: bone, blood, sparks, stone, crystal or wood, and a staff throws magic. A new Particles setting says how much.
+- What the Magma Hound leaves behind is molten rock, cooling as it lies.
+
 ## 1.15.1 (2026-12-29)
 
 - A shadow spreads on the floor beneath anything falling from above.

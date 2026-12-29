@@ -2,18 +2,36 @@
 import * as THREE from 'three';
 import { attackOf } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
-import type { Element, Entity, SimEvent, WorldState } from '../../sim/types';
+import type { Element, EnemyTypeId, Entity, SimEvent, WorldState } from '../../sim/types';
+import { PARTICLES, settings } from '../settings';
 import { SIP } from '../audio/sound';
 import { dropsIn } from './figure';
-import type { Marks, Tone } from './marks';
+import { type Marks, type Tone, tone } from './marks';
 import { Ribbons } from './ribbons';
 import { PER_WATT } from './shade';
-import { Specks } from './specks';
+import { type Speck, Specks } from './specks';
 import type { Spark } from './stage';
 import { Stains } from './stains';
 
-/** Those with no blood in them. */
-const DRY = new Set(['skeleton', 'mimic', 'bonecaller']);
+/** What a blade or an arrow knocks off each of them. */
+const MADE: Record<EnemyTypeId, 'bone' | 'blood' | 'sparks' | 'stones' | 'shards' | 'splinters'> = {
+  skeleton: 'bone', bonecaller: 'bone',
+  bandit: 'blood', thief: 'blood', crossbow: 'blood', sailor: 'blood', dutchman: 'blood', deepminer: 'blood', minerboss: 'blood', magmahound: 'blood',
+  armored: 'sparks', twin: 'sparks', warlord: 'sparks', furnaceguard: 'sparks', kingdong: 'sparks',
+  sentinelstone: 'stones', crystalcrawler: 'shards', mimic: 'splinters',
+};
+/** The colours of a staff's blow: by what it is made of, or by whose it is. */
+const hues = (...hex: number[]): Tone[] => hex.map(tone);
+const MAGIC: Record<Element | 'mage' | 'warlock', Tone[]> = {
+  mage: hues(0x5aaaff, 0xaadcff, 0x466eff),
+  warlock: hues(0x9650e6, 0xc496ff, 0x5a28aa),
+  fire: hues(0xff8c32, 0xffc878, 0xe6501e),
+  cold: hues(0x96dcff, 0xe6f8ff, 0x64aadc),
+  blood: hues(0xd22828, 0xff7864, 0x8c0a14),
+  storm: hues(0xbebeff, 0xf5f5ff, 0x7878f0),
+  holy: hues(0xffd264, 0xfff0b4, 0xe6aa3c),
+  shadow: hues(0x8a4fd0, 0xb48af0, 0x54308a),
+};
 /** How high the middle of a body is. */
 const CHEST = 1.05;
 
@@ -123,13 +141,42 @@ export class Effects {
     switch (ev.type) {
       case 'hit': {
         const target = find(ev.targetId);
-        if (ev.element) return this.touch(ev.element, ev.x, ev.y);
-        if (target?.kind === 'enemy' && DRY.has(target.type)) {
-          specks.burst(target.type === 'mimic' ? 'splinters' : 'chips', 11, ev.x, target.type === 'mimic' ? 0.5 : CHEST, ev.y, ev.dir);
-          return void specks.burst('dust', 3, ev.x, CHEST, ev.y);
+        const source = state.players.find((p) => p.id === ev.sourceId);
+        const caster = source?.classId === 'mage' || source?.classId === 'warlock' ? source.classId : null;
+        if (caster && target?.kind === 'enemy' && (ev.how === 'strike' || ev.how === 'heavy')) {
+          const colours = MAGIC[ev.element ?? caster];
+          this.spray('nova', 1, ev.x, CHEST, ev.y, undefined, colours);
+          return this.spray('arcane', 20, ev.x, CHEST, ev.y, undefined, colours);
         }
-        if (ev.armored) specks.burst('sparks', 12, ev.x - Math.cos(ev.dir) * 0.25, CHEST + 0.15, ev.y - Math.sin(ev.dir) * 0.25);
-        specks.burst('blood', ev.armored ? 7 : 20, ev.x, CHEST, ev.y, ev.dir);
+        if (ev.element) return this.touch(ev.element, ev.x, ev.y);
+        const made = target?.kind === 'enemy' ? MADE[target.type] : null;
+        // Where steel meets steel: on the near side of whoever is struck
+        const [nx, ny] = [ev.x - Math.cos(ev.dir) * 0.25, ev.y - Math.sin(ev.dir) * 0.25];
+        if (made === 'sparks' || (ev.armored && made)) {
+          this.spray('flash', 1, nx, CHEST + 0.1, ny);
+          this.spray('steel', 15, nx, CHEST + 0.1, ny, ev.dir + Math.PI);
+          this.spray('steel', 7, nx, CHEST + 0.1, ny, ev.dir);
+          if (made === 'sparks') return;
+        }
+        if (made === 'bone') {
+          this.spray('bone', 11, ev.x, CHEST, ev.y, ev.dir);
+          this.spray('bigbone', 1, ev.x, CHEST, ev.y, ev.dir);
+          return this.spray('puff', 5, ev.x, CHEST, ev.y, ev.dir);
+        }
+        if (made === 'stones' || made === 'shards' || made === 'splinters') {
+          const h = made === 'splinters' ? 0.5 : CHEST;
+          specks.burst(made, 11, ev.x, h, ev.y, ev.dir);
+          return void specks.burst('dust', 3, ev.x, h, ev.y);
+        }
+        if (made === 'blood') {
+          this.spray('gore', ev.armored ? 30 : 70, ev.x, CHEST, ev.y, ev.dir);
+          this.spray('mist', 10, ev.x, CHEST, ev.y, ev.dir);
+          this.spray('splats', 9, ev.x, CHEST, ev.y, ev.dir);
+        } else {
+          // One of the party
+          if (ev.armored) specks.burst('sparks', 12, nx, CHEST + 0.15, ny);
+          specks.burst('blood', ev.armored ? 7 : 20, ev.x, CHEST, ev.y, ev.dir);
+        }
         return this.bleed(ev.x + Math.cos(ev.dir) * 0.6, ev.y + Math.sin(ev.dir) * 0.6, ev.dir, 0.9 + Math.random() * 0.5, ev.armored ? 0.6 : 0.95);
       }
       case 'block': {
@@ -343,9 +390,11 @@ export class Effects {
           this.halo(ev.x, 1.2, ev.y, 4.2, [0.6, 0.85, 0.85], 0.6, 0.1);
           return this.flash(ev.x, 1.4, ev.y, [0.5, 0.9, 0.88], 300, 9, 1);
         }
-        if (who?.kind === 'enemy' && DRY.has(who.type)) {
+        const made = who?.kind === 'enemy' ? MADE[who.type] : 'blood';
+        // Those with no blood in them
+        if (made !== 'blood' && made !== 'sparks') {
           specks.burst('dust', 12, ev.x, 0.6, ev.y, undefined, 2);
-          return void specks.burst(who.type === 'mimic' ? 'splinters' : 'chips', 20, ev.x, 0.9, ev.y, ev.dir);
+          return void specks.burst(made === 'bone' ? 'chips' : made, 20, ev.x, 0.9, ev.y, ev.dir);
         }
         specks.burst('blood', 16, ev.x, 1, ev.y, ev.dir);
         this.bleed(ev.x + Math.cos(ev.dir) * 0.4, ev.y + Math.sin(ev.dir) * 0.4, ev.dir, 1.7, 0.95);
@@ -442,6 +491,12 @@ export class Effects {
       specks.burst('dust', 18, x, 0.2, y, undefined, 3);
       this.wave(x, y, r, STONE, 0.6);
     }
+  }
+
+  /** What a blow throws: `count` of them at High, more or fewer as asked. */
+  private spray(kind: Speck, count: number, x: number, h: number, y: number, way?: number, colours?: Tone[]): void {
+    const { scale } = PARTICLES[settings.particles];
+    if (scale) this.specks.burst(kind, count === 1 ? 1 : Math.round(count * scale), x, h, y, way, 1, colours);
   }
 
   /** What a power leaves on whoever it touches: a few marks of its own kind, and no more, because it may touch them often. */

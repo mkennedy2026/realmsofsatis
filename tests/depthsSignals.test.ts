@@ -21,13 +21,14 @@ function hall(type: 'minerboss' | 'kingdong' | 'magmahound' = 'kingdong') {
   };
   const stage = { height: 900, scene: new THREE.Scene(), env: new THREE.Texture(), camera: new THREE.Camera(), update: vi.fn(), view: () => ({ x0: 0, x1: 32, y0: 0, y1: 24 }) };
   const pass = { update() {}, flames: [], lights: [], inWater: () => false };
+  const lava = { update: vi.fn() };
   const view = Object.assign(Object.create(WorldView.prototype), {
     dungeon: sim.map.dungeon, stage, marks, over: marks, seconds: 0, traders: [], figures: new Map(),
-    effects: { update: () => [], watch() {}, ribbons: { end() {}, cut() {} } },
-    fixtures: pass, pieces: pass, bolts: pass, flames: pass, phials: pass, laid: pass,
+    effects: { update: () => [], watch() {}, ribbons: { end() {}, cut() {} }, specks: { burst() {} } },
+    fixtures: pass, pieces: pass, bolts: pass, flames: pass, phials: pass, laid: pass, lava,
   });
   const draw = () => view.update({ state, me, at: (e: unknown) => e, lead: { x: 0, y: 0 }, late: 0 }, 1 / 60);
-  return { king, marks, state, draw, stage, me };
+  return { king, marks, lava, state, draw, stage, me };
 }
 
 it('says nothing of attack marks in the difficulty descriptions', () => {
@@ -36,7 +37,7 @@ it('says nothing of attack marks in the difficulty descriptions', () => {
 
 it.each(['squire', 'knight', 'lord'] as const)('draws no danger areas on %s, only fire that is really burning', difficulty => {
   for (const type of ['magmahound', 'minerboss', 'kingdong'] as const) {
-    const { king, marks, state, draw } = hall(type);
+    const { king, marks, lava, state, draw } = hall(type);
     state.difficulty = difficulty;
     const ctx = { state, events: [] };
     const spec = { x: 12, y: 8, r: 0.5, warn: 0.25, left: 3, damage: 8 };
@@ -62,8 +63,10 @@ it.each(['squire', 'knight', 'lord'] as const)('draws no danger areas on %s, onl
     for (const drawn of [marks.disc, marks.lane, marks.band, marks.slice, marks.streak]) expect(drawn).not.toHaveBeenCalled();
     // The king's water valves are the only rings in the hall.
     expect(marks.ring.mock.calls.filter(call => call[2] !== 0.74 && call[2] !== 6)).toEqual([]);
-    expect(marks.burning.mock.calls.length).toBeGreaterThan(0);
-    for (const call of marks.burning.mock.calls) expect(call.slice(0, 3)).toEqual([20, 8, 0.95]);
+    const pools = lava.update.mock.calls.flatMap(call => call[0]);
+    expect(pools.length).toBeGreaterThan(0);
+    for (const p of pools) expect([p.x, p.y, p.r]).toEqual([20, 8, 0.95]);
+    expect(marks.burning).not.toHaveBeenCalled();
   }
 });
 it('keeps the king’s phase tint below hit-flash brightness so the armour stays readable', () => {

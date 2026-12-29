@@ -16,7 +16,7 @@ import { isTouchDevice } from '../input/controls';
 import type { ClassId, Item, Order, PlayerState } from '../../sim/types';
 import { assetUrl } from '../assets';
 import { askToKeep, change, progress, replaceProgress } from '../progress';
-import { saveSettings, settings } from '../settings';
+import { PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import { bagPage } from './bag';
 import type { Member } from '../../net/protocol';
@@ -525,6 +525,19 @@ export class Menu {
     return el('fieldset', {}, el('p', { class: 'label' }, 'Difficulty'), group, el('p', { class: 'note' }, DIFFICULTIES[settings.difficulty].note));
   }
 
+  private particles(): HTMLElement {
+    const group = el('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Particles' });
+    for (const [id, { name }] of Object.entries(PARTICLES)) {
+      const choose = () => {
+        settings.particles = id as ParticlesId;
+        saveSettings();
+        this.draw();
+      };
+      group.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.particles === id), 'data-key': `particles-${id}`, click: choose }, name));
+    }
+    return el('fieldset', {}, el('p', { class: 'label' }, 'Particles'), group);
+  }
+
   private sound(): HTMLElement {
     const slider = (name: string, value: number, set: (v: number) => void) => {
       const shown = el('output', {}, `${Math.round(value * 100)}%`);
@@ -565,7 +578,7 @@ export class Menu {
   }
 
   private controlsPage(): HTMLElement {
-    const page = el('section', { class: 'wide' }, el('h2', {}, isTouchDevice() ? 'Sound' : 'Controls and sound'), this.sound());
+    const page = el('section', { class: 'wide' }, el('h2', {}, isTouchDevice() ? 'Sound' : 'Controls and sound'), this.sound(), this.particles());
     const list = el('div', { class: 'list' });
     list.append(el('button', { type: 'button', class: 'main', 'data-key': 'back', click: () => this.go('main') }, 'Done'));
     if (isTouchDevice()) {

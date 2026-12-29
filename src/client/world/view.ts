@@ -22,6 +22,7 @@ import { Fixtures, type Shown, piece } from './fixtures';
 import { type Flame, Flames } from './flames';
 import type { Foot } from './gait';
 import { Laid } from './laid';
+import { Lava } from './lava';
 import { Phials } from './phials';
 import { machineryOf } from '../../sim/traps';
 import { type Kit, Level, loadMachine, loadKit } from './level';
@@ -83,6 +84,7 @@ export class WorldView {
   private arms!: Arms;
   private beast: { model: Model<unknown>; skin: Skin } | null = null;
   private marks!: Marks;
+  private lava!: Lava;
   private over!: Marks;
   private flames!: Flames;
   private bolts!: Bolts;
@@ -108,6 +110,7 @@ export class WorldView {
     this.kit = kit;
     this.arms = arms;
     this.marks = new Marks(stage.scene);
+    this.lava = new Lava(stage.scene);
     this.over = new Marks(stage.scene, true);
     this.flames = new Flames(stage.scene);
     this.effects = new Effects(stage.scene, stains, (p) => this.fixtures.inWater(p));
@@ -305,7 +308,7 @@ export class WorldView {
       this.figures.delete(id);
     }
 
-    this.cinders(state, v);
+    this.cinders(state, v, dt, sparks);
     this.valves(state, me, v);
     for (const t of this.traders) {
       const inside = t.x > v.x0 - ROOM && t.x < v.x1 + ROOM && t.y > v.y0 - ROOM && t.y < v.y1 + ROOM;
@@ -439,15 +442,16 @@ export class WorldView {
     }
   }
 
-  /** Only the fire that is really lying there. No blow, wave or crack is marked out beforehand or while it hurts. */
-  private cinders(state: WorldState, v: View): void {
-    for (const h of state.hazards) {
-      const { x, y, r } = h;
-      if (h.kind !== 'cinders' || h.warn > 0 || x + r < v.x0 || x - r > v.x1 || y + r < v.y0 || y - r > v.y1) continue;
-      this.marks.shining(false).burning(x, y, r, h.id, 0.95);
+  /** Only the molten rock that is really lying there. No blow, wave or crack is marked out beforehand or while it hurts. */
+  private cinders(state: WorldState, v: View, dt: number, sparks: Spark[]): void {
+    const pools = state.hazards.filter((h) => h.kind === 'cinders' && h.warn <= 0 && h.x + h.r >= v.x0 && h.x - h.r <= v.x1 && h.y + h.r >= v.y0 && h.y - h.r <= v.y1);
+    this.lava.update(pools, this.seconds);
+    for (const { x, y, r, id, left, total } of pools) {
+      const heat = Math.min(1, left / total + 0.15) * Math.min(1, left / 0.5);
+      sparks.push(spark(x, 0.45, y, [1, 0.3, 0.05], 11 * heat * (0.9 + 0.1 * Math.sin(this.seconds * 13 + id)), 2.4));
+      if (dt > 0 && Math.random() < dt * 2.5 * heat) this.effects.specks.burst('embers', 1, x, 0.1, y, undefined, r * 2.2);
     }
   }
-
 
   /** A green bar over a companion, so they can be told from the rest. */
   private ally(p: PlayerState, x: number, y: number, figure: ActorFigure | null): void {
