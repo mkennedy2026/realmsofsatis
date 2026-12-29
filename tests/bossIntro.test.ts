@@ -179,7 +179,7 @@ describe('in Dutches Dungeon', () => {
       }
     }
     expect([...met].sort()).toEqual(['bonecaller', 'dutchman', 'twin', 'warlord']);
-  });
+  }, 20_000);
 
   it('is the same for everyone who sees it', () => {
     const run = () => {

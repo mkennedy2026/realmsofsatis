@@ -44,8 +44,8 @@ import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, EnemyTypeId, Pla
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 
-/** Health restored to those still standing when a room is cleared. */
-const CLEAR_HEAL = { lair: 0.35, hard: 0.2, other: 0 };
+/** The share of their missing health that a cleared room gives back to those still standing: more for a harder one. */
+const CLEAR_HEAL = { hard: 0.5, other: 0.25 };
 /** How near an ally must stand to share in a paladin's parry. */
 const BESIDE = 3;
 /** How far from every one of its doors someone must be before a room locks. */
@@ -794,9 +794,9 @@ export class Simulation {
       const foes = s.enemies.filter((e) => e.roomId === room.id);
       if (foes.length === 0 || foes.some((e) => e.action !== 'dead')) continue;
       room.cleared = true;
-      // Ordinary rooms give nothing back. A captain's den does, and so, less, do those that lock, are touched by something, or hold an elite.
-      const hard = this.barred.has(room.id) || rect.mod !== undefined || foes.some((e) => e.elite);
-      const mends = CLEAR_HEAL[rect.role === 'lair' ? 'lair' : hard ? 'hard' : 'other'];
+      // A lesser boss's den is harder, and so are rooms that lock, are touched by something, or hold an elite.
+      const hard = rect.role === 'lair' || this.barred.has(room.id) || rect.mod !== undefined || foes.some((e) => e.elite);
+      const mends = CLEAR_HEAL[hard ? 'hard' : 'other'];
       events.push({ type: 'roomCleared', roomId: room.id, mends });
       this.rally(mends, events);
       // Whoever has the run of a den is worth a power, and no other fight is.
@@ -869,7 +869,7 @@ export class Simulation {
       }
       // The fallen stay fallen: bringing someone back is not so easy as winning a room.
       if (p.action === 'dead') continue;
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * mends));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round((p.maxHp - p.hp) * mends));
       p.stamina = p.maxStamina;
     }
   }

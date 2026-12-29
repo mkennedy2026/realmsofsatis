@@ -344,3 +344,20 @@ it('uses the same bake under the Depths puzzle floors', () => {
   pieces.dispose();
   expect(released).toBe(2);
 });
+
+it('grows the shadow under a falling charge until it lands', () => {
+  const { state, draw, sprites, fixtures } = rig({});
+  const size = (left: number) => {
+    state.shells.length = 0;
+    state.shells.push({ id: 1, x: 10.5, y: 9, r: 1.3, left, total: 1.2, body: false, damage: 17 });
+    draw(270);
+    const at = sprites.getAttribute('at'), big = sprites.getAttribute('size');
+    const mine = Array.from({ length: sprites.instanceCount }, (_, i) => i).filter(i => at.getX(i) === 10.5 && at.getZ(i) === 9);
+    return Math.max(...mine.map(i => big.getX(i)));
+  };
+  const [early, half, late] = [size(1.19), size(0.6), size(0.01)];
+  expect(early).toBeLessThan(half);
+  expect(half).toBeLessThan(late);
+  expect(late).toBeCloseTo(1.3, 1);
+  fixtures.dispose();
+});

@@ -62,14 +62,14 @@ describe('a cleared room', () => {
     const events = s.step(1.2, (t) => ({ aim: 0, attack: t % 0.5 < 0.1 }));
     const [ev] = only(events, 'roomCleared');
     expect(ev, JSON.stringify(setting)).toBeDefined();
-    expect(s.me.hp).toBe(20 + Math.round(s.me.maxHp * ev.mends));
+    expect(s.me.hp).toBe(20 + Math.round((s.me.maxHp - 20) * ev.mends));
     return ev.mends;
   };
 
-  it('gives health back only if it was a miniboss\'s, or harder than most', () => {
-    expect(mended({})).toBe(0);
-    expect(mended({ role: 'lair' })).toBe(0.35);
-    expect(mended({ locks: true })).toBe(0.2);
-    expect(mended({ foes: [['skeleton', 19.3, 13, { elite: 'swift' as never }]] })).toBe(0.2);
+  it('gives a quarter of what is missing, and half after a harder one', () => {
+    expect(mended({})).toBe(0.25);
+    expect(mended({ role: 'lair' })).toBe(0.5);
+    expect(mended({ locks: true })).toBe(0.5);
+    expect(mended({ foes: [['skeleton', 19.3, 13, { elite: 'swift' as never }]] })).toBe(0.5);
   });
 });

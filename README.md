@@ -29,7 +29,7 @@ thumb stick and buttons: enough to try the game, but it is designed for
 keyboard and mouse.
 
 Levels 1 and 2 of 5 are Dutches Dungeon and Dongs Depths; switch between them on the title screen. In Dutches Dungeon, find the three pieces of the captain's key, open his
-hall, put him down and take the stair below. The harder rooms give back some health when cleared.
+hall, put him down and take the stair below. Every room you clear gives back a quarter of the health you are missing, and a harder one gives back half.
 
 The dungeon is put together anew for every run, with about twenty rooms in different shapes.
 You do not have to see them all, but it pays to. When you fall the run is over, but the

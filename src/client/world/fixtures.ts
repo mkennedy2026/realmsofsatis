@@ -505,9 +505,10 @@ export class Fixtures {
         if (dt > 0 && Math.random() < dt * (6 + 30 * t)) this.specks.burst('embers', 1, s.x, 0.25, s.y);
         continue;
       }
-      // Only the shadow of what is falling: above the rails in the mine, where it would be lost under them.
+      // Only the shadow of what is falling, spreading as it comes down: above the rails in the mine, where it would be lost under them.
       const t = 1 - s.left / s.total;
-      marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (1.5 - 0.7 * t), s.r * (1.5 - 0.7 * t), [0, 0, 0], 0.25 + 0.6 * t, false);
+      marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (0.3 + 0.7 * t), s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.55 + 0.3 * t, false);
+      marks.shining(false).disc(s.x, s.y, s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, this.d.realm === 'depths' ? 0.141 : 0.015);
       if (s.left > BALL_SEEN || n >= this.balls.instanceMatrix.count) continue;
       const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
       this.balls.setMatrixAt(n++, m.makeScale(1.5, 1.5, 1.5).setPosition(s.x, h, s.y));

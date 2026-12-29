@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1 (2026-12-29)
+
+- A shadow spreads on the floor beneath anything falling from above.
+- A cleared room gives back a quarter of your missing health, and a harder one half.
+
 ## 1.15.0 (2026-12-29)
 
 - A second realm, Dongs Depths, with seven new foes, its own machinery and traps, the Forgotten Miner and King Dong. Switch to it from the title screen.
