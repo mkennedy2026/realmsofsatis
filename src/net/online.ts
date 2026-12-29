@@ -232,9 +232,9 @@ export class OnlineSession implements Session {
     this.line.send({ t: 'start', difficulty });
   }
 
-  refit(classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): boolean {
+  refit(classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked, hero?: string): boolean {
     if (this.started && begun(this.state)) return false;
-    this.loadout({ classId, brought, unlocked });
+    this.loadout({ classId, brought, unlocked, hero });
     return true;
   }
 
@@ -252,8 +252,12 @@ export class OnlineSession implements Session {
     return this.started ? Math.max(this.state.xp, this.counted) - this.since : 0;
   }
 
-  train(classId: ClassId, order: Training): void {
-    this.line.send({ t: 'train', classId, order });
+  train(classId: ClassId, order: Training, hero?: string): void {
+    this.line.send({ t: 'train', classId, hero, order });
+  }
+
+  dismiss(hero: string): void {
+    this.line.send({ t: 'dismiss', hero });
   }
 
   restore(characters: unknown): void {

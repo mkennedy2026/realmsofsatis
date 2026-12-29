@@ -7,11 +7,10 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { cleanCharacters, teach, type Character } from '../src/meta/characters';
+import { MAX_HEROES, cleanCharacters, keyOf, teach, type Character } from '../src/meta/characters';
 import { cleanProfile, count, fresh, type Profile } from '../src/meta/profile';
 import type { Book } from '../src/net/room';
 import type { Refusal } from '../src/net/protocol';
-import type { ClassId } from '../src/sim/types';
 
 interface Account {
   name: string;
@@ -27,6 +26,21 @@ const SHORTEST = 4;
 
 const hashed = (password: string, salt: string): Promise<Buffer> => new Promise((resolve, reject) => scrypt(password, salt, 32, (e, key) => (e ? reject(e) : resolve(key))));
 
+/**
+ * The browser may name and dress its heroes and make new ones, which start with nothing. What they
+ * have learned stays as the host has it, and none is taken away here: that has to be asked for.
+ */
+function merged(kept: Character[], sent: Character[]): Character[] {
+  const theirs = new Map(sent.map((c) => [keyOf(c), c]));
+  const known = new Set(kept.map(keyOf));
+  const dressed = kept.map((c) => {
+    const s = theirs.get(keyOf(c));
+    return s && s.classId === c.classId ? { ...c, ...(s.name ? { name: s.name } : {}), ...(s.look ? { look: s.look } : {}), ...(s.arms ? { arms: s.arms } : {}) } : c;
+  });
+  const made = sent.filter((c) => c.id && !known.has(c.id)).map((c) => ({ ...c, xp: 0, learned: [], ability: null }));
+  return [...dressed, ...made].slice(0, MAX_HEROES);
+}
+
 export class Accounts implements Book {
   private readonly all = new Map<string, Account>();
   /** Keys given out since the program started, and whose they are. */
@@ -39,6 +53,8 @@ export class Accounts implements Book {
     // As it was before there were skills, set aside once, in case it is ever wanted.
     const aside = file.replace(/(\.json)?$/, '-before-skills.json');
     if (!text.includes('"learned"') && !existsSync(aside)) copyFileSync(file, aside);
+    const before = file.replace(/(\.json)?$/, '-before-heroes.json');
+    if (!text.includes('"look"') && !existsSync(before)) copyFileSync(file, before);
     for (const a of JSON.parse(text) as Account[]) this.all.set(a.name.toLowerCase(), { ...a, profile: cleanProfile(a.profile) });
   }
 
@@ -77,8 +93,8 @@ export class Accounts implements Book {
   save(name: string, profile: unknown): void {
     const account = this.all.get(name.toLowerCase());
     if (!account || typeof profile !== 'object' || !profile) return;
-    const { characters } = account.profile;
-    account.profile = { ...cleanProfile(profile), characters };
+    const next = cleanProfile(profile);
+    account.profile = { ...next, characters: merged(account.profile.characters, next.characters) };
     if (account.profile.run) account.profile.run.xp = 0;
     this.write();
   }
@@ -87,10 +103,10 @@ export class Accounts implements Book {
     return this.all.get(name.toLowerCase())?.profile.characters ?? [];
   }
 
-  teach(name: string, classId: ClassId, xp: number): void {
+  teach(name: string, who: string, xp: number): void {
     const account = this.all.get(name.toLowerCase());
     if (!account) return;
-    teach(account.profile.characters, classId, xp);
+    teach(account.profile.characters, who, xp);
     this.write();
   }
 

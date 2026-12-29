@@ -17,6 +17,8 @@ export interface Patch {
 
 export interface Loadout {
   classId: ClassId;
+  /** Which of their heroes. Without it, the class's own old record. */
+  hero?: string;
   brought?: Partial<Gear>;
   unlocked?: Unlocked;
 }
@@ -29,7 +31,9 @@ export type ToHost =
   | ({ t: 'hello'; version: string; token: string; hostKey?: string } & Loadout)
   | ({ t: 'loadout' } & Loadout)
   /** In the camp: something learned, or all of it forgotten. The host does it if it may be done, and answers with the record either way. */
-  | { t: 'train'; classId: ClassId; order: Training }
+  | { t: 'train'; classId: ClassId; hero?: string; order: Training }
+  /** A hero is to be taken out of their slot, and what they learned with them. */
+  | { t: 'dismiss'; hero: string }
   /** What a save code says each class has learned, to stand in place of what the host has. Only ever sent when the player has said so. */
   | { t: 'restore'; characters: unknown }
   | { t: 'input'; seq: number; input: PlayerInput }

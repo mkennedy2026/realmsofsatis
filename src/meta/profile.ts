@@ -11,7 +11,7 @@ import { TRIUMPH } from '../sim/data/coins';
 import { PERKS, PERK_IDS, type PerkId } from '../sim/data/perks';
 import { cleanItem, plain } from '../sim/items';
 import type { ClassId, Gear, Item, Slot } from '../sim/types';
-import { cleanCharacters, teach, type Character } from './characters';
+import { LOOK_KEYS, cleanCharacters, teach, type Character } from './characters';
 
 export interface Profile {
   coins: number;
@@ -25,7 +25,7 @@ export interface Profile {
   kept: Item | null;
   characters: Character[];
   /** The run under way: what is in the purse, what was taken out of the strongbox for it, and what has been learned by whom. */
-  run: { coins: number; brought: Item | null; classId: ClassId | null; xp: number } | null;
+  run: { coins: number; brought: Item | null; classId: ClassId | null; xp: number; hero?: string } | null;
 }
 
 export type Unlock = `class:${ClassId}` | `arm:${BaseId}` | `power:${PowerId}` | `perk:${PerkId}`;
@@ -120,9 +120,9 @@ export function gearFor(p: Profile, classId: ClassId, wanted: Record<Slot, BaseI
 }
 
 /** Whoever set out with something from the strongbox has it with them, and not in the box. */
-export function setOut(p: Profile, brings: boolean, classId: ClassId | null = null): void {
+export function setOut(p: Profile, brings: boolean, classId: ClassId | null = null, hero?: string): void {
   settle(p);
-  p.run = { coins: 0, brought: brings ? p.kept : null, classId, xp: 0 };
+  p.run = { coins: 0, brought: brings ? p.kept : null, classId, xp: 0, ...(hero && hero !== classId ? { hero } : {}) };
   if (brings) p.kept = null;
 }
 
@@ -135,7 +135,7 @@ export function carry(p: Profile, coins: number, xp = 0): void {
 
 /** What was learned goes to whoever learned it. It is never lost, however the run ended. */
 function remember(p: Profile): void {
-  if (p.run?.classId) teach(p.characters, p.run.classId, p.run.xp);
+  if (p.run?.classId) teach(p.characters, p.run.hero ?? p.run.classId, p.run.xp);
 }
 
 /** A run that was broken off. Its coins come home, what was learned stays learned, and what was brought goes back in the box. */
@@ -183,7 +183,7 @@ export function cleanProfile(raw: unknown): Profile {
   return {
     coins: Math.min(MOST, count(r.coins) + refund), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
     owned: owned.filter((u) => !retired(u)), kept: cleanItem(r.kept), characters: cleanCharacters(r.characters, count),
-    run: run && { coins: count(run.coins), brought: cleanItem(run.brought), classId: CLASS_IDS.find((c) => c === run.classId) ?? null, xp: count(run.xp) },
+    run: run && { coins: count(run.coins), brought: cleanItem(run.brought), classId: CLASS_IDS.find((c) => c === run.classId) ?? null, xp: count(run.xp), ...(typeof run.hero === 'string' ? { hero: run.hero.slice(0, 16) } : {}) },
   };
 }
 
@@ -235,9 +235,23 @@ export function toCode(profile: Profile): string {
   const { kept } = p;
   const item = kept ? [kept.base, kept.rarity, kept.name, kept.weight, kept.rolls, kept.traits.map((t) => [t.id, t.value])] : 0;
   // By name, so that classes can come and go. Codes from before there were levels end sooner, and those from before there were skills have only a number for each.
-  const learned = p.characters.length ? [Object.fromEntries(p.characters.map((c) => [c.classId, c.learned.length ? [c.xp, places(c.classId, c.learned), c.ability ? places(c.classId, [c.ability]) : ''] : c.xp]))] : [];
+  // Once there is more to a hero than a class, they go as a list, one row each.
+  const heroes = p.characters.some((c) => c.id || c.name || c.look || c.arms);
+  const row = (c: Character) => [c.classId, c.xp, places(c.classId, c.learned), c.ability ? places(c.classId, [c.ability]) : '', c.id ?? '', c.name ?? '', c.look ? LOOK_KEYS.map((k) => c.look![k]) : 0, c.arms ? [c.arms.weapon, c.arms.offhand] : 0];
+  const learned = !p.characters.length ? [] : heroes ? [p.characters.map(row)] : [Object.fromEntries(p.characters.map((c) => [c.classId, c.learned.length ? [c.xp, places(c.classId, c.learned), c.ability ? places(c.classId, [c.ability]) : ''] : c.xp]))];
   const body = pack(new TextEncoder().encode(JSON.stringify([p.coins, p.earned, p.runs, p.wins, hex, ...(item || learned.length ? [item] : []), ...learned])));
   return `${PREFIX}${body}.${sum(body)}`;
+}
+
+/** One row of the list of heroes in a code. */
+function heroAt(row: unknown): unknown {
+  if (!Array.isArray(row)) return null;
+  const [classId, xp, learned, ability, id, name, look, arms] = row as unknown[];
+  return {
+    classId, xp, id, name, learned: skillsAt(classId as string, learned), ability: skillsAt(classId as string, ability)[0],
+    look: Array.isArray(look) ? Object.fromEntries(LOOK_KEYS.map((k, i) => [k, look[i] as unknown])) : undefined,
+    arms: Array.isArray(arms) ? { weapon: arms[0] as unknown, offhand: arms[1] as unknown } : undefined,
+  };
 }
 
 /** Null if it is not a code, or part of it is missing. */
@@ -251,7 +265,7 @@ export function fromCode(text: string): Profile | null {
     const list: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (!Array.isArray(list) || typeof list[4] !== 'string' || !/^[0-9a-f]*$/.test(list[4])) return null;
     const [coins, earned, runs, wins, hex, item, learned] = list as [unknown, unknown, unknown, unknown, string, unknown, unknown];
-    const characters = typeof learned === 'object' && learned !== null ? Object.entries(learned).map(([classId, v]: [string, unknown]) => (Array.isArray(v) ? { classId, xp: v[0] as unknown, learned: skillsAt(classId, v[1]), ability: skillsAt(classId, v[2])[0] } : { classId, xp: v })) : [];
+    const characters = Array.isArray(learned) ? learned.map(heroAt) : typeof learned === 'object' && learned !== null ? Object.entries(learned).map(([classId, v]: [string, unknown]) => (Array.isArray(v) ? { classId, xp: v[0] as unknown, learned: skillsAt(classId, v[1]), ability: skillsAt(classId, v[2])[0] } : { classId, xp: v })) : [];
     const marks = [...hex].map((h) => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
     const i = Array.isArray(item) ? item : null;
     const kept = i && { base: i[0], rarity: i[1], name: i[2], weight: i[3], rolls: i[4], traits: Array.isArray(i[5]) ? i[5].map((t: unknown) => (Array.isArray(t) ? { id: t[0], value: t[1] } : t)) : [] };
