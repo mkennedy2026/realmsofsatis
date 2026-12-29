@@ -28,7 +28,7 @@ Every key can be changed under Controls and sound in the menu. On a touch screen
 thumb stick and buttons: enough to try the game, but it is designed for
 keyboard and mouse.
 
-Level 1 of 5 is Dutches Dungeon. Find the three pieces of the captain's key, open his
+Levels 1 and 2 of 5 are Dutches Dungeon and Dongs Depths; switch between them on the title screen. In Dutches Dungeon, find the three pieces of the captain's key, open his
 hall, put him down and take the stair below. The harder rooms give back some health when cleared.
 
 The dungeon is put together anew for every run, with about twenty rooms in different shapes.
@@ -281,7 +281,7 @@ says how at its top.
 
 ## Not in this version
 
-Levels 2 to 5, online play, and saving a game in progress.
+Levels 3 to 5, online play, and saving a game in progress.
 
 ## Credits
 

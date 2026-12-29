@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.15.0 (2026-12-29)
+
+- A second realm, Dongs Depths, with seven new foes, its own machinery and traps, the Forgotten Miner and King Dong. Switch to it from the title screen.
+- Recorded sounds in place of most of the made-up ones. The roll no longer knocks like bones.
+- No warnings are drawn on the floor before a foe or a trap strikes, on any difficulty. Watch how they move.
+- Bolts from a staff hit whatever they are seen to cross.
+- Loot from chests, puzzles and lesser bosses goes to everyone in the party.
+- Roused foes follow from room to room. The Warlock’s dead show green health, and walking turns more smoothly.
+
 ## 1.14.0 (2026-12-28)
 
 - Skills. Each level gives a point to spend at the camp. Every class has three branches of six skills: small gains, skills that change how a fight goes, and three abilities. Points can all be taken back at the camp, at no cost.
