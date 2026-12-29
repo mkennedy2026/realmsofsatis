@@ -5,6 +5,7 @@ import { regionsOf, type Regions } from '../../sim/dungeon/regions';
 import type { Barrier, Dungeon, Room } from '../../sim/dungeon/types';
 import { FRAGMENTS, explored } from '../../sim/loot';
 import type { WorldState } from '../../sim/types';
+import { wordsFor } from './realm';
 
 /** Pixels of the drawing to a tile. */
 const FINE = 4;
@@ -63,6 +64,7 @@ export class Chart {
   private regions!: Regions;
   /** Rooms and passages somebody in the party has set foot in. */
   private readonly found = new Set<number>();
+  private stubs = new Set<number>();
   private stamp = '';
   /** What has been found, drawn small: the corner and the page both show pieces of it. */
   private readonly drawn = document.createElement('canvas');
@@ -85,6 +87,7 @@ export class Chart {
 
   /** A clean sheet for a new game. */
   begin(d: Dungeon): void {
+    this.words.at(-1)!.setText(wordsFor(d).door);
     this.found.clear();
     this.stamp = '';
     if (d === this.d) return;
@@ -101,7 +104,7 @@ export class Chart {
       if (here >= 0) this.found.add(here);
     }
     for (const r of state.rooms) if (r.entered) this.found.add(r.id);
-    const stamp = `${this.found.size}:${state.rooms.map((r) => (r.cleared ? 2 : r.entered ? 1 : 0)).join('')}`;
+    const stamp = `${this.found.size}:${state.opened.join(',')}:${state.rooms.map((r) => (r.cleared ? 2 : r.entered ? 1 : 0)).join('')}`;
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     this.draw(state);
@@ -113,11 +116,35 @@ export class Chart {
     const { of } = this.regions;
     ctx.clearRect(0, 0, width * FINE, height * FINE);
     const guarded = new Set(state.enemies.map((e) => e.roomId));
-    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? -1 : of[y * width + x]);
+    const closed = new Set<number>();
+    for (const b of this.d.barriers) {
+      if (b.kind !== 'cracked' || state.opened.includes(b.id)) continue;
+      for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) closed.add(y * width + x);
+    }
+    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height || closed.has(y * width + x) ? -1 : of[y * width + x]);
+    // Preview only the first three passage tiles, without discovering the passage or its destination.
+    this.stubs = new Set<number>();
+    const rooms = this.d.rooms.length;
+    let edge: number[] = [];
+    for (let i = 0; i < of.length; i++) {
+      if (of[i] >= 0 && of[i] < rooms && this.found.has(of[i]) && !closed.has(i)) edge.push(i);
+    }
+    for (let depth = 0; depth < 3 && edge.length; depth++) {
+      const next: number[] = [];
+      for (const i of edge) {
+        for (const j of [i - 1, i + 1, i - width, i + width]) {
+          if (j < 0 || j >= of.length || of[j] < rooms || Math.abs(j % width - i % width) > 1) continue;
+          if (closed.has(j) || this.stubs.has(j)) continue;
+          this.stubs.add(j);
+          next.push(j);
+        }
+      }
+      edge = next;
+    }
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const region = at(x, y);
-        if (region < 0 || !this.found.has(region)) continue;
+        if (region < 0 || (!this.found.has(region) && !this.stubs.has(y * width + x))) continue;
         const room = state.rooms[region]; // passages have no room
         // A room nobody guards is as good as cleared once you have seen it.
         ctx.fillStyle = !room ? PASSAGE : room.cleared || !guarded.has(room.id) ? QUIET : DANGER;
@@ -131,7 +158,7 @@ export class Chart {
     }
   }
 
-  /** The captain's door: known once you have been in the room it opens from, or hold the whole key. */
+  /** The last door: known once you have been in the room it opens from, or hold the whole key. */
   private gate(state: WorldState): Barrier | null {
     const gate = this.d.barriers.find((b) => b.kind === 'gate');
     if (!gate || state.opened.includes(gate.id)) return null;
@@ -230,7 +257,7 @@ export class Chart {
       .setFontSize(Math.round(14 * u))
       .setPosition(width / 2, m + 30 * u)
       .setWrap(width - 2 * m)
-      .setText(found < all ? `Rooms found: ${found} of ${all}. Every one you find improves what the captain leaves behind.` : `Rooms found: all ${all}. The captain will leave you his best.`);
+      .setText(found < all ? `Rooms found: ${found} of ${all}. ${wordsFor(this.d).improves}` : `Rooms found: all ${all}. ${wordsFor(this.d).explored}`);
     this.legend
       .setFontSize(Math.round(13 * u))
       .setPosition(width / 2, height - m)
@@ -247,7 +274,7 @@ export class Chart {
       box.x1 = Math.max(box.x1, x + 3);
       box.y1 = Math.max(box.y1, y + 3);
     };
-    for (let i = 0; i < of.length; i++) if (this.found.has(of[i])) take(i % this.d.width, Math.floor(i / this.d.width));
+    for (let i = 0; i < of.length; i++) if (this.found.has(of[i]) || this.stubs.has(i)) take(i % this.d.width, Math.floor(i / this.d.width));
     const gate = this.gate(state);
     if (gate) take((gate.x0 + gate.x1 + 1) / 2, gate.y0);
     for (const { room } of this.sights(state)) take(...middle(room));

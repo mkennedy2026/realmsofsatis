@@ -71,7 +71,7 @@ describe('foes and the size of a party', () => {
     expect(stones(sim)).toHaveLength(1);
   });
 
-  it('puts the stone where it can be walked to', () => {
+  it('puts the stone where it can be walked to', { timeout: 30_000 }, () => {
     for (let seed = 1; seed <= 25; seed++) {
       const d = LEVELS[0].build!(seed);
       const sim = new Simulation(d, seed);

@@ -83,11 +83,14 @@ export class Gait {
   private back = false;
   private last: Body | null = null;
   private sink = 0;
+  // Steering can cancel the velocity vector without stopping the stride.
+  private cadence = 0;
 
   constructor(
     private readonly rig: RigShape,
     /** How much larger than its bones the figure is drawn. */
     private readonly scale: number,
+    private readonly player = false,
   ) {
     const foot = (side: 1 | -1): Foot => ({ side, x: 0, y: 0, yaw: 0, up: false, at: 0, split: 0.6, x0: 0, y0: 0, yaw0: 0, step: -1, takes: 0.2 });
     this.feet = [foot(1), foot(-1)];
@@ -101,6 +104,8 @@ export class Gait {
   reset(b: Body, q: Pose): void {
     this.last = { ...b };
     this.vx = this.vy = this.ax = this.ay = this.spin = this.pace = this.hips = this.sink = 0;
+    this.cadence = this.phase = 0;
+    this.idle = true;
     this.back = false;
     for (const f of this.feet) {
       this.wish(b, q, f);
@@ -182,18 +187,25 @@ export class Gait {
     last.y = b.y;
     last.yaw = b.yaw;
 
-    const v = this.speed;
+    this.cadence += (Math.hypot(nx, ny) - this.cadence) * k;
+    const v = this.player ? this.cadence : this.speed;
     const going = !!walk && v > 0.35;
     this.pace += ((going ? clamp(v / (1.7 * Math.sqrt(this.scale)), 0.35, 1) : 0) - this.pace) * ease(going ? 12 : 9, dt);
     if (loose >= 1) this.follow(b, q, dt);
     else if (going) this.walk(b, q, dt, { ...USUAL, ...walk }, v);
-    else this.stand(b, q, dt, loose, hold);
+    else {
+      // A walk clip averages in the airborne poses. While the first position is still
+      // arriving those heights are not a request to lift both feet at once.
+      if (this.player && walk) q[AT.footL + 2] = q[AT.footR + 2] = 0;
+      this.stand(b, q, dt, loose, hold);
+    }
   }
 
   /** Nothing moves; the feet stay as they are. */
   private rest(b: Body, q: Pose, walk: Walk | null, loose: number): void {
     if (loose >= 1 || !this.last) return;
-    if (walk && this.speed > 0.35) this.carry(b, q, { ...USUAL, ...walk }, this.speed, 0);
+    const v = this.player ? this.cadence : this.speed;
+    if (walk && v > 0.35) this.carry(b, q, { ...USUAL, ...walk }, v, 0);
     else for (const f of this.feet) this.write(b, q, f, f.step >= 0 ? this.stepUp(f) : 0, 0);
   }
 
@@ -229,8 +241,10 @@ export class Gait {
     this.hips += (clamp(legs * 0.62, -0.95, 0.95) - this.hips) * ease(11, dt);
     const askew = Math.cos(legs - this.hips);
     this.legs = legs;
-    this.along = askew * (this.back ? -1 : 1);
-    this.long = Math.max(0.5 * s, 1.45 * s * Math.sqrt(v / (1.4 * Math.sqrt(s))) * (0.62 + 0.38 * askew * askew) * (this.back ? 0.8 : 1));
+    const blend = this.player && !this.idle ? ease(20, dt) : 1;
+    this.along += (askew * (this.back ? -1 : 1) - this.along) * blend;
+    const stride = Math.max(0.5 * s, 1.45 * s * Math.sqrt(v / (1.4 * Math.sqrt(s))) * (0.62 + 0.38 * askew * askew) * (this.back ? 0.8 : 1));
+    this.long += (stride - this.long) * blend;
     let down = clamp(0.62 - 0.095 * (v / Math.sqrt(s) - 1.4), 0.34, 0.66);
     down = Math.min(down, (2 * 0.42 * s) / this.long);
     this.down = down;
@@ -277,6 +291,8 @@ export class Gait {
         const left = Math.max(0, 1 - f.at) * this.long;
         // Half a stride's worth of standing ahead of where the body will be, and to its own side of it.
         const a = left + (down * this.long) / 2;
+        // The smoothed velocity divided by cadence shortens the prediction through a pivot
+        // rather than flinging a lifted foot a full stride in the opposite direction.
         const c = this.vx / v;
         const sn = this.vy / v;
         const turned = b.yaw + this.hips;
@@ -284,14 +300,17 @@ export class Gait {
         const x1 = b.x + c * a + Math.sin(turned) * f.side * wide;
         const y1 = b.y + sn * a - Math.cos(turned) * f.side * wide;
         const e = smooth(t);
-        f.x = f.x0 + (x1 - f.x0) * e;
-        f.y = f.y0 + (y1 - f.y0) * e;
+        // If the target changes mid-swing the foot has only the remaining time to get there.
+        // Plant where it actually reached, so the footprint and landing sound agree.
+        const dx = f.x0 + (x1 - f.x0) * e - f.x;
+        const dy = f.y0 + (y1 - f.y0) * e - f.y;
+        const travel = this.player ? Math.min(1, (9 * s * dt) / Math.max(1e-6, Math.hypot(dx, dy))) : 1;
+        f.x += dx * travel;
+        f.y += dy * travel;
         const out = ((f.side > 0 ? 10 : -10) * (1 - 0.4 * this.run)) / DEG;
         f.yaw = f.yaw0 + wrap(turned - out - f.yaw0) * smooth(Math.min(1, t * 1.25));
         if (f.at >= 1) {
           f.at -= 1;
-          f.x = x1;
-          f.y = y1;
           this.land(f);
         }
       } else if (f.at >= 1) f.at -= 1;
@@ -331,7 +350,8 @@ export class Gait {
     add('drop', w.drop - q[AT.drop] - bob);
     add('sway', w.sway * Math.cos(middle));
     const hips = -this.hips * DEG;
-    const twist = w.twist * (0.8 + 0.35 * run) * Math.min(1, vigour) * (along < 0 ? -1 : 1);
+    const forward = this.player ? smooth((along + 0.6) / 1.2) : along < 0 ? 0 : 1;
+    const twist = w.twist * (0.8 + 0.35 * run) * Math.min(1, vigour) * (2 * forward - 1);
     add('pelvis_yaw', hips - twist * swing);
     add('chest_yaw', -hips + twist * 1.7 * swing);
     add('head_yaw', -twist * 0.7 * swing);
@@ -339,11 +359,11 @@ export class Gait {
     add('chest_roll', -1.8 * Math.cos(middle) * vigour);
     // It leans the way it goes.
     const rel = this.back ? this.legs + Math.PI : this.legs;
-    const lean = w.lean * vigour;
+    const lean = w.lean * vigour * (this.player ? this.speed / v : 1);
     add('chest_pitch', lean * Math.cos(rel) * (this.back ? 0.35 : 1));
     add('head_pitch', -lean * 0.7 * Math.cos(rel) * (this.back ? 0.35 : 1));
     add('chest_roll', lean * 0.45 * Math.sin(rel));
-    const arm = w.arm * (1 + 0.7 * run) * Math.min(1.2, vigour) * (along < 0 ? -0.6 : 1);
+    const arm = w.arm * (1 + 0.7 * run) * Math.min(1.2, vigour) * (1.6 * forward - 0.6);
     add('handR', arm * swing);
     add('handL', -arm * swing);
     const jog = 0.018 * vigour;
@@ -407,6 +427,10 @@ export class Gait {
         f.yaw += wrap(this.wyaw - f.yaw) * k;
         f.up = true;
         f.step = 0.7;
+        // Resume from the actual ankle, not a previous step's take-off (or the map origin).
+        f.x0 = f.x;
+        f.y0 = f.y;
+        f.yaw0 = f.yaw;
         const tilt = q[f.side > 0 ? AT.toeL : AT.toeR];
         this.write(b, q, f, raised, 0);
         q[f.side > 0 ? AT.toeL : AT.toeR] = tilt;

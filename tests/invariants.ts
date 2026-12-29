@@ -110,7 +110,8 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
   if (s.fragments !== found) return `${at}: ${s.fragments} fragments from ${found} chests`;
   if (s.chests.some((c) => c.kind === 'mimic' && c.open)) return `${at}: a mimic opened like a chest`;
   if (new Set(s.opened).size !== s.opened.length) return `${at}: a barrier opened twice`;
-  if (s.traps.length !== sim.dungeon.traps.length) return `${at}: ${s.traps.length} traps remembered`;
+  const machines = (sim.dungeon as { machinery?: unknown[] }).machinery?.length ?? 0;
+  if (s.traps.length !== sim.dungeon.traps.length + machines) return `${at}: ${s.traps.length} traps remembered`;
   for (const p of s.players) {
     if (new Set(p.boons).size !== p.boons.length) return `${at}: ${p.playerId} has the same boon twice`;
     if (p.offer && (p.offer.length < 1 || p.offer.length > 3)) return `${at}: ${p.playerId} was offered ${p.offer.length} boons`;

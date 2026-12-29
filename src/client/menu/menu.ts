@@ -250,6 +250,13 @@ export class Menu {
         const who = this.party.members.map((m) => `${m.name}, level ${m.level} ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
         page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
       }
+      if (!this.party) for (const realm of LEVELS) {
+        if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => {
+          const url = new URL(location.href);
+          url.searchParams.set('realm', String(realm.number));
+          location.assign(url.href);
+        });
+      }
       controls();
       page.append(
         classPicker(this.camp, this.trade),
@@ -288,7 +295,7 @@ export class Menu {
       page.classList.add('wide');
       page.append(
         el('h1', {}, won ? `Level ${this.level.number} cleared` : 'You have fallen'),
-        el('p', {}, won ? `${this.level.name} is yours, and the Flying Dutchman has gone down for good. ${CLASSES[settings.classId].name}, difficulty ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the dungeon's crew still ${this.left === 1 ? 'stands' : 'stand'}.`),
+        el('p', {}, won ? `${this.level.name} is yours. ${this.level.number === 2 ? 'King Dong' : 'The Flying Dutchman'} has fallen. ${CLASSES[settings.classId].name}, difficulty ${DIFFICULTIES[settings.difficulty].name}.` : `${this.left} of the ${this.level.number === 2 ? 'mine’s defenders' : 'dungeon’s crew'} still ${this.left === 1 ? 'stands' : 'stand'}.`),
       );
       const { found, all } = this.rooms;
       page.append(el('p', {}, `Rooms found: ${found} of ${all}.${this.writings ? ` Writings found: ${this.read.length} of ${this.writings}.` : ''}`));

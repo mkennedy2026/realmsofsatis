@@ -1,6 +1,7 @@
 node_modules/
 dist/
 tools/art/out/
+tools/audio/work/
 __pycache__/
 *.log
 saves/

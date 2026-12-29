@@ -46,8 +46,7 @@ coins you found come home with you.
 The mage steps out of the world where the others roll. The thin third bar shows when a
 ward or a kick is ready again.
 
-- **Parry.** Raise the shield just before a blow lands, when the rim of the warning
-  arc turns pale. It costs no stamina and leaves the attacker reeling.
+- **Parry.** Raise the shield just before a blow lands: watch the attacker's arm. It costs no stamina and leaves the attacker reeling.
 - **Heavy blow.** Slow, but it goes through the front of armour.
 - **Roll.** Nothing touches you in the middle of it.
 - **Flasks.** Three, on the middle difficulty, and no more than that can be carried until you buy room for them

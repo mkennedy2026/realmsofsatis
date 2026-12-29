@@ -174,6 +174,13 @@ export const SPOILS: Record<EnemyTypeId, SpoilsDef> = {
   twin: { chance: 1, luck: 1, least: 'uncommon' },
   thief: { chance: 1, luck: 2, least: 'uncommon' },
   dutchman: { chance: 1, luck: 1, count: 2, least: 'rare' },
+  deepminer: { chance: 0.32, luck: 0.3 },
+  magmahound: { chance: 0.24, luck: 0.3 },
+  crystalcrawler: { chance: 0.36, luck: 0.5 },
+  furnaceguard: { chance: 0.7, luck: 1 },
+  sentinelstone: { chance: 0.7, luck: 1 },
+  minerboss: { chance: 1, luck: 1.2, count: 2, least: 'uncommon' },
+  kingdong: { chance: 1, luck: 1.2, count: 2, least: 'rare' },
 };
 /** What is in a chest of arms. */
 export const CHEST_OF_ARMS: SpoilsDef = { chance: 1, luck: 1.2, count: 2, least: 'uncommon' };

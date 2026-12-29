@@ -38,12 +38,21 @@ export interface EnemyDef {
    * captain:  a boss who vanishes and appears behind you, with a ship's guns to call on.
    * caller:   a boss who keeps away, throws bones, and has the dead do the rest.
    * thief:    wants no part of it, and is gone if you are slow.
+   * sapper:   works in close, and lobs a blasting charge at whoever keeps away.
+   * hound:    lopes round you out of reach, and springs through you.
+   * burrower: keeps off and spits shards, and goes to ground when you get to it.
+   * sentinel: a statue until you are close, and then nothing turns it aside.
+   * delver:   a boss who comes up under your feet, and drills at you across the room.
+   * king:     a boss in three stages, the last of which has to be broken open.
    */
-  style: 'rush' | 'pack' | 'lurker' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain' | 'caller' | 'thief';
+  style: 'rush' | 'pack' | 'lurker' | 'skirmish' | 'heavy' | 'archer' | 'boss' | 'captain' | 'caller' | 'thief' | 'sapper' | 'hound' | 'burrower' | 'sentinel' | 'delver' | 'king';
   /** Another way of reaching someone who will not come near. */
   trick?: TrickDef;
   /** Has a health bar of its own, and never leaves its room. The way down opens when the one in the hall falls. */
   boss?: boolean;
+  /** What a boss is called besides his name, and how many seconds his entrance takes. */
+  epithet?: string;
+  intro?: number;
   /** Waits under water if it starts there. */
   lurks?: boolean;
   /** Not slowed by water. */
@@ -64,6 +73,8 @@ export interface TrickDef {
   wait: [number, number];
   /** Only if something has hurt it lately. */
   provoked?: boolean;
+  /** Done from where it stands guard, to someone who will not come. */
+  posted?: boolean;
 }
 
 const deg = Math.PI / 180;
@@ -73,6 +84,13 @@ const LEAP: AttackDef = { windup: 0.46, active: 0.44, recovery: 0.72, damage: 12
 const POUNCE: AttackDef = { ...LEAP, windup: 0.5, damage: 22, knockback: 6, blockCost: 32 };
 const HURL: AttackDef = { windup: 0.55, active: 0.08, recovery: 0.6, damage: 12, reach: 8, arc: 4 * deg, knockback: 3, poise: 0, blockCost: 14, ranged: 10.5 };
 const SHOULDER: AttackDef = { windup: 0.8, active: 0.85, recovery: 1, damage: 26, shape: 'charge', speed: 10.5, run: 0.8, reach: 0.2, arc: 0, knockback: 9, poise: 0, blockCost: 55, heavy: true, noParry: true };
+
+/** A magma hound springing clean through where you stand. */
+const SPRING: AttackDef = { ...LEAP, windup: 0.42, active: 0.4, recovery: 0.45, damage: 13, blockCost: 22, leaves: 'cinders' };
+
+/** A deep miner's blasting charge, and a furnace guard throwing its door open. */
+const LOB: AttackDef = { windup: 0.6, active: 0.08, recovery: 0.6, damage: 0, shape: 'cast', reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, leaves: 'charge' };
+const VENT: AttackDef = { windup: 0.9, active: 0.2, recovery: 1.5, damage: 0, shape: 'cast', reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, leaves: 'vent', opens: true };
 
 /** What a bolt does to a foe when a parry sends it back. */
 export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 45, reach: 0, arc: 0, knockback: 5, poise: 60, blockCost: 0 };
@@ -97,6 +115,22 @@ export const REAP = 0;
 export const FLING = 1;
 
 const TWIN_SWEEP: AttackDef = { windup: 0.7, active: 0.16, recovery: 0.8, damage: 26, reach: 1.9, arc: 170 * deg, knockback: 7, poise: 0, blockCost: 48, heavy: true };
+
+/** The Forgotten Miner's pick, and King Dong's hammer swung level. */
+const PICK_SWING: AttackDef = { windup: 0.6, active: 0.15, recovery: 0.6, damage: 22, reach: 2.1, arc: 160 * deg, knockback: 6, poise: 0, blockCost: 36, heavy: true };
+/** Run at you with the drill held out in front of him. */
+const DRILL_RUN: AttackDef = { windup: 0.95, active: 1.5, recovery: 0.9, damage: 30, shape: 'charge', speed: 8.2, reach: 0.35, arc: 0, knockback: 11, poise: 0, blockCost: 70, heavy: true, noParry: true };
+/** The hammer brought down for its ring, and brought down to split the floor. */
+const KING_POUND: AttackDef = { windup: 1.1, active: 0.12, recovery: 1.1, damage: 40, shape: 'slam', ahead: 2, reach: 1.8, arc: 0, knockback: 10, poise: 0, blockCost: 200, heavy: true, noParry: true };
+const KING_RIFT: AttackDef = { ...KING_POUND, windup: 0.95, recovery: 1.3, damage: 26, reach: 1.4 };
+/** Indexes into King Dong's moves. */
+export const SWING = 0;
+export const POUND = 1;
+export const RIFT = 2;
+/** Indexes into the miner's moves. */
+export const PICK = 0;
+export const DRILL = 1;
+const KING_SWING: AttackDef = { windup: 0.8, active: 0.18, recovery: 0.8, damage: 30, reach: 2.6, arc: 190 * deg, knockback: 9, poise: 0, blockCost: 52, heavy: true };
 
 /** Indexes into the warlord's moves. */
 export const SWEEP = 0;
@@ -266,6 +300,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     turnRate: 2.8,
     style: 'heavy',
     boss: true,
+    epithet: 'Two Blades, One Oath',
+    intro: 3.2,
     heft: 0.2,
   },
   bonecaller: {
@@ -288,6 +324,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     turnRate: 4,
     style: 'caller',
     boss: true,
+    epithet: 'Shepherd of the Restless Dead',
+    intro: 3.4,
     seaborn: true,
     heft: 0.25,
   },
@@ -311,6 +349,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     turnRate: 3,
     style: 'captain',
     boss: true,
+    epithet: 'Captain of the Drowned',
+    intro: 3.8,
     seaborn: true,
     heft: 0.15,
   },
@@ -334,9 +374,158 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     turnRate: 2.7,
     style: 'boss',
     boss: true,
+    epithet: 'Breaker of Shields',
+    intro: 3,
     heft: 0.12,
+  },
+  deepminer: {
+    id: 'deepminer',
+    name: 'Deep Miner',
+    maxHp: 74,
+    speed: 2.8,
+    radius: 0.33,
+    sight: 8,
+    attack: { windup: 0.46, active: 0.12, recovery: 0.48, damage: 15, reach: 1.4, arc: 80 * deg, knockback: 4, poise: 0, blockCost: 24 },
+    trick: { move: 1, from: 3.6, to: 8, odds: 0.5, wait: [4, 7] },
+    weapon: 'axe',
+    cooldown: [0.8, 1.7],
+    poise: 70,
+    stagger: 0.35,
+    parryStagger: 1.3,
+    lunge: 2.4,
+    creep: 0.5,
+    frontArmor: 0,
+    turnRate: 5.5,
+    style: 'sapper',
+  },
+  magmahound: {
+    id: 'magmahound',
+    name: 'Magma Hound',
+    maxHp: 52,
+    speed: 4.1,
+    radius: 0.34,
+    sight: 9.5,
+    attack: { windup: 0.34, active: 0.1, recovery: 0.42, damage: 11, reach: 1.15, arc: 70 * deg, knockback: 3, poise: 0, blockCost: 16 },
+    trick: { move: 1, from: 2.4, to: 6, odds: 0.75, wait: [2.4, 4.2] },
+    weapon: 'jaws',
+    cooldown: [0.9, 1.7],
+    poise: 45,
+    stagger: 0.4,
+    parryStagger: 1.3,
+    lunge: 3.4,
+    creep: 0.8,
+    frontArmor: 0,
+    turnRate: 7,
+    style: 'hound',
+  },
+  crystalcrawler: {
+    id: 'crystalcrawler',
+    name: 'Crystal Crawler',
+    maxHp: 60,
+    speed: 2.6,
+    radius: 0.36,
+    sight: 9,
+    attack: { windup: 0.7, active: 0.08, recovery: 0.8, damage: 10, reach: 8.5, arc: 4 * deg, knockback: 2.5, poise: 0, blockCost: 12, ranged: 9.5, fan: 3 },
+    weapon: 'jaws',
+    cooldown: [0.9, 1.7],
+    poise: 50,
+    stagger: 0.45,
+    parryStagger: 1.2,
+    lunge: 0,
+    creep: 0,
+    frontArmor: 0.25,
+    turnRate: 4,
+    style: 'burrower',
+  },
+  furnaceguard: {
+    id: 'furnaceguard',
+    name: 'Furnace Guard',
+    maxHp: 165,
+    speed: 1.8,
+    radius: 0.44,
+    sight: 8,
+    attack: { windup: 0.8, active: 0.16, recovery: 0.95, damage: 28, reach: 1.8, arc: 150 * deg, knockback: 7, poise: 0, blockCost: 52, heavy: true },
+    trick: { move: 1, from: 2.4, to: 7, odds: 0.6, wait: [5, 8], posted: true },
+    weapon: 'greatsword',
+    cooldown: [0.8, 1.5],
+    poise: 105,
+    stagger: 0.55,
+    parryStagger: 1.5,
+    lunge: 3.8,
+    creep: 0.8,
+    frontArmor: 0.5,
+    turnRate: 2.5,
+    style: 'heavy',
+  },
+  sentinelstone: {
+    id: 'sentinelstone',
+    name: 'Stone Sentinel',
+    maxHp: 180,
+    speed: 1.6,
+    radius: 0.46,
+    sight: 3.8,
+    attack: { windup: 0.95, active: 0.12, recovery: 1.1, damage: 26, shape: 'slam', ahead: 1.1, reach: 1.45, arc: 0, knockback: 8, poise: 0, blockCost: 70, heavy: true, noParry: true, leaves: 'shock' },
+    weapon: 'greatsword',
+    cooldown: [0.9, 1.7],
+    poise: 140,
+    stagger: 0.6,
+    parryStagger: 1.4,
+    lunge: 0,
+    creep: 0.3,
+    frontArmor: 0.2,
+    turnRate: 2.2,
+    style: 'sentinel',
+    heft: 0.1,
+  },
+  minerboss: {
+    id: 'minerboss',
+    name: 'The Forgotten Miner',
+    maxHp: 920,
+    speed: 2.5,
+    radius: 0.5,
+    sight: 14,
+    attack: PICK_SWING,
+    moves: [PICK_SWING, DRILL_RUN],
+    weapon: 'greatsword',
+    cooldown: [0.8, 1.5],
+    poise: 180,
+    stagger: 0.8,
+    parryStagger: 1.5,
+    lunge: 3.2,
+    creep: 0.9,
+    frontArmor: 0.1,
+    turnRate: 3,
+    style: 'delver',
+    boss: true,
+    epithet: 'Last of the Lost Shift',
+    intro: 3.6,
+    heft: 0.15,
+  },
+  kingdong: {
+    id: 'kingdong',
+    name: 'King Dong',
+    maxHp: 1200,
+    speed: 2,
+    radius: 0.62,
+    sight: 14,
+    attack: KING_SWING,
+    moves: [KING_SWING, KING_POUND, KING_RIFT],
+    weapon: 'greatsword',
+    cooldown: [0.8, 1.5],
+    poise: 230,
+    stagger: 0.8,
+    parryStagger: 1.4,
+    lunge: 2.8,
+    creep: 0.8,
+    frontArmor: 0.15,
+    turnRate: 2.6,
+    style: 'king',
+    boss: true,
+    epithet: 'Lord Under the Mountain',
+    intro: 4.4,
+    heft: 0.06,
   },
 };
 
 // The second way each of them has of reaching you. The first is always `attack`.
-for (const [id, other] of [['skeleton', LEAP], ['mimic', POUNCE], ['bandit', HURL], ['armored', SHOULDER]] as const) ENEMIES[id].moves = [ENEMIES[id].attack, other];
+for (const [id, other] of [['skeleton', LEAP], ['mimic', POUNCE], ['bandit', HURL], ['armored', SHOULDER], ['magmahound', SPRING], ['deepminer', LOB], ['furnaceguard', VENT]] as const) ENEMIES[id].moves = [ENEMIES[id].attack, other];

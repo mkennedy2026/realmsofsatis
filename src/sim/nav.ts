@@ -45,6 +45,7 @@ export class Nav {
         this.walkable[y * this.w + x] = blocked ? 0 : 1;
       }
     }
+    for (const tile of map.moving?.avoid ?? []) this.walkable[tile] = 0;
   }
 
   private open(x: number, y: number): boolean {
@@ -86,6 +87,13 @@ export class Nav {
     this.survey();
     const field = this.field(Math.floor(y) * this.w + Math.floor(x));
     return (px, py) => field[Math.floor(py) * this.w + Math.floor(px)];
+  }
+
+  /** Whether there is any way on foot from a to b, as the doors stand. */
+  reachable(ax: number, ay: number, bx: number, by: number): boolean {
+    const at = this.steps(bx, by);
+    // Hard by a prop one may stand on a tile that is not walked through: the ones beside it will do.
+    return at(ax, ay) >= 0 || STEPS.some(([dx, dy]) => this.open(Math.floor(ax) + dx, Math.floor(ay) + dy) && at(ax + dx, ay + dy) >= 0);
   }
 
   /** Can a body walk the straight line without meeting a wall or a prop? */

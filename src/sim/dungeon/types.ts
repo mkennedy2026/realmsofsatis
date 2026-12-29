@@ -226,6 +226,8 @@ export interface NoteSpot {
 }
 
 export interface Dungeon {
+  /** Absent on original keep layouts. */
+  realm?: 'depths';
   /** Building the same level from the same seed gives this same map. */
   seed: number;
   width: number;

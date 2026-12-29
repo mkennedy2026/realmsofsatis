@@ -1,7 +1,9 @@
 /**
- * Every sound in the game, built from arithmetic: ringing modes for metal and
- * bone, filtered noise for cloth, blades and wind, formants for voices. Pure
- * functions that return samples, so they can be tested without a browser.
+ * Sounds built from arithmetic: ringing modes for metal and bone, filtered noise
+ * for cloth, blades and wind, formants for voices. Pure functions that return
+ * samples, so they can be tested without a browser. Swings, footsteps, gear and
+ * the ambience are heard as they are here. The rest stand in for a recording
+ * (see bank.ts) until it has come, or if it never does.
  */
 
 export const RATE = 32000;
@@ -191,9 +193,10 @@ function grains(seconds: number, count: number, seed: number, low: number, high:
 function boot(seconds: number, seed: number, heel: number, toe: number, weight: number): Samples {
   return mix(
     seconds,
-    [thump(0.09, 130, 68, 0.05), weight],
-    [burst(0.07, seed, 'low', heel, 0.04), 0.9],
-    [burst(0.08, seed + 17, 'low', toe, 0.05), 0.55, 0.05 + (seed % 3) * 0.008],
+    [thump(0.125, 142 + seed % 7 * 4, 66, 0.064), weight],
+    [burst(0.085, seed, 'low', heel, 0.045), 0.93],
+    [burst(0.093, seed + 17, 'low', toe, 0.048), 0.52, 0.036 + (seed % 4) * 0.006],
+    [shape(filter(noise(0.115, seed + 220), 'band', toe * 0.68, 1.1), swell(0.026, 0.115)), 0.19, 0.072],
   );
 }
 
@@ -273,6 +276,20 @@ const WRITTEN = {
   die_bandit: fallOf(MAN, 0.55),
   hurt_crossbow: hurtBy(THIN),
   die_crossbow: fallOf(THIN, 0.5, (s) => [[rattle(0.3, 4, s + 470, 300, 900, 0.05, 1), 0.5, 0.5]]),
+  hurt_deepminer: hurtBy(DEEP, (s) => [[harness(s, 560, 0.2), 0.28]]),
+  die_deepminer: fallOf(DEEP, 0.6, (s) => [[rattle(0.4, 8, s + 660, 270, 950, 0.05, 1), 0.6, 0.4]]),
+  hurt_magmahound: hurtBy({ ...QUICK, pitch: 139 }),
+  die_magmahound: fallOf({ ...QUICK, pitch: 129 }, 0.52, (s) => [[grains(0.45, 24, s + 680, 1100, 4300, 0.03), 0.5, 0.2]]),
+  hurt_crystalcrawler: hurtBy(THIN, (s) => [[harness(s, 1410, 0.25), 0.65]]),
+  die_crystalcrawler: fallOf(THIN, 0.42, (s) => [[rattle(0.55, 18, s + 690, 1200, 4900, 0.08, 1.2), 0.9, 0.15]]),
+  hurt_furnaceguard: hurtBy(DEEP, (s) => [[harness(s, 385, 0.26), 0.6]]),
+  die_furnaceguard: fallOf(DEEP, 0.74, (s) => [[harness(s, 215, 0.7), 0.8, 0.55]]),
+  hurt_sentinelstone: hurtBy({ ...DEEP, pitch: 75 }, (s) => [[rattle(0.23, 6, s + 720, 100, 340, 0.05, 1), 0.8]]),
+  die_sentinelstone: fallOf({ ...DEEP, pitch: 70 }, 0.8, (s) => [[rattle(0.8, 23, s + 730, 110, 610, 0.1, 1), 1, 0.35]]),
+  hurt_minerboss: hurtBy({ ...DEEP, pitch: 90 }, (s) => [[harness(s, 490, 0.35), 0.54]]),
+  die_minerboss: fallOf({ ...DEEP, pitch: 88 }, 1, (s) => [[harness(s, 320, 0.8), 0.85, 0.6]]),
+  hurt_kingdong: hurtBy({ ...DEEP, pitch: 72 }, (s) => [[harness(s, 190, 0.34), 0.65]]),
+  die_kingdong: fallOf({ ...DEEP, pitch: 67 }, 1.25, (s) => [[thump(0.7, 105, 36, 0.6), 1, 0.88], [harness(s, 180, 0.85), 0.72, 0.93]]),
   hurt_sailor: hurtBy(DEEP),
   die_sailor: fallOf(DEEP, 0.65, (s) => [[gurgle(s, 0.4), 0.5, 0.35]]),
   hurt_thief: hurtBy(QUICK),
@@ -305,7 +322,10 @@ const WRITTEN = {
   /** A barrel or a box bursting: the boards crack and the pieces fall. */
   smash: [0, 1, 2].map((s) => () => finish(mix(0.9, [burst(0.05, s + 530, 'low', 3200, 0.025), 0.9], [modes(0.3, [[138 + s * 13, 1, 0.14], [305, 0.6, 0.09]]), 1], [grains(0.3, 26, s + 533, 500, 2600, 0.022), 0.9], [rattle(0.8, 9, s + 536, 240, 760, 0.07, 1), 0.55, 0.08]), 0.7)),
 
-  // The blow drawn back and ready: nothing rings. A glove creaks tight on the grip and the weight settles.
+  // The local attacker's two-note release cue, above the quieter spatial weapon sounds.
+  chargeReady: [0, 1, 2].map((i) => () => finish(mix(0.31,
+    [modes(0.16, [[784, 1, 0.048], [1568, 0.21, 0.023]]), 0.8],
+    [modes(0.25, [[1175, 1, 0.078], [2350, 0.19, 0.04]]), 1, 0.042 + i * 0.003]), 0.45)),
   chargedSword: [0, 1, 2].map((s) => () => finish(mix(0.42, [shape(filter(noise(0.26, s + 540), 'band', (t) => 420 + 380 * t + 90 * Math.sin(t * 190), 4), swell(0.1, 0.26)), 1], [thump(0.14, 105, 62, 0.09), 0.8, 0.2], [burst(0.03, s + 543, 'low', 1300, 0.015), 0.35, 0.2]), 0.34)),
   chargedMace: [0, 1, 2].map((s) => () => finish(mix(0.45, [shape(filter(noise(0.3, s + 550), 'band', (t) => 300 + 260 * t + 70 * Math.sin(t * 160), 4), swell(0.12, 0.3)), 1], [thump(0.2, 88, 46, 0.14), 1, 0.22], [grains(0.1, 5, s + 553, 1400, 2600, 0.012), 0.2, 0.22]), 0.36)),
   chargedBow: [0, 1, 2].map((s) => () => finish(mix(0.5, [shape(filter(noise(0.4, s + 560), 'band', (t) => 260 + 420 * t + 110 * Math.sin(t * 95 + s), 9), swell(0.2, 0.4)), 1], [rattle(0.3, 5, s + 563, 380, 700, 0.02, 0.8), 0.25, 0.1]), 0.3)),
@@ -334,9 +354,18 @@ const WRITTEN = {
   parry: [0, 1, 2].map((s) => () => finish(mix(0.7, [plate(0.6, 470 + s * 43, 0.34), 1], [plate(0.3, 1130 + s * 61, 0.15), 0.45, 0.006], [burst(0.03, 8 + s, 'high', 2200, 0.016), 0.9], [thump(0.16, 210, 90, 0.1), 0.7], [shape(filter(noise(0.22, 640 + s), 'band', (t) => 2600 - 5200 * t, 5), swell(0.02, 0.22)), 0.3, 0.03]), 0.8)),
   hurt: [0, 1].map((s) => () => finish(shape(voice(0.26, (t) => 142 - s * 14 - t * 130, [620, 1080, 2400], 0.5, 0.5, 11 + s), swell(0.015, 0.26, 1.2)), 0.5)),
   dieBones: [() => finish(mix(1.1, [rattle(1.05, 26, 31, 600, 2300, 0.045, 1.5), 1], [thump(0.2, 210, 90, 0.12), 0.6, 0.12]), 0.62)],
-  stepStone: [1, 2, 3, 4, 5].map((s) => () => finish(mix(0.17, [boot(0.16, s, 1300 + s * 110, 1900, 0.8), 1], [grains(0.1, 3, s + 130, 2200, 3600, 0.012), 0.12, 0.05]), 0.25)),
-  stepWood: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [modes(0.17, [[118 + s * 11, 1, 0.11], [236 + s * 7, 0.45, 0.07], [410, 0.16, 0.04]]), 1], [boot(0.16, s + 4, 900, 1400, 0.3), 0.7]), 0.27)),
-  stepEarth: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [boot(0.18, s + 8, 480, 650, 0.6), 1], [grains(0.14, 14, s + 140, 900, 2600, 0.01), 0.2, 0.02]), 0.24)),
+  stepStone: [1, 2, 3, 4, 5, 6, 7, 8].map((s) => () => finish(mix(0.29,
+    [boot(0.22, s, 1150 + s * 64, 1750, 0.68), 1],
+    [modes(0.22, [[370 + s * 8, 1, 0.04], [810, 0.28, 0.025]]), 0.15, 0.006],
+    [grains(0.12, 5, s + 130, 1650, 3400, 0.012), 0.15, 0.067]), 0.24)),
+  stepWood: [1, 2, 3, 4, 5, 6, 7, 8].map((s) => () => finish(mix(0.32,
+    [modes(0.27, [[102 + s * 4, 1, 0.085], [211 + s * 6, 0.45, 0.06], [380, 0.18, 0.04]]), 0.36, 0.005],
+    [boot(0.24, s + 11, 920, 1470, 0.46), 1],
+    [burst(0.13, s + 60, 'band', 570 + s * 29, 0.075, 3), 0.16, 0.076]), 0.245)),
+  stepEarth: [1, 2, 3, 4, 5, 6, 7, 8].map((s) => () => finish(mix(0.29,
+    [boot(0.22, s + 22, 530, 790, 0.49), 1],
+    [grains(0.18, 23, s + 140, 610, 3200, 0.017), 0.32, 0.025],
+    [burst(0.14, s + 81, 'band', 740, 0.07, 0.75), 0.24, 0.062]), 0.21)),
   stepBone: [1, 2, 3].map((s) => () => finish(rattle(0.13, 3, s + 50, 900, 1900, 0.03, 1), 0.13)),
   /** Over the boots: what each of the four wears, heard as they walk. */
   gearKnight: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [grains(0.14, 16, s + 150, 3000, 6200, 0.012), 1], [burst(0.05, s + 154, 'band', 1100, 0.03, 1.5), 0.25]), 0.14)),
@@ -344,13 +373,19 @@ const WRITTEN = {
   gearMage: [1, 2, 3, 4].map((s) => () => finish(shape(filter(noise(0.22, s + 170), 'band', (t) => 650 + s * 60 + t * 1800, 0.9), swell(0.07, 0.22)), 0.12)),
   gearArcher: [1, 2, 3, 4].map((s) => () => finish(mix(0.2, [shape(filter(noise(0.14, s + 180), 'band', 480 + s * 45, 4), (t) => swell(0.03, 0.14)(t) * (0.55 + 0.45 * Math.sin(t * 310))), 1], [rattle(0.09, 2, s + 184, 520, 820, 0.025, 1), 0.3, 0.07]), 0.11)),
   stepHeavy: [1, 2, 3].map((s) => () => finish(mix(0.32, [thump(0.26, 118, 50, 0.18), 1], [burst(0.12, s + 60, 'low', 900, 0.07), 0.6], [rattle(0.28, 4, s + 60, 1100, 2900, 0.07, 1), 0.2]), 0.42)),
-  roll: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(filter(noise(0.42, s + 65), 'low', 1300), 'band', 520, 1), swell(0.09, 0.42, 1.3)), 1], [thump(0.2, 140, 62, 0.14), 0.45, 0.16], [rattle(0.42, 7, s + 66, 1500, 3400, 0.05, 1), 0.16]), 0.42)),
+  roll: [1, 2].map((s) => () => finish(mix(0.5, [shape(filter(filter(noise(0.42, s + 65), 'low', 1300), 'band', 520, 1), swell(0.09, 0.42, 1.3)), 1], [thump(0.2, 140, 62, 0.14), 0.45, 0.16]), 0.42)),
   drink: [() => finish(mix(1, [thump(0.07, 900, 420, 0.05), 0.35], ...[0.24, 0.44, 0.63].map((at, i): [Samples, number, number] => [shape(filter(thump(0.13, 250 - i * 14, 470, 0.12), 'low', 900), (t) => Math.min(1, t / 0.02)), 0.9, at]), [burst(0.6, 88, 'band', 700, 0.5, 1), 0.12, 0.2]), 0.42)],
   heal: [() => finish(mix(1.3, [bell(1.2, 392), 0.6], [bell(1.2, 588), 0.4, 0.07]), 0.22)],
   swingBig: [1, 2].map((s) => () => finish(mix(0.4, [swoosh(0.36, 240, 1250, s + 80), 1], [shape(voice(0.2, (t) => 150 - t * 120, [600, 1040, 2300], 0.6, 0.5, 83 + s), swell(0.02, 0.2)), 0.35]), 0.62)),
   aim: [() => finish(mix(0.3, [rattle(0.2, 3, 91, 1300, 2100, 0.03, 1), 0.7], [shape(filter(noise(0.28, 92), 'band', (t) => 500 + t * 900, 6), swell(0.12, 0.28)), 0.5]), 0.26)],
   shot: [1, 2].map((s) => () => finish(mix(0.4, [modes(0.34, [[146 + s * 6, 1, 0.16], [293, 0.6, 0.11], [441, 0.35, 0.08], [760, 0.2, 0.05]]), 1], [burst(0.05, 93 + s, 'low', 2600, 0.03), 0.9], [swoosh(0.3, 700, 1700, 95 + s), 0.5, 0.03]), 0.6)),
   boltStopped: [1, 2].map((s) => () => finish(mix(0.24, [modes(0.2, [[310 + s * 24, 1, 0.09], [690, 0.4, 0.06]]), 1], [burst(0.05, 97 + s, 'low', 3000, 0.03), 0.8], [steel(0.2, 900, 0.12, 0.4), 0.15]), 0.4)),
+  /** What is only heard if its recording cannot be had (see bank.ts): the same event, put together from the rest. */
+  boneStopped: [1, 2, 3].map((s) => () => finish(rattle(0.13, 3, s + 50, 900, 1900, 0.03, 1), 0.2)),
+  boneRise: [0, 1, 2].map((s) => () => finish(mix(1.1, [shape(filter(noise(0.8, s + 800), 'low', (t) => 260 + 500 * t), swell(0.3, 0.8)), 1], [clatter(s + 12, 18, 0.9, 420), 0.6, 0.1]), 0.42)),
+  alertBeast: [0, 1, 2].map((s) => () => finish(shape(voice(0.55, (t) => 84 + s * 5 + 20 * Math.sin(t * 7), [430, 880, 2100], 0.9, 1.4, 810 + s), swell(0.07, 0.55)), 0.4)),
+  hitStone: [0, 1, 2, 3].map((s) => () => finish(mix(0.45, [thump(0.18, 170 + s * 9, 70, 0.1), 1], [burst(0.09, s + 820, 'low', 1900, 0.05), 0.8], [grains(0.3, 14, s + 824, 600, 2600, 0.018), 0.5, 0.02]), 0.62)),
+  entrance: [0, 1, 2].map((s) => () => finish(mix(4, [bell(4, 198), 0.9], [shape(voice(1.6, (t) => 63 + 22 * Math.sin(Math.min(1, t / 0.6) * Math.PI * 0.6) - t * 11, [370, 750, 1800], 0.75, 1.3, 830 + s), swell(0.14, 1.6, 1)), 1.1, 0.1], [thump(1.4, 62, 34, 1.1), 0.4, 0.1]), 0.75)),
   slam: [() => finish(mix(1.3, [thump(1.1, 118, 31, 0.8), 1.3], [burst(0.6, 101, 'low', (t) => 900 * Math.exp(-t * 7) + 90, 0.4), 1], [rattle(1.1, 16, 102, 250, 900, 0.05, 1.9), 0.28, 0.06]), 0.9)],
   crash: [() => finish(mix(1.2, [thump(0.7, 150, 40, 0.5), 1.1], [steel(1, 205, 0.5, 0.7), 0.6], [burst(0.4, 103, 'low', 1500, 0.24), 0.8], [rattle(1, 14, 104, 300, 1400, 0.06, 1.6), 0.4, 0.04]), 0.88)],
   roar: [() => finish(mix(1.5, [shape(voice(1.4, (t) => 74 + 26 * Math.sin(Math.min(1, t / 0.5) * Math.PI * 0.6) - t * 14, [430, 880, 2100], 0.75, 1.3, 105), swell(0.12, 1.4, 1)), 1], [thump(1.2, 70, 38, 1), 0.4]).map((v) => Math.tanh(v * 1.6)), 0.85)],
@@ -360,7 +395,11 @@ const WRITTEN = {
   clear: [() => finish(mix(3, [bell(3, 196), 1], [bell(3, 294), 0.35, 0.02]), 0.4)],
   victory: [() => finish(mix(6, [bell(4, 196), 0.9], [bell(4, 247), 0.6, 0.55], [bell(4.5, 294), 0.7, 1.1], [bell(4, 392), 0.6, 1.75], [bell(4, 98), 0.6, 1.75]), 0.5)],
   defeat: [() => finish(mix(4.5, [bell(4.5, 82), 1], [bell(4, 97), 0.5, 0.05], [burst(2, 81, 'low', 130, 1.8), 1.2]), 0.55)],
-  stepWater: [1, 2, 3].map((s) => () => finish(mix(0.32, [burst(0.26, s + 110, 'band', (t) => 700 + 900 * Math.exp(-t * 14), 0.2, 1), 1], [shape(filter(thump(0.12, 260 + s * 30, 520, 0.1), 'low', 1100), (t) => Math.min(1, t / 0.015)), 0.5, 0.04], [burst(0.1, s + 114, 'low', 420, 0.07), 0.8]), 0.3)),
+  stepWater: [1, 2, 3, 4, 5, 6, 7, 8].map((s) => () => finish(mix(0.38,
+    [burst(0.29, s + 110, 'band', (t) => 620 + 1250 * Math.exp(-t * 15), 0.14, 0.85), 0.95],
+    [thump(0.12, 130 + s * 4, 64, 0.065), 0.42],
+    [grains(0.24, 16 + s, s + 190, 1350, 5300, 0.014), 0.26, 0.05],
+    [burst(0.17, s + 114, 'low', 540, 0.08), 0.64, 0.065]), 0.265)),
   chestOpen: [() => finish(mix(1.3, [modes(0.12, [[620, 1, 0.05], [1370, 0.6, 0.04], [2300, 0.3, 0.03]]), 0.7], [shape(filter(noise(0.7, 120), 'band', (t) => 330 + 260 * Math.sin(t * 5) + 60 * Math.sin(t * 57), 9), swell(0.2, 0.7)), 1.6, 0.08], [thump(0.24, 190, 74, 0.16), 0.8, 0.72], [modes(0.3, [[172, 1, 0.12], [318, 0.5, 0.08]]), 0.6, 0.72]), 0.5)],
   fragment: [() => finish(mix(2.4, [steel(2.2, 660, 1.9, 0.5), 0.5, 0.35], [bell(2, 440), 0.8, 0.35], [bell(2, 660), 0.6, 0.55], [rattle(0.2, 4, 121, 1800, 3600, 0.06, 1), 0.4, 0.3]), 0.42)],
   boon: [() => finish(mix(2.2, [bell(2, 294), 0.7], [bell(2, 440), 0.5, 0.12], [bell(2, 587), 0.4, 0.24]), 0.36)],

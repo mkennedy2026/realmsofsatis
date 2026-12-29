@@ -13,6 +13,11 @@ import type { Actor, Element, EnemyState, Entity, How, PlayerState, SimEvent } f
 const GRUDGE = 6;
 /** What an archer calls a long shot, in metres. */
 const FAR = 7;
+/** How much of any harm gets through to a foe while a boss is making his entrance. */
+const UNREADY = 0.1;
+/** And to a boss whose core is alight, or has just been put out. */
+const MOLTEN = 0.2;
+const OPENED = 1.5;
 
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
@@ -56,8 +61,11 @@ export function anchorAt(e: Actor, def: AttackDef, t: number): { x: number; y: n
   return { x: e.x + Math.cos(e.facing) * out, y: e.y + Math.sin(e.facing) * out };
 }
 
-/** Mid-roll, blows pass over. */
-export function untouchable(e: Entity): boolean {
+/** Not to be hurt by anything just now: out of the way of it, or looking on while a boss makes his entrance. */
+export const untouchable = (e: Entity): boolean => evading(e) || (e.kind === 'player' && e.cover === 0);
+
+/** Mid-roll, blows pass over, and bodies pass one another. */
+export function evading(e: Entity): boolean {
   if (hidden(e)) return true;
   if (e.kind !== 'player') return false;
   if (e.action === 'ability') {
@@ -113,7 +121,7 @@ export function harm(target: EnemyState, amount: number, by: number, element: El
 
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }): void {
   if (target.kind === 'player') amount *= kitOf(target).taken * target.cover * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
-  else if (target.warded) amount *= 0.5;
+  else amount *= (target.warded ? 0.5 : 1) * (target.intro > 0 ? UNREADY : 1) * (target.molten ? MOLTEN : target.exposed > 0 ? OPENED : 1);
   const damage = Math.max(1, Math.round(amount));
   target.hp = Math.max(0, target.hp - damage);
   events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored, ...more });
@@ -154,6 +162,12 @@ function empowered(damage: number, p: PlayerState, target: EnemyState, how: How,
     p.roused = 0;
   }
   return damage;
+}
+
+/** Whether a foe has just done something that leaves its armour open. */
+function standsOpen(e: EnemyState): boolean {
+  const def = attackOf(e);
+  return e.action === 'attack' && !!def.opens && attackPhase(def, e.actionTime).phase === 'recovery';
 }
 
 /** Applies one landed blow. A bolt, a blast or a skill brings its own numbers and heading, and parrying it does not stagger the archer. */
@@ -200,7 +214,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   const enemy = ENEMIES[target.type];
   // Armour only protects the front, so it pays to get round an armoured foe.
   const fromFront = Math.abs(angleDiff(dir + Math.PI, target.facing)) <= Math.PI / 3;
-  const armored = enemy.frontArmor > 0 && fromFront && !def.pierce && target.action !== 'stagger';
+  const armored = enemy.frontArmor > 0 && fromFront && !def.pierce && target.action !== 'stagger' && !standsOpen(target);
   knock(target, dir, def.knockback * (enemy.heft ?? (enemy.frontArmor > 0 ? 0.3 : 1)));
   if (target.targetId === null) {
     target.targetId = attacker.id;
@@ -230,7 +244,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   }
   const mastered = (id: SkillId): boolean => attacker.kind === 'player' && how === 'heavy' && knows(attacker, id);
   target.poise += def.poise * (mastered('k_challenge') ? 1.25 : 1) * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);
-  if (target.poise >= enemy.poise && target.action !== 'roar') {
+  if (target.poise >= enemy.poise && target.action !== 'roar' && target.intro <= 0 && target.exposed <= 0) {
     target.poise = 0;
     stagger(target, enemy.stagger * (mastered('p_ringing') ? 1.4 : 1));
   }

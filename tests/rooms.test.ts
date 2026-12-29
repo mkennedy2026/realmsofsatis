@@ -173,11 +173,12 @@ describe('the merchant', () => {
 });
 
 describe('coins', () => {
-  it('come from everything that dies, the same to each of the party', () => {
+  it('go to the killer even when another player is nearer', () => {
     const s = arena({ foes: [['armored', 20, 13]], still: true });
-    const other = s.sim.addPlayer('p2');
-    kill(s, s.foes[0]);
-    expect([s.me.coins, other.coins]).toEqual([PURSE.armored, PURSE.armored]);
+    const other = Object.assign(s.sim.addPlayer('p2'), { x: 20.9, y: 13 });
+    const events = kill(s, s.foes[0]);
+    expect([s.me.coins, other.coins]).toEqual([PURSE.armored, 0]);
+    expect(only(events, 'coins')).toMatchObject([{ actorId: s.me.id, amount: PURSE.armored }]);
   });
 
   it('are worth more from an elite, and in a gilded room', () => {

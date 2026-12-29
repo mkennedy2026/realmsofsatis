@@ -2,15 +2,16 @@
 import type { CollisionMap } from './collision';
 import { CHEST_COINS, CURSED_COINS, ELITE_PURSE, PURSE } from './data/coins';
 import { CURSED_FOR, CURSE_IDS } from './data/hazards';
-import { BAG, dropNear, lootChest, pickUp } from './gear';
+import { BAG, dropNear, lairBoss, lootChest, pickUp } from './gear';
 import { knows } from './build';
-import { leavePhial } from './phials';
+import { leavePhial, sharePhial } from './phials';
 import { kitOf } from './items';
 import type { Barrier, ChestSpot, Dungeon, NoteSpot, PuzzleSpot, Prop } from './dungeon/types';
-import { angleDiff, clamp, dist, nextRandom } from './math';
-import { decide, offer } from './offers';
+import { angleDiff, clamp, dist, nextRandom, type Vec } from './math';
+import { decide, owe, settle } from './offers';
 import { HANDLED, handle, soundNear } from './puzzles';
 import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
+import { isValve, pullValve } from './valves';
 import type { Chest, Drop, EnemyState, EnemyTypeId, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
@@ -111,7 +112,7 @@ function smash(met: (x: number, y: number, r: number) => boolean, by: number, ct
     const coins = found === 'coins' ? 5 + Math.floor(nextRandom(dice) * 6) : 0;
     state.fortune = dice.rng;
     events.push({ type: 'smashed', actorId: by, prop: i, x: prop.x, y: prop.y, found });
-    if (coins) pay(state, coins, { id: -1, x: prop.x, y: prop.y }, events);
+    if (coins) payOne(state, coins, prop, events, by);
     if (found === 'flask') leavePhial(state, prop.x, prop.y);
     updateOpenings(state, ctx.map);
   });
@@ -136,7 +137,7 @@ export function inReach(state: WorldState, d: Dungeon, p: PlayerState): { chest:
   }
   const near = thingNear(state, p, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
   const nearest = near ? Math.max(0, near.gap) : chest ? Math.max(0, best - CHEST_RADIUS) : REACH;
-  const drop = full && (chest || near) ? null : dropNear(state, x, y, nearest);
+  const drop = full && (chest || near) ? null : dropNear(state, p, nearest);
   if (drop) return { drop };
   if (near) return { thing: near.t };
   if (chest) return { chest };
@@ -158,14 +159,27 @@ export function heldShut(state: WorldState, d: Dungeon, chest: Chest): 'shut' | 
 }
 
 /** Coins for everyone still on their feet. */
-function pay(state: WorldState, amount: number, from: { id: number; x: number; y: number }, events: SimEvent[]): void {
+function payParty(state: WorldState, amount: number, from: Vec, events: SimEvent[]): void {
   for (const p of state.players) if (p.action !== 'dead') p.coins += amount;
-  events.push({ type: 'coins', actorId: from.id, amount, x: from.x, y: from.y });
+  events.push({ type: 'coins', actorId: -1, amount, x: from.x, y: from.y });
+}
+
+/** Credit the killer or breaker, including a servant's master. Unclaimed purses go to the nearest survivor. */
+function payOne(state: WorldState, amount: number, from: Vec, events: SimEvent[], by: number): void {
+  const up = state.players.filter((p) => p.action !== 'dead');
+  const gap = (p: PlayerState) => dist(p.x, p.y, from.x, from.y);
+  const owner = state.servants.find((e) => e.id === by)?.owner ?? by;
+  const who = up.find((p) => p.id === owner) ?? up.sort((a, b) => gap(a) - gap(b))[0];
+  if (!who) return;
+  who.coins += amount;
+  events.push({ type: 'coins', actorId: who.id, amount, x: from.x, y: from.y });
 }
 
 /** What a fallen foe had on it. */
-export function rob(state: WorldState, d: Dungeon, foe: EnemyState, events: SimEvent[]): void {
-  pay(state, PURSE[foe.type] * (foe.elite ? ELITE_PURSE : 1) * (d.rooms[foe.roomId].mod === 'gilded' ? 3 : 1), foe, events);
+export function rob(state: WorldState, d: Dungeon, foe: EnemyState, events: SimEvent[], by: number): void {
+  const amount = PURSE[foe.type] * (foe.elite ? ELITE_PURSE : 1) * (d.rooms[foe.roomId].mod === 'gilded' ? 3 : 1);
+  if (lairBoss(d, foe)) payParty(state, amount, foe, events);
+  else payOne(state, amount, foe, events, by);
 }
 
 function openBarrier(b: Barrier, ctx: LootContext): void {
@@ -188,11 +202,13 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (p.action === 'dead') return;
 
   decide(p, input.choose, state, events);
+  settle(p, state, events);
   if (!pressed || p.offer) return;
 
   const found = inReach(state, map.dungeon, p);
   if (!found) return;
   if ('thing' in found) {
+    if (isValve(found.thing)) return pullValve(found.thing, p, state, events);
     if (HANDLED.has(found.thing.kind)) return handle(found.thing, p, ctx);
     useThing(found.thing, p, state, map.dungeon, events);
     return clearRelics(state);
@@ -220,7 +236,7 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (chest.kind === 'mimic') return wakeMimic(chest, ctx);
   chest.open = true;
   events.push({ type: 'chestOpened', chestId: chest.id, kind: chest.kind, x: chest.x, y: chest.y });
-  pay(state, chest.kind === 'cursed' ? CURSED_COINS : CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+  payParty(state, chest.kind === 'cursed' ? CURSED_COINS : CHEST_COINS, chest, events);
   for (const pair of map.dungeon.forks) if (pair.includes(chest.roomId)) state.rooms[pair[0] === chest.roomId ? pair[1] : pair[0]].shut = true;
   if (chest.kind === 'fragment') {
     state.fragments++;
@@ -235,11 +251,11 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (chest.kind === 'power' || chest.kind === 'cursed') leaveRelic(state, chest.x, chest.y + 0.9, chest.roomId, events);
   if (chest.kind === 'loot') {
     // Only the first couple of plain chests opened hold a gift: the rest are coin. There are five levels to get through.
-    if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) offer(p, 'gift', state, events);
+    if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) for (const each of state.players) owe(each, 'gift', state, events);
     else {
-      pay(state, CHEST_COINS, { id: -1, x: chest.x, y: chest.y }, events);
+      payParty(state, CHEST_COINS, chest, events);
       const dice = { rng: state.fortune };
-      if (nextRandom(dice) < CHEST_FLASK) leavePhial(state, chest.x, chest.y + 0.8);
+      if (nextRandom(dice) < CHEST_FLASK) sharePhial(state, chest.x, chest.y + 0.8, events);
       state.fortune = dice.rng;
     }
   }

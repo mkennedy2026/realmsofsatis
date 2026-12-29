@@ -17,6 +17,8 @@ export interface RigShape {
   neck: number[];
   upper: number;
   fore: number;
+  /** Where a furnace door hangs on the breast. */
+  door?: number[];
 }
 
 /** Everything a pose says, and how many numbers each takes. */
@@ -136,7 +138,14 @@ const ARMS = [
   { sign: 1, elbow: 'elbowL', upper: 'upperL', fore: 'foreL', hand: 'handL' },
 ] as const;
 
+/** The hands of the foundry's people are carved closed: they are laid to what they hold, whichever way the forearm comes to it. */
+const haft = new Vector3();
+const palm = new Vector3();
+
 export class Rig {
+  /** Degrees a furnace door stands open, and how far a drill has turned. */
+  door = 0;
+  drill = 0;
   /** Where every bone is, in the figure's own space. */
   readonly M: Matrix4[];
   private readonly at: Record<string, number> = {};
@@ -208,6 +217,14 @@ export class Rig {
       basis(this.bone(arm.hand), end, way, out);
       if (arm.sign < 0) weapon.setPosition(end);
     }
+    if ('fistR' in this.at) basis(this.bone('fistR'), palm.setFromMatrixPosition(weapon), haft.setFromMatrixColumn(weapon, 2), hint.setFromMatrixColumn(this.bone('foreR'), 2));
+    if ('fistL' in this.at) {
+      const hand = this.bone('handL');
+      haft.setFromMatrixColumn(hand, 0).lerp(way.setFromMatrixColumn(weapon, 2), both);
+      basis(this.bone('fistL'), palm.setFromMatrixPosition(hand), haft, hint.setFromMatrixColumn(this.bone('foreL'), 2));
+    }
+    if (s.door && 'door' in this.at) this.bone('door').multiplyMatrices(chest, turned(turn, this.door, 0, 0).setPosition(s.door[0], s.door[1], s.door[2]));
+    if ('drill' in this.at) this.bone('drill').multiplyMatrices(this.bone('foreL'), turned(turn, this.drill, 0, 0));
     // The flask is there while it is drunk from, and the weapon is out of the way for as long.
     const drinks = q[AT.flask] > 0.5;
     const f = this.bone('flask').copy(this.bone('handR'));
@@ -232,7 +249,10 @@ export class Rig {
 
 /** A cloth as the art describes it. Which of these there are depends on its kind. */
 export interface ClothShape {
-  kind: 'skirt' | 'cloak' | 'tabard';
+  kind: 'skirt' | 'cloak' | 'tabard' | 'apron';
+  /** An apron hangs before (1) or behind (-1), and keeps this far from the bones of the legs. */
+  side?: number;
+  reach?: number;
   bone: string;
   nu: number;
   nv: number;
@@ -300,6 +320,42 @@ export function drape(c: ClothShape, rig: Rig, air: Air, points: Float32Array): 
         points[o++] = max(0.17 + 0.06 * v - 0.02 * abs(u - 0.5), lim) + 0.012 * v * sin(flap * TAU + u * 6);
         points[o++] = (u - 0.5) * (0.22 - 0.03 * v) + side * v * v * 0.25;
         points[o++] = 0.07 - v * (0.58 + 0.05 * sin(u * 17));
+      }
+    }
+    return;
+  }
+  if (c.kind === 'apron') {
+    const s = c.side!;
+    const top = c.top as number;
+    const gust = s > 0 ? -0.1 * wind : 0.42 * wind;
+    for (let j = 0; j <= nv; j++) {
+      const v = j / nv;
+      for (let i = 0; i <= nu; i++) {
+        const u = i / nu - 0.5;
+        let y = u * c.width * (1 + c.flare * v);
+        // A torn hem, the same rags every time
+        const rag = v > 0.55 ? ((v - 0.55) / 0.45) * c.tatter * (0.5 + 0.5 * sin(i * 2.7 + s) * sin(i * 1.13 + 0.4)) : 0;
+        const z = top - v * c.length * (1 - rag);
+        // How far the nearer leg stands out at this height; between the two it bridges the gap.
+        const wl = min(1, max(0, 0.5 + y * 3.4));
+        let lean = 0;
+        let shove = 0;
+        for (let q = 0; q < 2; q++) {
+          const [hp, knee, foot] = legs[q];
+          const share = q ? 1 - wl : wl;
+          const upper = z > knee.z;
+          const t = upper ? min(1, max(0, (hp.z - z) / max(hp.z - knee.z, 0.05))) : min(1, (knee.z - z) / max(knee.z - foot.z, 0.05));
+          const lx = upper ? hp.x + (knee.x - hp.x) * t : knee.x + (foot.x - knee.x) * t;
+          const ly = upper ? (knee.y - hp.y) * t : knee.y - hp.y + (foot.y - knee.y) * t;
+          lean = q ? max(lean, lx * s * (0.35 + 0.65 * share)) : lx * s * (0.35 + 0.65 * share);
+          shove += ly * share;
+        }
+        const round = Math.sqrt(max(0.15, 1 - (y / (c.waist[1] * 1.45)) ** 2));
+        const out = max(c.waist[0] * (0.35 + 0.65 * round) + 0.05 * v, (lean + c.reach! * (0.6 + 0.4 * round)) * min(1, 0.55 + v * 1.6));
+        y += (shove * 0.45 + side * 0.22 * v) * v;
+        points[o++] = s * (out + c.fold * min(1, v * 4) * sin(u * 2 * c.folds + s * 2 + v + flap * TAU * 0.5) + v * v * max(-0.04, gust));
+        points[o++] = y;
+        points[o++] = z + v * v * max(0, gust) * 0.5;
       }
     }
     return;

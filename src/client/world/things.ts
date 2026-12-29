@@ -13,7 +13,7 @@ import type { View } from './crowd';
 import { spark } from './effects';
 import { lay, piece } from './fixtures';
 import type { Flame } from './flames';
-import { type Dyed, type Kit, type Sheet, upright } from './level';
+import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
 import { type Marks, type Tone, tone } from './marks';
 import type { Specks } from './specks';
 import type { Spark } from './stage';
@@ -64,6 +64,8 @@ export class Pieces {
   private readonly floors: Floor[] = [];
   private readonly bitten = new Map<string, number>();
   private readonly iron: THREE.MeshStandardMaterial;
+  private worksIron?: THREE.MeshStandardMaterial;
+  private tineIron?: THREE.MeshStandardMaterial;
   private readonly gem = new THREE.OctahedronGeometry(0.13, 0);
   private readonly gems = new Map<number, THREE.MeshStandardMaterial>();
   private readonly secret: boolean[] = [];
@@ -81,11 +83,16 @@ export class Pieces {
       const { x0, y0, x1, y1, path } = spot.grid;
       const tiles: Floor['tiles'] = [];
       for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) tiles.push({ x: tx + 0.5, y: ty + 0.5, holds: path.some((p) => p.x === tx && p.y === ty), up: 0 });
-      const pits = new THREE.InstancedMesh(upright(kit.sheets.relics, 'pit'), kit.stuff.relics, tiles.length);
-      const spikes = new THREE.InstancedMesh(upright(kit.sheets.ship, 'spikes'), kit.stuff.ship, tiles.length);
+      const works = d.realm === 'depths' ? kit.machines?.spikeworks : undefined;
+      if (works) this.worksIron ??= works.make();
+      if (works) this.tineIron ??= tineIron(works.make);
+      const pits = new THREE.InstancedMesh(works ? upright(works.model, 'plate') : upright(kit.sheets.relics, 'pit'), works ? this.worksIron! : kit.stuff.relics, tiles.length);
+      const spikes = new THREE.InstancedMesh(works ? upright(works.model, 'spikes') : upright(kit.sheets.ship, 'spikes'), works ? this.tineIron! : kit.stuff.ship, tiles.length);
+      pits.name = works ? 'plate' : 'pit';
+      spikes.name = 'spikes';
       const m = new THREE.Matrix4();
       tiles.forEach((t, i) => {
-        pits.setMatrixAt(i, m.makeTranslation(t.x, 0.012, t.y));
+        pits.setMatrixAt(i, m.makeTranslation(t.x, works ? 0 : 0.012, t.y));
         spikes.setMatrixAt(i, m.makeTranslation(t.x, -SUNK, t.y));
       });
       pits.receiveShadow = spikes.receiveShadow = spikes.castShadow = true;
@@ -253,6 +260,8 @@ export class Pieces {
     this.gem.dispose();
     for (const m of this.gems.values()) m.dispose();
     this.iron.dispose();
+    this.worksIron?.dispose();
+    this.tineIron?.dispose();
   }
 
   update(state: WorldState, seconds: number, dt: number, view: View, viewer: ClassId, viewerId: number, marks: Marks, over: Marks): void {
@@ -385,6 +394,7 @@ export class Pieces {
       case 'candle':
         shadow(0.3);
         if (t.on) {
+          if (puzzle?.kind === 'count' && !now?.solved) marks.shining(true).ring(x, y, 0.36, 0.046, GOLD, 0.95);
           this.fire(x - 0.065, 0.3, y - 0.02, 0.1, 5);
           this.fire(x + 0.065, 0.22, y - 0.065, 0.075, 0);
           this.fire(x + 0.04, 0.17, y + 0.08, 0.06, 0);

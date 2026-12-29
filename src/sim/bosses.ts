@@ -3,6 +3,7 @@ import { knock, setAction, stagger, walk } from './actor';
 import { attackDuration, attackOf, attackPhase } from './combat';
 import { CHARGE, CUT, FLING, REAP, SLAM, SWEEP, THROW, WHIRL, type EnemyDef } from './data/enemies';
 import type { Room } from './dungeon/types';
+import { compose, king, miner } from './depthsBosses';
 import { angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
 import { approach, between, inRoom, rest, surface, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
@@ -28,10 +29,13 @@ export function holdHall(e: EnemyState, target: PlayerState, def: EnemyDef, ctx:
     e.targetId = null;
     e.mode = 'return';
     e.enraged = false;
+    compose(e, def);
     return;
   }
 
-  if (def.style === 'captain') captain(e, target, def, ctx, hall, inside);
+  if (def.style === 'delver') miner({ e, target, def, ctx, hall, inside });
+  else if (def.style === 'king') king({ e, target, def, ctx, hall, inside });
+  else if (def.style === 'captain') captain(e, target, def, ctx, hall, inside);
   else if (def.style === 'caller') caller(e, target, def, ctx, hall, inside);
   else warlord(e, target, def, ctx, hall, inside);
 }

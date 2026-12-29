@@ -10,19 +10,21 @@ import { runAbilities } from './abilities';
 import { updateEnemy } from './ai';
 import { cleanBuild, knows, type Build } from './build';
 import { CollisionMap } from './collision';
-import { attackOf, attackPhase, hidden, hurt, inSwing, skillNow, strike, untouchable } from './combat';
+import { attackOf, attackPhase, evading, hidden, hurt, inSwing, skillNow, strike, untouchable } from './combat';
 import { BOON_IDS, type BoonId } from './data/boons';
 import type { AttackDef } from './data/classes';
 import type { AbilityDef } from './data/skills';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
-import { DEEPER, ELITES } from './data/hazards';
+import { DEEPER, ELITES, ELITE_SIZE } from './data/hazards';
 import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { learn } from './experience';
 import { enter, leaveSpoils, mindBag } from './gear';
+import { runGround } from './ground';
 import { cleanInput } from './input';
+import { runIntros } from './intros';
 import { kitOf, outfit } from './items';
 import { distanceTo, explored, flaskHeal, inReach, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { clamp, dist, type Vec } from './math';
@@ -34,7 +36,9 @@ import { WAVE, bend, chill, mend, runPowers, type PowerContext } from './powers'
 import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
-import { runTraps } from './traps';
+import { machineSolids, runTraps } from './traps';
+import { mindValves, placeValves } from './valves';
+import { BOLT_GIRTH, BOLT_HIGH, SHOWN, SLANT } from './data/silhouettes';
 import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, EnemyTypeId, PlayerId, PlayerInput, PlayerState, RoomState, SimEvent, Slot, WorldState } from './types';
 
 export const TICK_RATE = 60;
@@ -49,8 +53,7 @@ const CLEAR_OF_BARS = 1.7;
 /** What a cannonball does to whoever it lands on. */
 const SHELL_DAMAGE = 26;
 
-/** How much larger than their fellows elites are. */
-const ELITE_SIZE = 1.14;
+
 /** How near its fellows a warding elite must be. */
 const WARD = 7;
 /** Seconds before one of the volatile dead goes off, how far, and what it does. */
@@ -87,7 +90,7 @@ export class Simulation {
     const dungeon = furnish(plan, difficulty);
     this.plan = plan;
     this.dungeon = dungeon;
-    this.map = new CollisionMap(dungeon);
+    this.map = new CollisionMap(dungeon, machineSolids(dungeon, () => this.state.tick));
     this.nav = new Nav(this.map);
     this.state = {
       tick: 0,
@@ -100,6 +103,7 @@ export class Simulation {
       bolts: [],
       shells: [],
       patches: [],
+      hazards: [],
       level,
       layout: dungeon.seed,
       chests: [],
@@ -118,13 +122,14 @@ export class Simulation {
       stonePlaced: false,
       read: [],
       exitOpen: false,
-      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false, shut: false })),
+      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false, shut: false, introduced: false })),
     };
     for (const b of dungeon.barriers) if (b.kind === 'bars' && !dungeon.forks.some((f) => f.includes(b.roomId!))) this.barred.add(b.roomId!);
     this.hall = dungeon.exit ? (dungeon.rooms.find((r) => inRoom(r, dungeon.exit!.x, dungeon.exit!.y))?.id ?? -1) : -1;
     for (const spawn of dungeon.enemySpawns) this.spawnEnemy(spawn);
     this.state.chests = placeChests(dungeon, this.state);
     this.state.things = placeThings(dungeon, this.state);
+    placeValves(this.map, this.state);
     updateOpenings(this.state, this.map);
   }
 
@@ -182,7 +187,11 @@ export class Simulation {
       hurtBy: -1,
       weak: 0,
       dread: 0,
+      intro: 0,
       enraged: false,
+      stage: def.style === 'king' ? 1 : 0,
+      molten: false,
+      exposed: 0,
       trick: 0,
       grudge: 0,
       burst: 0,
@@ -326,7 +335,7 @@ export class Simulation {
     // A game saved on another difficulty wants its puzzle rooms laid out for that one.
     if (state.difficulty !== this.state.difficulty) {
       this.dungeon = furnish(this.plan, state.difficulty);
-      this.map = new CollisionMap(this.dungeon);
+      this.map = new CollisionMap(this.dungeon, machineSolids(this.dungeon, () => this.state.tick));
       this.nav = new Nav(this.map);
     }
     this.state = structuredClone(state);
@@ -376,6 +385,7 @@ export class Simulation {
 
     const drift = new Map<number, Vec>();
     for (const p of s.players) drift.set(p.id, { x: (p.x - before.get(p.id)!.x) / dt, y: (p.y - before.get(p.id)!.y) / dt });
+    runIntros(s, this.dungeon, events, dt);
     const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt, drift, raise };
     const wards = s.enemies.filter((e) => e.elite === 'warding' && e.action !== 'dead' && !hidden(e));
     for (const e of s.enemies) e.warded = wards.some((w) => w !== e && w.roomId === e.roomId && !e.elite && dist(w.x, w.y, e.x, e.y) < WARD);
@@ -383,6 +393,7 @@ export class Simulation {
     for (const e of s.servants) updateServant(e, ai);
     s.servants = s.servants.filter(lingering);
     runPuzzles({ ...loot, dt, heading, raise });
+    mindValves(s, dt);
 
     const everyone: Entity[] = [...s.players, ...s.enemies, ...s.servants];
     const living = everyone.filter((a) => a.action !== 'dead');
@@ -396,8 +407,9 @@ export class Simulation {
       shoot: (p, def, dir) => this.shootAs(p, def, dir, events),
       bind: (p) => this.bind(p, events),
     });
-    runTraps(s, this.dungeon.traps, living, events);
+    runTraps(s, this.map, living, events);
     this.dropShells(living, dt, events);
+    runGround(s, this.map, living, events, dt);
     const powers: PowerContext = { state: s, map: this.map, events, dt };
     this.flyBolts(living, dt, events, loot, powers);
     runPowers(powers);
@@ -412,7 +424,7 @@ export class Simulation {
         continue;
       }
       leaveSpoils(s, this.map, foe, events, all > 3 ? found / all : 0);
-      rob(s, this.dungeon, foe, events);
+      rob(s, this.dungeon, foe, events, ev.by);
       this.afterDeath(foe, events);
     }
     for (const ev of events) {
@@ -449,9 +461,11 @@ export class Simulation {
       events.push({ type: 'enraged', actorId: e.id, x: e.x, y: e.y });
     }
     // Whatever he raised goes down with him.
-    if (ENEMIES[foe.type].style !== 'caller') return;
+    const { style } = ENEMIES[foe.type];
+    s.hazards = s.hazards.filter((h) => h.by !== foe.id);
+    if (style !== 'caller' && style !== 'king') return;
     for (const e of s.enemies) {
-      if (e.roomId !== foe.roomId || e.action === 'dead') continue;
+      if (e.roomId !== foe.roomId || e.action === 'dead' || (style === 'king' && !e.called)) continue;
       e.hp = 0;
       e.action = 'dead';
       e.actionTime = 0;
@@ -473,7 +487,7 @@ export class Simulation {
         const dy = b.y - a.y;
         if (Math.abs(dx) >= min || Math.abs(dy) >= min) continue;
         const d = Math.hypot(dx, dy);
-        if (d >= min || untouchable(a) || untouchable(b)) continue; // you can roll past someone
+        if (d >= min || evading(a) || evading(b)) continue; // you can roll past someone
         const nx = d > 1e-6 ? dx / d : 1;
         const ny = d > 1e-6 ? dy / d : 0;
         // Your own dead step aside for you, and not you for them.
@@ -506,7 +520,7 @@ export class Simulation {
         if (a.action === 'dead' || untouchable(a) || (a.kind === 'enemy' && ENEMIES[a.type].boss)) continue;
         if (dist(a.x, a.y, shell.x, shell.y) - a.radius >= shell.r) continue;
         if (shell.body && a.kind === 'enemy' && ENEMIES[a.type].style === 'caller') continue;
-        hurt(a, (shell.body ? BODY.damage : SHELL_DAMAGE) * DIFFICULTIES[this.state.difficulty].might, Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
+        hurt(a, (shell.body ? BODY.damage : (shell.damage ?? SHELL_DAMAGE)) * DIFFICULTIES[this.state.difficulty].might, Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
       }
       return false;
     });
@@ -650,15 +664,34 @@ export class Simulation {
   }
 
   /** A ball of fire goes off. The one it hit is caught in it along with everyone else. */
-  private blast(b: Bolt, owner: PlayerState, def: AttackDef, living: Entity[], events: SimEvent[], loot: LootContext): void {
+  private blast(b: Bolt, owner: PlayerState, def: AttackDef, living: Entity[], events: SimEvent[], loot: LootContext, met?: Entity): void {
     const r = def.blast!;
     events.push({ type: 'blast', actorId: owner.id, x: b.x, y: b.y, r });
-    strikeSpot(b.x, b.y, r * 0.5, true, loot);
+    strikeSpot(b.x, b.y, r * 0.5, true, loot, owner.id);
     for (const e of living) {
-      if (e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e) || dist(e.x, e.y, b.x, b.y) - e.radius > r) continue;
-      if (!this.map.lineOfSight(b.x, b.y, e.x, e.y)) continue;
+      if (e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e)) continue;
+      // Whoever set it off is in it, wherever on the body it was struck.
+      if (e !== met && (dist(e.x, e.y, b.x, b.y) - e.radius > r || !this.map.lineOfSight(b.x, b.y, e.x, e.y))) continue;
       this.strike(owner, e, events, { def, dir: Math.atan2(e.y - b.y, e.x - b.x), how: 'heavy' });
     }
+  }
+
+  /**
+   * Whether a staff bolt, on this tick's flight, is seen to cross a foe: anywhere from its head, which is drawn well
+   * to the north of its feet, to where the bolt passes in front of its middle. Never through a wall.
+   */
+  private crosses(t: EnemyState, x: number, y: number, nx: number, ny: number): boolean {
+    const [half, tall] = SHOWN[t.type];
+    const grown = t.radius / ENEMIES[t.type].radius;
+    const north = Math.min(0, (BOLT_HIGH - tall * grown) * SLANT);
+    const reach = Math.max(t.radius, half * grown) + BOLT_GIRTH;
+    // A tick's flight is short beside the reach: a few points along it will do.
+    for (let i = 0; i <= 4; i++) {
+      const px = x + ((nx - x) * i) / 4;
+      const py = y + ((ny - y) * i) / 4;
+      if (dist(px, py, t.x, t.y + clamp(py - t.y, north, BOLT_HIGH * SLANT)) <= reach) return this.map.clearShot(px, py, t.x, t.y);
+    }
+    return false;
   }
 
   private flyBolts(living: Entity[], dt: number, events: SimEvent[], loot: LootContext, powers: PowerContext): void {
@@ -675,8 +708,8 @@ export class Simulation {
       const shot = own && b.might !== 1 ? { ...own, damage: own.damage * b.might } : own;
       const how = !shot ? 'other' : b.kind === 'wave' ? 'power' : b.heavy ? 'heavy' : 'strike';
       const def = shot ?? (b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
-      const burst = () => {
-        if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot);
+      const burst = (met?: Entity) => {
+        if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot, met);
         return false;
       };
       b.life -= dt;
@@ -708,8 +741,9 @@ export class Simulation {
         if (friend(t) === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
         // Nearest point of this tick's flight to the target
         const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
-        if (dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
-        if (shot?.blast) return burst();
+        const staff = shot !== null && t.kind === 'enemy' && (b.kind === 'ember' || b.kind === 'hex');
+        if (staff ? !this.crosses(t, x, y, nx, ny) : dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
+        if (shot?.blast) return burst(t);
         const before = t.hp;
         const outcome = this.strike(owner, t, events, { def, dir, how });
         // A shadow bolt takes a little of what it wounds: a full one a third, and any at all with Siphon.

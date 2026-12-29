@@ -11,14 +11,15 @@ import { readyTime } from '../../sim/player';
 import type { Entity, Gear, PlayerState, Slot } from '../../sim/types';
 import { ELITE_COLORS } from '../config';
 import { type Arms, type Cast, type Glaze, clad } from './cast';
+import { between, entrance } from './entrance';
 import { type Foot, Gait, type Walk } from './gait';
 import { AT, type Air, type ClothShape, POSE_SIZE, type Pose, Rig, drape, mix } from './rig';
 
 /** Poses in wind-up, blow and recovery, for an ordinary blow and for the other way some have of reaching you. */
 type Parts = readonly [number, number, number];
-const SWING: Partial<Record<Cast['name'], Parts>> = { mage: [2, 2, 3], warlock: [2, 2, 3], archer: [2, 2, 3], crossbow: [2, 2, 3], armored: [3, 3, 3], warlord: [3, 3, 3], twin: [3, 3, 3] };
+const SWING: Partial<Record<Cast['name'], Parts>> = { mage: [2, 2, 3], warlock: [2, 2, 3], archer: [2, 2, 3], crossbow: [2, 2, 3], armored: [3, 3, 3], warlord: [3, 3, 3], twin: [3, 3, 3], furnaceguard: [3, 3, 3], minerboss: [3, 3, 3], kingdong: [3, 3, 3], deepminer: [3, 3, 3], sentinelstone: [3, 3, 3] };
 const USUAL: Parts = [2, 3, 2];
-const TRICK: Partial<Record<Cast['name'], Parts>> = { skeleton: [2, 3, 2], bandit: [2, 1, 2], armored: [2, 4, 2], twin: [2, 4, 2] };
+const TRICK: Partial<Record<Cast['name'], Parts>> = { skeleton: [2, 3, 2], bandit: [2, 1, 2], armored: [2, 4, 2], twin: [2, 4, 2], furnaceguard: [2, 2, 3], deepminer: [3, 2, 3] };
 /** Seconds it takes to fall. */
 const FALL = 0.75;
 const APART = 0.95;
@@ -98,6 +99,9 @@ function sample(out: Pose, { at, poses }: Track, t: number): Pose {
 /** What the feet have to do with it. walk: they carry the body. stand: they step to where the pose has them. loose: they are off the ground. */
 type Legs = 'walk' | 'stand' | 'loose';
 
+/** Those with a fire inside. */
+const BURNING: ReadonlySet<string> = new Set(['furnaceguard', 'minerboss', 'kingdong', 'deepminer', 'sentinelstone']);
+
 const shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const SPHERE = new THREE.Sphere(new THREE.Vector3(0, 0, 1), 1.9);
 const string = new THREE.LineBasicMaterial({ color: 0xa79c86 });
@@ -129,7 +133,7 @@ export class Figure {
   readonly group = new THREE.Group();
   readonly rig: Rig;
   readonly gait: Gait;
-  readonly glaze: Glaze = { thin: { value: 0 }, aura: { value: new THREE.Color(0, 0, 0) } };
+  readonly glaze: Glaze = { thin: { value: 0 }, aura: { value: new THREE.Color(0, 0, 0) }, heat: { value: 1 } };
   /** How high off the floor it is, in metres, and how far into it. */
   lift = 0;
   sunk = 0;
@@ -163,6 +167,7 @@ export class Figure {
   private walk: Walk | null = null;
   private hold = 0.1;
   private yaw: number;
+  private turning = 0;
   /** Turned by what it does, and not by where it looks. */
   private forced: number | null = null;
   private solid = 1;
@@ -193,9 +198,10 @@ export class Figure {
     private readonly arms: Arms | null,
     e: { facing: number; kind?: string; elite?: string | null },
   ) {
+    this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
     this.grown = e.elite ? GROWN : 1;
-    this.gait = new Gait(cast.rig, cast.scale * this.grown);
+    this.gait = new Gait(cast.rig, cast.scale * this.grown, e.kind === 'player');
     this.tall = (cast.rig.hip_h + cast.rig.spine + cast.rig.neck[2] + 0.34) * cast.scale * this.grown;
     this.bones = cast.bones.map(() => {
       const b = new THREE.Bone();
@@ -245,6 +251,8 @@ export class Figure {
       this.glaze.aura.value.copy(c).multiplyScalar(0.85);
     } else if (cast.name === 'dutchman') this.glaze.aura.value.setRGB(0.045, 0.19, 0.185);
     else if (e.kind === 'player') this.glaze.aura.value.setRGB(0.05, 0.055, 0.07);
+    // Beaten iron has an edge at every dent: along each the light would be drawn like white wire.
+    else if (BURNING.has(cast.name)) this.glaze.aura.value.setRGB(0.006, 0.007, 0.01);
     else this.glaze.aura.value.setRGB(0.022, 0.025, 0.032);
   }
 
@@ -411,12 +419,64 @@ export class Figure {
     const player = e.kind === 'player' ? e : null;
 
     switch (e.action) {
+      case 'intro': {
+        if (e.kind !== 'enemy') return idle();
+        const p = entrance(e);
+        const salute = between(p, 0.06, 0.48) - between(p, 0.68, 1);
+        this.clip = 'intro';
+        this.want.set(clips.idle[0]);
+        if (e.type === 'minerboss') {
+          const buried = 1 - between(p, 0, 0.46);
+          this.sunk = this.tall * buried;
+          mix(this.want, this.want, clips.erupt[0], 1 - between(p, 0.32, 0.58));
+          mix(this.want, this.want, clips.brandish[0], between(p, 0.34, 0.61) - between(p, 0.76, 1));
+        } else if (e.type === 'kingdong') {
+          const kneel = 1 - between(p, 0.06, 0.39);
+          const raise = between(p, 0.24, 0.54) - between(p, 0.61, 0.71);
+          const slam = between(p, 0.61, 0.71) - between(p, 0.79, 1);
+          mix(this.want, this.want, clips.kneel[0], kneel);
+          mix(this.want, this.want, clips.pound[2], raise);
+          mix(this.want, this.want, clips.pound[5], slam);
+        } else if (e.type === 'warlord') {
+          // Hoist the hammer, then drive it home with both hands.
+          const slam = between(p, 0.49, 0.59) - between(p, 0.7, 1);
+          mix(this.want, this.want, clips.attack2[2], salute);
+          mix(this.want, this.want, clips.attack2[5], slam);
+          this.want[AT.drop] += 0.14 * slam;
+        } else if (e.type === 'twin') {
+          // Opposed sword salutes. Use spawn parity, not frame order, for handedness.
+          const side = e.id % 2 ? -1 : 1;
+          this.want[AT.handR + 2] += 0.44 * salute;
+          this.want[AT.weapon_pitch] -= 52 * salute;
+          this.want[AT.chest_yaw] += side * 32 * salute;
+          this.want[AT.head_pitch] += 24 * Math.sin(2 * Math.PI * p);
+        } else if (e.type === 'bonecaller') {
+          // The dead surface fingertips first, then the sickle beckons.
+          this.sunk = this.tall * 0.91 * (1 - between(p, 0, 0.49));
+          mix(this.want, this.want, clips.call[1], salute);
+          this.want[AT.off_roll] += 42 * salute * Math.sin(4 * Math.PI * p);
+        } else if (e.type === 'dutchman') {
+          // Drift down on a spiral, coat flying, cutlass drawn.
+          this.lift = 2.35 * (1 - between(p, 0.08, 0.82));
+          this.forced = e.facing + Math.PI * 2 * (1 - between(p, 0, 0.73));
+          mix(this.want, this.want, clips.call[0], salute);
+          this.want[AT.wind] = salute;
+        }
+        return 0.1;
+      }
       case 'dead':
         this.clip = 'death';
         this.legs = 'loose';
         if (!cast.fall.length) this.along('death', smoothOut(t / FALL) * (clips.death.length - 1));
         return 0.1;
       case 'stagger': {
+        if (cast.name === 'minerboss' && e.staggerFor >= 2) {
+          this.clip = 'stuck';
+          const progress = clamp(t / e.staggerFor, 0, 1);
+          this.along('stuck', progress * (clips.stuck.length - 1));
+          mix(this.want, this.want, clips.idle[0], between(progress, 0.85, 1));
+          return 0.07;
+        }
         this.clip = 'hurt';
         const back = clamp((t / Math.max(0.2, e.staggerFor) - 0.5) / 0.5, 0, 1);
         mix(this.want, clips.hurt[0], clips.idle[0], smooth(back));
@@ -462,12 +522,25 @@ export class Figure {
         this.legs = 'loose';
         return 0.1;
       case 'vanish':
+        if (cast.name === 'minerboss') {
+          // Below the floor throughout relocation (1.1s); break through on the tremor's last beat.
+          this.clip = 'tunnel';
+          this.legs = 'loose';
+          this.sunk = this.tall * 1.35 * (between(t, 0.12, 0.61) - between(t, 1.66, 1.9));
+          mix(this.want, clips.delve[0], clips.erupt[0], between(t, 0.7, 1.4));
+          return 0.13;
+        }
         return idle();
       case 'call':
         this.clip = 'call';
         mix(this.want, clips.call[0], clips.call[1], 0.5 - 0.5 * Math.cos(t * 9));
         return 0.16;
       case 'roar':
+        if (cast.name === 'kingdong') {
+          this.clip = 'roar';
+          mix(this.want, clips.roar[0], clips.roar[1], 0.5 - 0.5 * Math.cos(t * 13));
+          return 0.14;
+        }
         this.clip = 'attack2';
         mix(this.want, clips.attack2[1], clips.attack2[2], 0.5 - 0.5 * Math.cos(t * 13));
         return 0.14;
@@ -538,7 +611,9 @@ export class Figure {
       if (e.moving) this.walkAs('blockwalk');
       return 0.09;
     }
-    if (e.moving) {
+    // A reversal can have a tick at zero, and remote positions trail their action flags.
+    // Finish the stride while the rendered body is still travelling instead of restarting it.
+    if (e.moving || (player && this.clip === 'walk' && this.gait.speed > 0.65)) {
       this.clip = 'walk';
       this.want.set(cast.carriage.walk);
       this.walkAs('walk');
@@ -669,6 +744,11 @@ export class Figure {
     if (began) this.wound = e.kind === 'player' && e.heavy && this.lastAction === 'charge';
     if (e.kind === 'enemy') {
       if (def.shape === 'whirl' || def.shape === 'throw') return this.heave(e, def.shape === 'whirl', at);
+      if (name === 'kingdong' && e.move > 0) {
+        this.clip = e.move === 1 ? 'pound' : 'rift';
+        this.swing(this.clip, [3, 3, 3], at);
+        return 0.1;
+      }
       const trick = e.move > 0 && clips.trick ? TRICK[name] : undefined;
       if (trick) {
         this.clip = 'trick';
@@ -688,7 +768,7 @@ export class Figure {
         }
         return 0.1;
       }
-      if (name === 'warlord' && def.shape === 'charge') {
+      if ((name === 'warlord' || name === 'minerboss') && def.shape === 'charge') {
         this.clip = 'attack3';
         const c = clips.attack3;
         if (at < 1) mix(this.want, clips.idle[0], c[at < 0.45 ? 0 : 1], smooth(Math.min(1, at < 0.45 ? at / 0.45 : 1)));
@@ -749,10 +829,22 @@ export class Figure {
     this.lastTime = t;
     if (e.kind === 'player') this.carry(e.gear);
 
-    // Turning: at once for you, with some weight for the others
+    // Turn the model, never the simulated aim. The same spring follows local and remote heroes.
     const goal = this.forced ?? e.facing;
     const turn = wrap(goal - this.yaw);
-    this.yaw += this.fresh || this.forced !== null ? turn : turn * ease(e.kind === 'player' ? 24 : 15, dt);
+    const turningFreely = e.action === 'idle' || e.action === 'move' || e.action === 'drink';
+    if (this.fresh || this.forced !== null || (e.kind === 'player' && (!turningFreely || e.parried > 0))) {
+      this.yaw += turn;
+      this.turning = 0;
+    } else if (e.kind === 'player') {
+      // Closed-form critically damped turn. Shed momentum directed away from a new target.
+      const rate = 29;
+      const decay = Math.exp(-rate * dt);
+      const speed = turn * this.turning > 0 ? Math.sign(turn) * Math.min(Math.abs(this.turning), rate * Math.abs(turn)) : 0;
+      const change = (rate * turn - speed) * dt;
+      this.yaw += turn - (turn + change) * decay;
+      this.turning = (speed + rate * change) * decay;
+    } else this.yaw += turn * ease(15, dt);
 
     // Down from a leap or a fall: the knees take it.
     const up = this.lift > 0.05;
@@ -773,9 +865,11 @@ export class Figure {
     shown.set(want);
     if (left > 0) for (let i = 0; i < POSE_SIZE; i++) shown[i] += gap[i] * left;
 
+    this.stoke(e, t, seconds);
     const body = { x: pos.x, y: pos.y, yaw: this.yaw };
-    this.gait.update(body, shown, dt, this.legs === 'walk' ? this.walk : null, this.legs === 'loose' ? 1 : 0, this.hold);
-    this.sway(e, dt);
+    if (e.action === 'intro') this.gait.reset(body, shown);
+    else this.gait.update(body, shown, dt, this.legs === 'walk' ? this.walk : null, this.legs === 'loose' ? 1 : 0, this.hold);
+    if (e.action !== 'intro') this.sway(e, dt);
 
     const apart = e.action === 'dead' && cast.fall.length > 0;
     if (apart) {
@@ -786,6 +880,9 @@ export class Figure {
       this.rig.pose(shown);
       this.offTheFloor();
     }
+    if (cast.name === 'deepminer' && (this.clip !== 'trick' || this.blow < 0.22 || this.blow >= 1)) {
+      this.rig.bone('off').scale(v3.setScalar(1e-4));
+    }
     this.dangle(e, body, dt, apart);
     this.bones.forEach((b, i) => {
       b.matrix.copy(this.rig.M[i]);
@@ -795,7 +892,7 @@ export class Figure {
     if (this.bow) this.stringBow();
 
     const stepping = e.kind === 'player' && this.clip === 'step';
-    this.solid = stepping ? 0.12 : e.action === 'vanish' ? clamp(1 - t / FADE_TIME, 0, 1) : Math.min(1, this.solid + dt * (e.kind === 'player' ? 9 : 5));
+    this.solid = stepping ? 0.12 : e.action === 'vanish' && cast.name !== 'minerboss' ? clamp(1 - t / FADE_TIME, 0, 1) : Math.min(1, this.solid + dt * (e.kind === 'player' ? 9 : 5));
     this.glaze.thin.value = 1 - this.solid;
     const wade = pos.wet && e.action !== 'dead' && e.action !== 'roll' ? WADE : pos.wet && e.action === 'dead' ? 0.05 : 0;
     this.deep += (wade - this.deep) * (this.fresh ? 1 : ease(12, dt));
@@ -813,10 +910,44 @@ export class Figure {
       else if (alight) m.color.copy(ALIGHT);
       else m.color.setScalar(worn);
       m.emissive.copy(HURT).multiplyScalar(this.flash * 0.9);
+      if (e.kind === 'enemy' && e.type === 'kingdong' && e.action !== 'dead') {
+        if (e.molten) { m.emissive.r += 0.095; m.emissive.g += 0.009; }
+        else if (e.exposed > 0) { m.emissive.g += 0.055; m.emissive.b += 0.11; }
+      }
     }
     this.fresh = false;
   }
   private deep = 0;
+
+  /** The fire in those who carry one: it breathes, swells before a blow, and goes out with them. */
+  private stoke(e: Entity, t: number, seconds: number): void {
+    const heat = this.glaze.heat!;
+    if (e.kind !== 'enemy' || !BURNING.has(e.type)) return;
+    const { blow, rig } = this;
+    let k = 1 + 0.1 * Math.sin(seconds * 2.6 + e.id) + 0.05 * Math.sin(seconds * 11 + e.id * 2);
+    if (e.type === 'minerboss') {
+      if (e.action === 'intro') rig.drill = entrance(e) * 2160;
+      else if (this.clip === 'attack3' || this.clip === 'tunnel') rig.drill = t * 1440;
+    }
+    rig.door = 0;
+    if (e.action === 'dead') k *= Math.max(0.03, 1 - t / 1.6) ** 2;
+    else if (blow >= 0) {
+      const opens = !!attackOf(e).opens;
+      const swell = blow < 1 ? smooth(blow) : blow < 2 ? 1 : 1 - smooth(blow - 2);
+      k += swell * (opens ? 1.7 : 0.6);
+      // Flung open as the blast goes, and hauled shut again before he can fight on.
+      if (opens) rig.door = 118 * smooth(clamp((blow - 0.94) / 0.3, 0, 1)) * (1 - smooth(clamp((blow - 2.72) / 0.26, 0, 1)));
+    }
+    if (e.type === 'kingdong' && e.action !== 'dead') {
+      if (e.molten) k *= 3.5;
+      else if (e.exposed > 0) k *= 0.08;
+      else if (e.action === 'intro') {
+        const p = entrance(e);
+        k *= 1 + 3 * (between(p, 0.59, 0.7) - between(p, 0.74, 0.94));
+      }
+    }
+    heat.value = k;
+  }
 
   /** Arms and what is in them lag behind a turn, dip with every step, and give when struck. */
   private sway(e: Entity, dt: number): void {

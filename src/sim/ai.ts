@@ -3,20 +3,26 @@
  *
  * pack:     skeletons, who spread out round you, and leap at whoever backs away.
  * skirmish: bandits, who circle, dart in and out, throw hatchets, and run to their friends when hurt.
- * heavy:    armoured knights, who hold their post and make you come to them, unless they are shot at.
+ * heavy:    armoured knights, slow and hard to turn, who charge when they are shot at.
  * archer:   crossbowmen, who keep their distance and never stand still for long.
- * lurker:   the drowned, who keep to the water, follow you beneath it and go back to it.
+ * lurker:   the drowned, who lie in the water and follow you beneath it until they come up.
  * rush:     a mimic, which has waited long enough.
+ * hound:    magma hounds, who lope round you out of reach, spring through you and leave the ground alight.
+ * sapper:   deep miners, who work in close but lob a charge at whoever hangs back.
+ * burrower: crystal crawlers, who spit shards from a distance and go to ground when you reach them.
+ * sentinel: stone, until someone comes close. Then it comes on, and nothing hurries it or turns it aside.
  *
- * All but the angry stay in the room they belong to. A corridor full of foes in a row is
- * nobody's idea of a fight, so they wait inside for you to come back.
+ * Until one has noticed somebody it keeps to its own room. Once it has, it comes after them, or after
+ * whoever else it can get to, for as far as there is a way. Only the bosses stay in their halls.
  */
 import { setAction, stagger, walk } from './actor';
 import { holdHall } from './bosses';
+import { compose } from './depthsBosses';
+import { leaveGround } from './ground';
 import { attackDuration, attackOf, attackPhase, hidden } from './combat';
 import { ENEMIES, type EnemyDef } from './data/enemies';
 import { TAU, angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
-import { RISE_TIME, approach, between, inRoom, mayEngage, rest, surface, whoosh, type AiContext } from './senses';
+import { RISE_TIME, approach, between, inRoom, mayEngage, onGuard, rest, surface, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
 
 export { RISE_TIME };
@@ -45,10 +51,6 @@ const FRIENDS_GRUDGE = 3;
 const SHOUT = 7;
 /** Behind his back a foe notices this much of what he would in front. */
 const BEHIND = 0.5;
-/** How far from the water the drowned will go. */
-const ASHORE = 3.4;
-/** How far from his post an armoured knight will meet you. */
-const POST = 5.5;
 
 function alert(e: EnemyState, target: Prey, ctx: AiContext): void {
   e.targetId = target.id;
@@ -64,7 +66,7 @@ function alert(e: EnemyState, target: Prey, ctx: AiContext): void {
 /** Tells the others nearby. */
 function shout(e: EnemyState, target: Prey, ctx: AiContext): void {
   for (const ally of ctx.state.enemies) {
-    if (ally === e || ally.roomId !== e.roomId || ally.action === 'dead' || hidden(ally) || dist(e.x, e.y, ally.x, ally.y) >= SHOUT) continue;
+    if (ally === e || ally.roomId !== e.roomId || ally.action === 'dead' || hidden(ally) || ENEMIES[ally.type].style === 'sentinel' || onGuard(ally, ctx.state) || dist(e.x, e.y, ally.x, ally.y) >= SHOUT) continue;
     if (e.grudge > 0) ally.grudge = Math.max(ally.grudge, FRIENDS_GRUDGE);
     if (ally.targetId === null) alert(ally, target, ctx);
   }
@@ -82,7 +84,7 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): Prey | null {
       // A boss waits for guests to come in.
       if (!inRoom(room, p.x, p.y, 0.4)) continue;
     } else {
-      const ahead = Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), e.facing)) < Math.PI * 0.6;
+      const ahead = def.style === 'sentinel' || Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), e.facing)) < Math.PI * 0.6;
       if (d > def.sight * (ahead ? 1 : BEHIND) * (room.mod === 'dark' ? DIM : 1) || !ctx.map.lineOfSight(e.x, e.y, p.x, p.y)) continue;
     }
     best = p;
@@ -105,6 +107,8 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;
+  // Dread is stronger than any ceremony, for those it can touch.
+  if (e.intro > 0 && e.dread <= 0) return;
   if (e.action === 'sunk') return lieInWait(e, ctx);
   if (e.action === 'rise') {
     if (e.actionTime >= RISE_TIME) setAction(e, 'idle');
@@ -118,7 +122,10 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
     return;
   }
 
+  if (e.action === 'vanish' && !def.boss) return comeUp(e, ctx);
+
   e.cooldown -= dt;
+  e.exposed = Math.max(0, e.exposed - dt);
   e.trick -= dt;
   e.think -= dt;
   e.grudge = Math.max(0, e.grudge - dt);
@@ -131,8 +138,20 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
 
   if (e.dread > 0) return cower(e, def, ctx);
+  if (onGuard(e, ctx.state)) {
+    e.targetId = null;
+    e.moving = false;
+    return setAction(e, 'idle');
+  }
 
   let target = preyFor(e, ctx).find((p) => p.id === e.targetId && p.action !== 'dead') ?? null;
+  // Once roused it does not give up: one dead or shut away, it goes on to another that it can get to.
+  const roused = !def.boss && e.targetId !== null && e.mode !== 'idle' && e.mode !== 'return';
+  if (roused && !(target && within(e, target, ctx))) {
+    // With no way to anybody, it still has somebody in mind, and waits for them.
+    target = nearestWithin(e, ctx) ?? target ?? preyFor(e, ctx).find((p) => p.action !== 'dead') ?? null;
+    if (target) e.targetId = target.id;
+  }
   if (!target) {
     e.targetId = null;
     target = look(e, def, ctx);
@@ -147,15 +166,10 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
 
   if (!target) return goHome(e, def, ctx);
-  if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller') return holdHall(e, target as PlayerState, def, ctx);
+  if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller' || def.style === 'delver' || def.style === 'king') return holdHall(e, target as PlayerState, def, ctx);
 
   const sees = ctx.map.lineOfSight(e.x, e.y, target.x, target.y);
   e.unseen = sees ? 0 : e.unseen + dt;
-  if (e.unseen > 7) {
-    e.targetId = null;
-    e.mode = 'return';
-    return;
-  }
   const foe: Foe = { target, d: Math.hypot(target.x - e.x, target.y - e.y) || 1e-6, to: Math.atan2(target.y - e.y, target.x - e.x), sees };
 
   if (def.style === 'thief') return makeOff(e, def, foe, ctx);
@@ -169,15 +183,34 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
     return;
   }
 
-  // You have left the room, and he has nothing against you. He will be here when you come back.
-  const away = e.grudge <= 0 && foe.d > 2.6 && !inRoom(ctx.map.dungeon.rooms[e.roomId], target.x, target.y, -1.2);
-  if (def.style === 'archer') return shootFrom(e, def, foe, ctx, away);
-  if (away) return holdGround(e, def, foe, ctx);
-  if (def.style === 'lurker' && backToTheWater(e, def, foe, ctx)) return;
-  if (def.style === 'heavy' && !def.boss && keepPost(e, def, foe, ctx)) return;
+  // Shut away from everyone: it waits where it is for the way to open.
+  if (!within(e, target, ctx)) return step(e, def, ctx, { x: 0, y: 0 }, 0, foe.to);
+  if (def.style === 'burrower' && goToGround(e, foe, ctx)) return;
+  if (def.style === 'archer' || def.style === 'burrower') return shootFrom(e, def, foe, ctx);
+  if (def.trick?.posted && tryTrick(e, def, foe, ctx)) return;
   if (def.style === 'skirmish' && runToFriends(e, def, foe, ctx)) return;
   if (tryTrick(e, def, foe, ctx)) return;
+  if (def.style === 'hound' && lope(e, def, foe, ctx)) return;
   closeIn(e, def, foe, ctx);
+}
+
+/** Whether it can get at someone: in plain sight, or by some way round. */
+function within(e: EnemyState, p: Prey, ctx: AiContext): boolean {
+  return ctx.map.lineOfSight(e.x, e.y, p.x, p.y) || ctx.nav.reachable(e.x, e.y, p.x, p.y);
+}
+
+/** The living one it has the shortest way to. */
+function nearestWithin(e: EnemyState, ctx: AiContext): Prey | null {
+  const walk = ctx.nav.steps(e.x, e.y);
+  let best: Prey | null = null;
+  let bestD = Infinity;
+  for (const p of preyFor(e, ctx)) {
+    if (p.action === 'dead' || !within(e, p, ctx)) continue;
+    const steps = walk(p.x, p.y);
+    const d = steps < 0 ? dist(e.x, e.y, p.x, p.y) : steps;
+    if (d < bestD) [best, bestD] = [p, d];
+  }
+  return best;
 }
 
 /** Whatever it was about, it forgets it, and gets as far from the nearest player as it can. */
@@ -233,7 +266,8 @@ function tryTrick(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext): boole
     return false;
   }
   const { target } = foe;
-  const open = attackOf({ ...e, move: trick.move }).ranged ? ctx.map.clearShot(e.x, e.y, target.x, target.y, 0.15) : ctx.nav.clearPath(e.x, e.y, target.x, target.y, e.radius);
+  const by = attackOf({ ...e, move: trick.move });
+  const open = by.ranged || by.shape === 'cast' ? ctx.map.clearShot(e.x, e.y, target.x, target.y, 0.15) : ctx.nav.clearPath(e.x, e.y, target.x, target.y, e.radius);
   if (!open || !mayEngage(e, target.id, ctx)) {
     e.trick = 0.3;
     return false;
@@ -290,23 +324,36 @@ function carryOut(e: EnemyState, def: EnemyDef, { target, d, to }: Foe, ctx: AiC
       if (pace > 0 && d > e.radius + target.radius + 0.25) map.move(e, cx * pace * dt, cy * pace * dt);
     }
   }
+  if (move.leaves && phase === (move.shape === 'charge' ? 'recovery' : 'active') && !e.struck.includes(e.id)) {
+    e.struck.push(e.id);
+    const v = ctx.drift.get(target.id) ?? { x: 0, y: 0 };
+    const ahead = { x: target.x + v.x * 0.45, y: target.y + v.y * 0.45 };
+    leaveGround(e, map.isOpen(Math.floor(ahead.x), Math.floor(ahead.y)) ? ahead : target, ctx);
+  }
   if (e.actionTime < attackDuration(move)) return;
   e.move = 0;
   setAction(e, 'idle');
   e.cooldown = rest(def, ctx);
-  if (def.style === 'skirmish') {
+  if (def.style === 'skirmish' || move.leaves === 'charge') {
     e.mode = 'retreat';
     e.think = between(ctx, 0.35, 0.75);
   }
 }
+
+/** The angle between one shard of a fan and the next. */
+const SPREAD = 0.3;
 
 /** Lets fly. */
 function loose(e: EnemyState, speed: number, ctx: AiContext): void {
   e.struck.push(e.id);
   const [cx, cy] = [Math.cos(e.facing), Math.sin(e.facing)];
   const from = ctx.map.clearShot(e.x, e.y, e.x + cx * 0.5, e.y + cy * 0.5) ? 0.5 : 0;
-  const kind = e.type === 'crossbow' ? 'bolt' : 'axe';
-  ctx.state.bolts.push({ id: ctx.state.nextId++, kind, heavy: false, might: 1, bounce: 0, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: cx * speed, vy: cy * speed, life: 1.4 });
+  const kind = e.type === 'crossbow' ? 'bolt' : e.type === 'crystalcrawler' ? 'bone' : 'axe';
+  const { fan = 1 } = attackOf(e);
+  for (let i = 0; i < fan; i++) {
+    const dir = e.facing + (i - (fan - 1) / 2) * SPREAD;
+    ctx.state.bolts.push({ id: ctx.state.nextId++, kind, heavy: false, might: 1, bounce: 0, struck: [], ownerId: e.id, fromPlayer: false, x: e.x + cx * from, y: e.y + cy * from, vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed, life: 1.4 });
+  }
   ctx.events.push({ type: 'shot', actorId: e.id, kind, heavy: false, x: e.x, y: e.y, dir: e.facing });
 }
 
@@ -376,27 +423,17 @@ function closeIn(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext): void {
   step(e, def, ctx, approach(e, target, ctx), def.speed, sees && d < 4 ? to : null);
 }
 
-/** Waits in his own room for you, out of line with the door and not all in one spot. */
-function holdGround(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext): void {
-  const room = ctx.map.dungeon.rooms[e.roomId];
-  e.mode = 'hold';
-  if (tryTrick(e, def, foe, ctx)) return;
-  if (!inRoom(room, e.x, e.y, 1)) return step(e, def, ctx, approach(e, { x: e.homeX, y: e.homeY }, ctx), def.speed, foe.d < 5 ? foe.to : null);
-  if (e.think <= 0) {
-    e.think = between(ctx, 0.8, 2);
-    e.strafe = nextRandom(ctx.state) < 0.5 ? -1 : 1;
-  }
-  const near = foe.d < 4.5 ? -0.6 : 0;
-  step(e, def, ctx, { x: Math.cos(foe.to) * near - Math.sin(foe.to) * e.strafe * 0.5, y: Math.sin(foe.to) * near + Math.cos(foe.to) * e.strafe * 0.5 }, def.speed * 0.35, foe.to);
-}
+/** How far off a hound runs its rings. */
+const RING = 3.9;
 
-/** An armoured knight does not follow. He stands where he was put, facing you. True if that is what he is doing. */
-function keepPost(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext): boolean {
-  const { target, d, to } = foe;
-  if (e.grudge > 0 || d < 3 || dist(target.x, target.y, e.homeX, e.homeY) < POST) return false;
-  e.mode = 'hold';
-  const back = dist(e.x, e.y, e.homeX, e.homeY) > 0.6;
-  step(e, def, ctx, back ? approach(e, { x: e.homeX, y: e.homeY }, ctx) : { x: 0, y: 0 }, def.speed * 0.75, to);
+/** Round and round at a run, until it is time to spring. It only stops to bite someone who has let it get close. */
+function lope(e: EnemyState, def: EnemyDef, { d, to, sees }: Foe, ctx: AiContext): boolean {
+  if (!sees || d > 6.5 || (d < 1.8 && e.cooldown <= 0)) return false;
+  e.mode = 'circle';
+  const radial = clamp((d - RING) * 0.9, -1, 1);
+  const [ux, uy] = [Math.cos(to), Math.sin(to)];
+  // It turns its head to you as it makes ready.
+  step(e, def, ctx, { x: ux * radial - uy * e.strafe, y: uy * radial + ux * e.strafe }, def.speed, e.trick < 0.4 ? to : null);
   return true;
 }
 
@@ -458,38 +495,12 @@ function makeOff(e: EnemyState, def: EnemyDef, { d, to }: Foe, ctx: AiContext): 
   step(e, def, ctx, e.beat ? approach(e, e.beat[0], ctx) : { x: 0, y: 0 }, def.speed, null);
 }
 
-/** Whether there is water within reach of a point. */
-function byWater(x: number, y: number, r: number, ctx: AiContext): boolean {
-  for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++) {
-    for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
-      if (ctx.map.inWater(tx + 0.5, ty + 0.5) && dist(x, y, tx + 0.5, ty + 0.5) < r) return true;
-    }
-  }
-  return false;
-}
-
-/** The drowned do not like it on land. If you stay away from the water he goes back to it, unless he is the last. */
-function backToTheWater(e: EnemyState, def: EnemyDef, { target, d }: Foe, ctx: AiContext): boolean {
-  if (d < 2.4 || byWater(target.x, target.y, ASHORE, ctx) || !ctx.map.inWater(e.homeX, e.homeY)) return false;
-  const others = ctx.state.enemies.filter((o) => o !== e && o.roomId === e.roomId && o.action !== 'dead');
-  if (!others.some((o) => !hidden(o) && o.action !== 'sink') || others.some((o) => ENEMIES[o.type].boss)) return false;
-  if (ctx.map.inWater(e.x, e.y) && !e.wave) {
-    e.moving = false;
-    setAction(e, 'sink');
-    ctx.events.push({ type: 'rise', actorId: e.id, x: e.x, y: e.y });
-    return true;
-  }
-  e.mode = 'return';
-  step(e, def, ctx, approach(e, { x: e.homeX, y: e.homeY }, ctx), def.speed, null);
-  e.mode = 'chase';
-  return true;
-}
-
 /** Hidden until his moment: in an ambush until the bars come down, or under water until someone wades close. */
 function lieInWait(e: EnemyState, ctx: AiContext): void {
   const { state, map, dt } = ctx;
   const room = map.dungeon.rooms[e.roomId];
-  const mates = state.enemies.filter((o) => o.roomId === e.roomId && o.action !== 'dead');
+  // With the bars down, one of theirs who is outside them is no part of this fight.
+  const mates = state.enemies.filter((o) => o.roomId === e.roomId && o.action !== 'dead' && (!state.rooms[e.roomId].locked || inRoom(room, o.x, o.y, -0.5)));
   const living = state.players.filter((p) => p.action !== 'dead' && inRoom(room, p.x, p.y, state.rooms[e.roomId].locked ? 0 : 0.4));
   const nearest = (from: PlayerState[]) => from.reduce<PlayerState | null>((a, p) => (!a || dist(p.x, p.y, e.x, e.y) < dist(a.x, a.y, e.x, e.y) ? p : a), null);
   const comeFor = (p: PlayerState) => {
@@ -533,10 +544,42 @@ function lieInWait(e: EnemyState, ctx: AiContext): void {
   }
 }
 
+/** How near is too near for a crawler, how long it is under the floor, and how far off it comes up. */
+const CROWDED = 2.7;
+const UNDER = 0.9;
+const AWAY: [number, number] = [4, 6.5];
+
+function goToGround(e: EnemyState, { d }: Foe, ctx: AiContext): boolean {
+  if (d > CROWDED || e.trick > 0) return false;
+  e.trick = between(ctx, 5, 8);
+  e.moving = false;
+  setAction(e, 'vanish');
+  ctx.events.push({ type: 'vanished', actorId: e.id, x: e.x, y: e.y });
+  return true;
+}
+
+/** Up again somewhere it could have dug to, off from whoever drove it down. */
+function comeUp(e: EnemyState, ctx: AiContext): void {
+  e.moving = false;
+  if (e.actionTime < UNDER) return;
+  const from = preyFor(e, ctx).find((p) => p.id === e.targetId) ?? e;
+  const walk = ctx.nav.steps(e.x, e.y);
+  for (let i = 0; i < 24; i++) {
+    const [turn, far] = [between(ctx, 0, TAU), between(ctx, AWAY[0], AWAY[1])];
+    const [x, y] = [from.x + Math.cos(turn) * far, from.y + Math.sin(turn) * far];
+    // Not through a shut door, and so not anywhere there is no walking to.
+    if (!ctx.map.isFree(x, y, e.radius) || walk(x, y) < 0 || !ctx.map.lineOfSight(x, y, from.x, from.y)) continue;
+    [e.x, e.y] = [x, y];
+    break;
+  }
+  e.facing = Math.atan2(from.y - e.y, from.x - e.x);
+  surface(e, ctx);
+}
+
 const RANGE = { flee: 3.4, near: 5, far: 8 };
 
 /** Keeps a room's length away, stops to aim, looses, and draws again on the move. */
-function shootFrom(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext, away: boolean): void {
+function shootFrom(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext): void {
   const { target, d, to } = foe;
   const { dt, map } = ctx;
   if (e.think <= 0) {
@@ -544,7 +587,6 @@ function shootFrom(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext, away:
     e.strafe = nextRandom(ctx.state) < 0.5 ? -1 : 1;
   }
   const clear = map.clearShot(e.x, e.y, target.x, target.y, 0.12);
-  if (away && !clear) return holdGround(e, def, foe, ctx);
   if (clear && d < def.attack.reach && e.cooldown <= 0 && mayEngage(e, target.id, ctx)) {
     e.facing = turnTowards(e.facing, to, 9 * dt);
     e.moving = false;
@@ -573,6 +615,7 @@ function shootFrom(e: EnemyState, def: EnemyDef, foe: Foe, ctx: AiContext, away:
 
 /** Back to where he was, or to and fro on his beat. */
 function goHome(e: EnemyState, def: EnemyDef, ctx: AiContext): void {
+  compose(e, def);
   if (def.boss && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 90 * ctx.dt);
   const { beat } = e;
   if (e.mode !== 'return' && beat) {

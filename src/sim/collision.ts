@@ -8,6 +8,43 @@ export interface Circle {
   r: number;
 }
 
+/** Axis-aligned footprint with half extents, in metres. */
+export interface Box {
+  x: number; y: number; halfX: number; halfY: number;
+  /** Preferred way out on a tie. A split box opens a lane along this axis. */
+  escape: 'x' | 'y';
+  gap?: number;
+}
+
+/** Signed distance from the faces, including the inner edges of a pair of jaws. */
+export function boxContact(body: { x: number; y: number; radius: number }, box: Box) {
+  const r = body.radius;
+  let dx = body.x - box.x, dy = body.y - box.y;
+  let sx = Math.abs(dx) - box.halfX, sy = Math.abs(dy) - box.halfY;
+  if (sx > r + 1e-6 || sy > r + 1e-6) return;
+  // A caught body leaves down the passage, never through the wall behind a ram.
+  const inside = sx < 0 && sy < 0;
+  if (inside && box.gap !== undefined && box.gap < r) {
+    return box.escape === 'x' ? { depth: r - sx, nx: dx < 0 ? -1 : 1, ny: 0 }
+      : { depth: r - sy, nx: 0, ny: dy < 0 ? -1 : 1 };
+  }
+  if (box.gap !== undefined && box.gap >= r) {
+    if (box.escape === 'x' && (inside || box.gap - Math.abs(dy) > sy)) {
+      sy = box.gap - Math.abs(dy);
+      dy = -dy;
+    } else if (box.escape === 'y' && (inside || box.gap - Math.abs(dx) > sx)) {
+      sx = box.gap - Math.abs(dx);
+      dx = -dx;
+    }
+  }
+  const corner = sx > 0 && sy > 0;
+  const d = corner ? Math.hypot(sx, sy) : Math.max(sx, sy);
+  if (d > r + 1e-6) return;
+  if (corner) return { depth: r - d, nx: Math.sign(dx) * sx / d, ny: Math.sign(dy) * sy / d };
+  const alongX = sx === sy ? box.escape === 'x' : sx > sy;
+  return { depth: r - d, nx: alongX ? (dx < 0 ? -1 : 1) : 0, ny: alongX ? 0 : (dy < 0 ? -1 : 1) };
+}
+
 /** Tall enough to stop a bolt. */
 const TALL = new Set(['pillar', 'throne', 'mast', 'helm']);
 
@@ -26,7 +63,7 @@ export class CollisionMap {
   /** Goes up whenever the way through changes, so that path finding knows to look again. */
   version = 0;
 
-  constructor(readonly dungeon: Dungeon) {
+  constructor(readonly dungeon: Dungeon, readonly moving?: { boxes: () => readonly Box[]; avoid: readonly number[] }) {
     for (const [i, prop] of dungeon.props.entries()) {
       this.ofProp[i] = [];
       for (const s of prop.solids) {
@@ -105,6 +142,11 @@ export class CollisionMap {
       let depth = 1e-7;
       let nx = 0;
       let ny = 0;
+      // Temporary obstacles move under stationary bodies too. Keep them out of the static nav survey.
+      if (furniture && this.moving) for (const box of this.moving.boxes()) {
+        const hit = boxContact(body, box);
+        if (hit && hit.depth > depth) ({ depth, nx, ny } = hit);
+      }
       const x0 = Math.floor(body.x - r);
       const x1 = Math.floor(body.x + r);
       const y0 = Math.floor(body.y - r);

@@ -1,4 +1,5 @@
 /** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
+import { playableRealm } from '../sim/dungeon/levels';
 import { xpOf } from '../meta/characters';
 import { carry, finish, settle } from '../meta/profile';
 import type { OnlineSession } from '../net/online';
@@ -58,7 +59,7 @@ export class Game {
     /** Set when the game is being played on a host program. */
     readonly online?: OnlineSession,
   ) {
-    this.session = online ?? new LocalSession(1, settings.classId, startingGear(settings.classId), unlocked());
+    this.session = online ?? new LocalSession(playableRealm(new URLSearchParams(location.search).get('realm')), settings.classId, startingGear(settings.classId), unlocked());
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
@@ -365,10 +366,8 @@ export class Game {
         at: (e) => session.positionOf(e),
         boltAt: (b) => session.positionOfBolt(b),
         late: session.late,
-        clear: (x0, y0, x1, y1) => session.map.clearShot(x0, y0, x1, y1),
         lead,
         watched,
-        tells: session.state.difficulty === 'squire',
       },
       passed,
     );
@@ -381,7 +380,7 @@ export class Game {
     const { state } = this.session;
     const me = this.me();
     this.view.react(ev, state, me);
-    this.audio.handle(ev, state);
+    if (ev.type !== 'taken' || ev.actorId === me.id) this.audio.handle(ev, state, me.id);
     if (ev.type === 'rise') {
       const who = state.enemies.find((e) => e.id === ev.actorId);
       if (who && dropsIn(who, this.view.fixtures.inWater(ev))) setTimeout(() => this.audio.play('stepHeavy', ev, 1.6), RISE_TIME * 980);

@@ -47,6 +47,12 @@ export function approach(e: EnemyState, goal: Vec, ctx: AiContext): Vec {
   return d < 1e-4 ? { x: 0, y: 0 } : { x: (to.x - e.x) / d, y: (to.y - e.y) / d };
 }
 
+/** One of a king's guard, who stands at his post until he is called on or struck. */
+export function onGuard(e: EnemyState, state: WorldState): boolean {
+  if (e.mode !== 'idle' || e.grudge > 0 || e.called || e.owner !== undefined) return false;
+  return state.enemies.some((o) => o !== e && o.roomId === e.roomId && ENEMIES[o.type].style === 'king' && o.action !== 'dead');
+}
+
 /** Comes out of hiding. */
 export function surface(e: EnemyState, ctx: AiContext): void {
   setAction(e, 'rise');

@@ -42,7 +42,7 @@ async function stubborn<T>(get: () => Promise<T>): Promise<T> {
   }
 }
 
-function unpack(data: ArrayBuffer, p: Part): BufferGeometry {
+export function unpack(data: ArrayBuffer, p: Part): BufferGeometry {
   const read = (k: Kind) => {
     const [at, type, n] = p[k]!;
     return new ARRAYS[type as keyof typeof ARRAYS](data, at, n);

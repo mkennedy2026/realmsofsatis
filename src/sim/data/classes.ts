@@ -27,9 +27,10 @@ export interface AttackDef {
    * slam:   a circle of radius `reach` whose middle is `ahead` metres in front.
    * whirl:  a weight on a chain, `ahead` metres out, goes round `turns` times.
    * throw:  the same weight flies `ahead` metres out at `speed`, and is dragged back.
+   * cast:   touches nobody itself: what it `leaves` does the harm.
    * charge: the attacker runs forward at `speed` and hits whoever is in the way.
    */
-  shape?: 'arc' | 'slam' | 'charge' | 'whirl' | 'throw';
+  shape?: 'arc' | 'slam' | 'charge' | 'whirl' | 'throw' | 'cast';
   turns?: number;
   ahead?: number;
   speed?: number;
@@ -41,6 +42,12 @@ export interface AttackDef {
   noParry?: boolean;
   /** How much of a foe's armour it ignores, 0..1. Maces and hammers. */
   crush?: number;
+  /** What a foe's blow leaves on the ground: see Hazard. */
+  leaves?: 'cinders' | 'charge' | 'vent' | 'shock';
+  /** Leaves a foe's armour standing open while it recovers. */
+  opens?: boolean;
+  /** For a ranged foe: how many it lets fly at once, side by side. */
+  fan?: number;
   /** For things that fly: goes on through whoever it hits. */
   through?: boolean;
   /** For things that fly: goes off where it stops, over this radius. */

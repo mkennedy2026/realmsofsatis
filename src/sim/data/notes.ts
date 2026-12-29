@@ -90,7 +90,7 @@ export const NOTES: Record<NoteId, NoteDef> = {
       'Left behind, one chest, too heavy to run with.',
       'Willem saw the captain cut to half of himself by the guard. He did not fall. He raised his hand, and a ship that was not there fired every gun it had. Watch the floor, Willem said. The shot shows you where it means to land.',
     ],
-    hint: 'At half health the Dutchman calls his ship. Keep moving, and stay out of the red rings.',
+    hint: 'At half health the Dutchman calls his ship. Keep moving, and watch for falling shadows.',
   },
   log: {
     id: 'log',

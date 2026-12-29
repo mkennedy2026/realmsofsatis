@@ -22,7 +22,11 @@ export function stampAll(files: { name: string; data: Uint8Array }[]): Stamped[]
   });
 }
 
-export const readAssets = (folder: string): { name: string; data: Uint8Array }[] => readdirSync(folder).map((name) => ({ name, data: readFileSync(join(folder, name)) }));
+/** Every file in a folder and in the folders inside it, by its name from there: knight.json, audio/click-1.mp3. */
+export const readAssets = (folder: string): { name: string; data: Uint8Array }[] =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((f) =>
+    f.isDirectory() ? readAssets(join(folder, f.name)).map((a) => ({ ...a, name: `${f.name}/${a.name}` })) : [{ name: f.name, data: readFileSync(join(folder, f.name)) }],
+  );
 
 /** Tells the game the new names (see src/client/assets.ts) and renames the files once they are written. */
 export function stampAssets(): Plugin {

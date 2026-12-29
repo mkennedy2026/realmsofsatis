@@ -14,7 +14,10 @@ import type { Barrier, ThingKind } from './dungeon/types';
 
 export type PlayerId = string;
 export type ClassId = 'knight' | 'paladin' | 'mage' | 'archer' | 'warlock';
-export type EnemyTypeId = 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'bonecaller' | 'twin' | 'thief' | 'mimic' | 'sailor' | 'dutchman';
+export type EnemyTypeId =
+  | 'skeleton' | 'bandit' | 'armored' | 'crossbow' | 'warlord' | 'bonecaller' | 'twin' | 'thief' | 'mimic' | 'sailor' | 'dutchman'
+  // Dongs Depths
+  | 'deepminer' | 'magmahound' | 'crystalcrawler' | 'furnaceguard' | 'sentinelstone' | 'minerboss' | 'kingdong';
 
 export type Slot = 'weapon' | 'offhand';
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'legendary';
@@ -42,6 +45,8 @@ export interface Drop {
   item: Item;
   x: number;
   y: number;
+  /** Only this player can take their overflow share of a chest or lair boss. */
+  for?: number;
 }
 
 /** What to do with something in the bag. */
@@ -99,7 +104,9 @@ export type Action =
   | 'sink'
   /** The Dutchman: gone into the fog, and calling on his ship. */
   | 'vanish'
-  | 'call';
+  | 'call'
+  /** A boss making his entrance: see EnemyState.intro for how much of it is left. */
+  | 'intro';
 
 export interface Actor {
   id: number;
@@ -187,6 +194,8 @@ export interface PlayerState extends Actor {
   boons: BoonId[];
   /** Boons to choose between, while a chest is being decided on. */
   offer: BoonId[] | null;
+  /** Choices a chest has given them that wait their turn: behind the one above, or until they are on their feet. */
+  owed?: ('gift' | 'power')[];
   /** Coins found and not yet spent. */
   coins: number;
   /** What a cursed chest has done to them, and how many rooms must be cleared before it lifts. */
@@ -259,8 +268,19 @@ export interface EnemyState extends Actor {
   /** Seconds of weaker blows, and of running from the players, that a warlock has put on it. */
   weak: number;
   dread: number;
+  /**
+   * Seconds left of the entrance being made in its room, 0 when there is none. Everyone in the room has the same,
+   * the boss and those who stand by him alike, and none of them does anything until it is over.
+   */
+  intro: number;
   /** A boss below half health. */
   enraged: boolean;
+  /** For a boss who fights in stages, which one he is in, from 1. 0 for everyone else. */
+  stage: number;
+  /** His core is alight, and next to nothing gets through to him until it has been quenched. */
+  molten: boolean;
+  /** Seconds left for which his core stands open, and he takes more than his share. */
+  exposed: number;
   /** How fast it goes in the jump it is about to make, which depends on how far off you are. */
   burst: number;
   /** Seconds before it may use its other way of reaching you. */
@@ -315,6 +335,8 @@ export interface Shell {
   total: number;
   /** Not a cannonball but a body about to burst. */
   body: boolean;
+  /** What it does to whoever it lands on, if not what a cannonball does. */
+  damage?: number;
 }
 
 /** Something to be used, struck, stood on or pushed. */
@@ -376,6 +398,34 @@ export interface Patch {
   by: number;
 }
 
+/**
+ * Ground a foe has made dangerous to the players' side. It shows for `warn` seconds, and only then does harm.
+ * cinders: a burning spot.  fissure: a burning crack from x,y to toX,toY.  Both bite twice a second.
+ * tremor: something coming up from below: everyone on it, once, the moment the warning is over.
+ * shock: a ring spreading from x,y, of which `r` is how far it has got. Everyone once as it passes; a pillar breaks it.
+ */
+export interface Hazard {
+  id: number;
+  kind: 'cinders' | 'fissure' | 'tremor' | 'shock';
+  /** Whose doing it is. */
+  by: number;
+  x: number;
+  y: number;
+  toX: number;
+  toY: number;
+  /** How far from the spot or the line it reaches; for a ring, how far out it is by now. */
+  r: number;
+  /** How fast a ring spreads, metres per second. */
+  grows: number;
+  /** Seconds before it can hurt; seconds it lasts after that; and how long that was to begin with. */
+  warn: number;
+  left: number;
+  total: number;
+  damage: number;
+  /** Whom it has hurt already, on this beat. */
+  struck: number[];
+}
+
 /** What did the damage: a plain blow, a heavy one, a skill, one of the powers, or anything else. */
 export type How = 'strike' | 'heavy' | 'skill' | 'power' | 'other';
 /** What it was made of, for powers. */
@@ -410,6 +460,8 @@ export interface RoomState {
   sprung: boolean;
   /** One of two vaults, and the other has been chosen. */
   shut: boolean;
+  /** Its boss has made his entrance, and does not make it again. */
+  introduced: boolean;
 }
 
 export type Phase = 'playing' | 'victory' | 'defeat';
@@ -427,6 +479,7 @@ export interface WorldState {
   bolts: Bolt[];
   shells: Shell[];
   patches: Patch[];
+  hazards: Hazard[];
   /** Which level of the dungeon this is, from 1, and the seed its map was made from. */
   level: number;
   layout: number;
@@ -436,8 +489,8 @@ export interface WorldState {
   puzzles: PuzzleState[];
   /** What foes have left behind. */
   drops: Drop[];
-  /** Flasks on the floor, and when each came to be there. */
-  phials: { id: number; x: number; y: number; tick: number }[];
+  /** A full player's share of a chest flask is reserved just like overflow gear. */
+  phials: { id: number; x: number; y: number; tick: number; for?: number }[];
   /** Seeds what they leave, apart from `rng` so that luck and tactics do not sway each other. */
   fortune: number;
   nextItem: number;
@@ -484,6 +537,10 @@ export type SimEvent =
   | { type: 'blast' | 'ward' | 'prayer'; actorId: number; x: number; y: number; r: number }
   | { type: 'raised'; actorId: number; x: number; y: number }
   | { type: 'slam'; actorId: number; x: number; y: number }
+  /** A boss has gone on to his next stage. */
+  | { type: 'stage'; actorId: number; stage: number; x: number; y: number }
+  /** Someone has thrown a valve in a boss's hall. hit: he was near enough for it to put his core out. */
+  | { type: 'vented'; actorId: number; thing: number; x: number; y: number; hit: boolean }
   | { type: 'crash'; actorId: number; x: number; y: number }
   | { type: 'enraged'; actorId: number; x: number; y: number }
   | { type: 'boltStopped'; kind: Bolt['kind']; x: number; y: number; dir: number }
@@ -497,8 +554,12 @@ export type SimEvent =
   | { type: 'spark'; x: number; y: number; toX: number; toY: number }
   | { type: 'burst'; kind: 'steam' | 'fire' | 'ice' | 'holy' | 'bone'; x: number; y: number; r: number }
   | { type: 'patch'; kind: Patch['kind']; x: number; y: number; r: number }
+  /** A foe has made ground dangerous, and a moment later it begins to do harm. */
+  | { type: 'ground' | 'erupted'; kind: Hazard['kind']; x: number; y: number; toX: number; toY: number; r: number }
   | { type: 'alert'; actorId: number }
   | { type: 'roomEntered'; roomId: number }
+  /** A boss begins his entrance, which takes so long. actorId: the first of them, if there are two. */
+  | { type: 'bossIntro'; roomId: number; actorId: number; seconds: number; x: number; y: number }
   /** mends: the share of their health that everyone standing got back for it. */
   | { type: 'roomCleared'; roomId: number; mends: number }
   /** Someone has picked a flask up off the floor. */
@@ -519,7 +580,7 @@ export type SimEvent =
   | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
   | { type: 'revived'; actorId: number; by: number }
   | { type: 'stone'; actorId: number }
-  /** Coins in everyone's purse, from a foe or a chest; something bought; someone cursed, or free of it. */
+  /** The recipient's player id, or -1 for a payment to the whole standing party. */
   | { type: 'coins'; actorId: number; amount: number; x: number; y: number }
   /** What a foe or a puzzle has taught, and where. */
   | { type: 'xp'; amount: number; x: number; y: number }

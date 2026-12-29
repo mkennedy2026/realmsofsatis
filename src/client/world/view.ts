@@ -6,12 +6,15 @@ import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import { SKILLS, type AbilityKind } from '../../sim/data/skills';
 import type { Dungeon } from '../../sim/dungeon/types';
+import { inRoom } from '../../sim/senses';
 import { kitOf } from '../../sim/items';
 import type { Bolt, EnemyState, Entity, PlayerState, SimEvent, WorldState } from '../../sim/types';
+import { isValve, valveReady } from '../../sim/valves';
 import { ELITE_COLORS } from '../config';
 import { Bolts } from './bolts';
 import { type Arms, type CastId, cast, clad, loadArms, present } from './cast';
 import type { View } from './crowd';
+import { between, entrance } from './entrance';
 import { Effects, spark } from './effects';
 import { Field, type Lamp } from './field';
 import { Figure, dropsIn } from './figure';
@@ -20,17 +23,21 @@ import { type Flame, Flames } from './flames';
 import type { Foot } from './gait';
 import { Laid } from './laid';
 import { Phials } from './phials';
-import { type Kit, Level, loadKit } from './level';
+import { machineryOf } from '../../sim/traps';
+import { type Kit, Level, loadMachine, loadKit } from './level';
 import { type Model, type Skin, model, picture, skin } from './load';
 import { Marks, type Tone, tone } from './marks';
 import { MimicFigure } from './mimic';
+import { DepthsFigure } from './depthsFigure';
 import { Pieces } from './things';
 import { type Spark, Stage } from './stage';
+
+type ActorFigure = Figure | MimicFigure | DepthsFigure;
 
 /** Abilities that are done with the edge of what is in the hand. */
 const CUTS: ReadonlySet<AbilityKind> = new Set(['thrust', 'judge']);
 const GILT: Tone = [1, 0.82, 0.46];
-const RED: Tone = [0.8, 0.13, 0.08];
+const FURNACE: Tone = [1, 0.36, 0.08];
 /** The colour of the air behind a blade, by who holds it. */
 const STEEL: Tone = [0.92, 0.89, 0.83];
 /** Room around the screen within which people are kept up, in metres. */
@@ -44,14 +51,10 @@ export interface Moment {
   at(e: Entity): { x: number; y: number };
   boltAt(b: Bolt): { x: number; y: number };
   late: number;
-  /** Whether a bolt could fly from one place to the other. */
-  clear(x0: number, y0: number, x1: number, y1: number): boolean;
   /** How far the eye leans away from the player. */
   lead: { x: number; y: number };
   /** Whom the eye follows, if not the player. */
   watched?: PlayerState;
-  /** Whether the floor shows where ordinary foes are about to strike. */
-  tells: boolean;
 }
 
 /** Someone's foot has come down. */
@@ -87,7 +90,7 @@ export class WorldView {
   private readonly phials = new Phials();
   private field: Field | null = null;
   private dungeon: Dungeon | null = null;
-  private readonly figures = new Map<number, Figure | MimicFigure>();
+  private readonly figures = new Map<number, ActorFigure>();
   private seconds = 0;
   private readonly traders: { figure: Figure; pack: THREE.Object3D | null; x: number; y: number }[] = [];
   /** Lamps lit since the level was put up. */
@@ -116,6 +119,7 @@ export class WorldView {
   async fetch(names: readonly CastId[]): Promise<void> {
     await Promise.all(
       names.map(async (n) => {
+        if (present(n)) return;
         if (n !== 'mimic') return void (await cast(n, this.stage.env));
         const [m, s] = await Promise.all([model('mimic'), skin('mimic')]);
         this.beast = { model: m, skin: s };
@@ -129,6 +133,9 @@ export class WorldView {
   async enter(d: Dungeon, rest: () => Promise<void> = () => new Promise((r) => setTimeout(r))): Promise<void> {
     if (this.dungeon === d) return;
     const { stage } = this;
+    const machines = new Set(machineryOf(d).map(m => m.kind));
+    await Promise.all([...machines].map(kind => loadMachine(this.kit, stage.env, kind === 'crusher' ? 'claw' : kind)));
+    if (d.realm === 'depths' && (d.traps.some(t => t.kind === 'spikes') || d.puzzles.some(p => p.grid))) await loadMachine(this.kit, stage.env, 'spikeworks');
     // The same stones, furnished anew for another difficulty, keep their light.
     const stands = this.dungeon?.tiles === d.tiles && this.level !== null;
     this.fixtures?.dispose();
@@ -217,16 +224,16 @@ export class WorldView {
   }
 
   /** Someone's figure, made when they first come near the screen. Null while it is still on its way. */
-  private figureOf(e: Entity): Figure | MimicFigure | null {
+  private figureOf(e: Entity): ActorFigure | null {
     const has = this.figures.get(e.id);
     if (has) return has;
     const name = e.kind === 'player' ? e.classId : e.type;
-    let made: Figure | MimicFigure | null = null;
+    let made: ActorFigure | null = null;
     if (name === 'mimic') {
       if (this.beast) made = new MimicFigure(this.beast.model, this.beast.skin, this.stage.env, e as EnemyState);
     } else {
       const c = present(name);
-      if (c) made = new Figure(c, this.arms, e);
+      if (c) made = c.joints ? new DepthsFigure(c, e as EnemyState) : new Figure(c, this.arms, e);
     }
     if (!made) return null;
     this.stage.scene.add(made.group);
@@ -275,10 +282,17 @@ export class WorldView {
         // Your own dead stand in a violet ring, so they are never taken for the other sort.
         marks.shining(true).ring(x, y, 0.42, 0.035, [0.55, 0.25, 0.95], 0.65);
         effects.watch(e);
-        if (e.hp < e.maxHp) this.health(e, x, y, figure);
+        this.health(e, x, y, figure);
         continue;
       }
-      if (e.kind === 'enemy' && m.tells && !ENEMIES[e.type].boss) this.warn(e, x, y, m);
+      if (e.kind === 'enemy' && e.type === 'magmahound' && figure) {
+        sparks.push(spark(x, 1.18 + figure.lift, y, [1, 0.22, 0.045], 14, 2.35));
+      }
+      if (e.kind === 'enemy' && e.type === 'minerboss' && e.action !== 'intro' && figure instanceof Figure) {
+        const lamp = figure.spot('head', 0.61, 0, 0.22);
+        sparks.push(spark(lamp.x, lamp.y, lamp.z, GILT, 17 * figure.glaze.heat!.value, 2.85));
+      }
+      if (e.kind === 'enemy' && e.type === 'furnaceguard' && figure instanceof Figure) sparks.push(this.hearth(figure));
       effects.watch(e);
       if (e.kind === 'enemy') {
         if (e.burn > 0) flames.push({ x: x + 0.05, y: 0.7, z: y, size: 0.62, seed: (e.id * 0.31) % 1 }, { x: x - 0.12, y: 1.15, z: y - 0.05, size: 0.4, seed: (e.id * 0.71) % 1 });
@@ -291,7 +305,8 @@ export class WorldView {
       this.figures.delete(id);
     }
 
-    this.fixtures.tells = m.tells;
+    this.cinders(state, v);
+    this.valves(state, me, v);
     for (const t of this.traders) {
       const inside = t.x > v.x0 - ROOM && t.x < v.x1 + ROOM && t.y > v.y0 - ROOM && t.y < v.y1 + ROOM;
       t.figure.group.visible = inside;
@@ -302,11 +317,11 @@ export class WorldView {
       t.figure.still(null, seconds, off < 6 ? Math.atan2(me.y - t.y, me.x - t.x) : Math.PI / 2);
       marks.shining(false).gleam(t.x, 0.012, t.y + 0.04, 0.8, 0.76, [0, 0, 0], 0.62, false);
     }
-    this.fixtures.update(state, seconds, dt, shown, v, marks, over);
+    this.fixtures.update(state, seconds, dt, shown, v, marks, over, me.id);
     this.pieces.update(state, seconds, dt, v, me.classId, me.id, marks, over);
     this.bolts.update(state.bolts, m.boltAt, seconds, dt, marks);
     this.laid.update(state, seconds, dt, marks);
-    this.phials.update(state, seconds, dt, v, marks);
+    this.phials.update(state, seconds, dt, v, marks, me.id);
     if (level) {
       level.smash(state.smashed);
       level.update(v);
@@ -321,7 +336,26 @@ export class WorldView {
     marks.end();
     over.end();
     effects.ribbons.end();
-    stage.update(eye, m.lead, sparks, seconds, dt);
+    // The ruler can be a full screen beyond the doorway. Frame the reveal only for
+    // those in that room; ease back while the party still has its safe interval.
+    let lead = m.lead;
+    for (const e of state.enemies) {
+      if (e.action !== 'intro' || !this.dungeon || !inRoom(this.dungeon.rooms[e.roomId], eye.x, eye.y)) continue;
+      const p = entrance(e);
+      // Allow for the full overhead swing beneath the nameplate before pulling back.
+      const raised = e.type === 'minerboss' || e.type === 'kingdong';
+      const weight = between(p, 0, 0.23) - (raised ? between(p, 0.74, 0.92) : between(p, 0.66, 0.91));
+      if (!weight) break;
+      const others = state.enemies.filter(o => o.roomId === e.roomId && o.action === 'intro');
+      const x = others.reduce((sum, o) => sum + o.x, 0) / others.length;
+      const y = others.reduce((sum, o) => sum + o.y, 0) / others.length;
+      // Borrow a moving light for the close-up; the player's own light is still at the door.
+      if (raised) sparks.unshift(spark(x - 1.3, 3.6, y + 1.9, GILT, 96 * weight, 6));
+      const headroom = raised ? (stage.height < 520 ? (e.type === 'kingdong' ? 3.95 : 3.4) : 2.35) : 1.15;
+      lead = { x: lead.x + weight * (x - eye.x - lead.x), y: lead.y + weight * (y - eye.y - headroom - lead.y) };
+      break;
+    }
+    stage.update(eye, lead, sparks, seconds, dt);
   }
 
   render(): void {
@@ -329,7 +363,7 @@ export class WorldView {
   }
 
   /** A soft shadow where the body meets the floor, and the ring by which you know yourself, or an elite. */
-  private underfoot(e: Entity, x: number, y: number, figure: Figure | MimicFigure | null, own: boolean): void {
+  private underfoot(e: Entity, x: number, y: number, figure: ActorFigure | null, own: boolean): void {
     const { marks } = this;
     if (!figure || hidden(e)) return;
     const up = figure.lift;
@@ -358,8 +392,16 @@ export class WorldView {
     if (frenzy) for (const e of state.servants) if (e.owner === p.id && e.action !== 'dead') marks.shining(true).gleam(e.x, 0.02, e.y, 1.5, 1.5, [0.42, 0.24, 0.6], 0.26 + 0.08 * Math.sin(seconds * 13 + e.id), false);
   }
 
+  /** The light a furnace throws on the floor before it, and the haze about its mouth. */
+  private hearth(figure: Figure): Spark {
+    const heat = figure.glaze.heat!.value;
+    const at = figure.spot('chest', 0.42, 0, 0);
+    this.marks.shining(true).gleam(at.x, at.y, at.z, 0.36 + 0.07 * heat, 0.36 + 0.07 * heat, FURNACE, 0.13 + 0.1 * heat);
+    return spark(at.x, at.y, at.z, FURNACE, 11 * heat, 2.1 + 0.5 * heat);
+  }
+
   /** The line a blade draws through the air, from where it really is. */
-  private blade(e: Entity, figure: Figure | MimicFigure | null): void {
+  private blade(e: Entity, figure: ActorFigure | null): void {
     const able = e.kind === 'player' && e.action === 'ability' ? kitOf(e).ability : null;
     if ((e.action !== 'attack' && !(able && CUTS.has(able.kind))) || !(figure instanceof Figure) || !figure.edge) return;
     const def = able ?? attackOf(e);
@@ -373,43 +415,50 @@ export class WorldView {
     this.effects.ribbons.cut(e.id, figure.spot('weapon', 0, 0, a), figure.spot('weapon', 0, 0, b), STEEL, heavy ? 0.5 : 0.36);
   }
 
-  /** Only for those who are new to this: the floor turns red where an ordinary foe is about to strike. */
-  private warn(e: EnemyState, x: number, y: number, m: Moment): void {
-    if (e.action !== 'attack') return;
-    const { marks } = this;
-    const def = attackOf(e);
-    const { phase, progress } = attackPhase(def, e.actionTime);
-    if (phase === 'recovery') return;
-    marks.shining(false);
-    const [ux, uy] = [Math.cos(e.facing), Math.sin(e.facing)];
-    const left = def.windup - e.actionTime;
-    if (def.ranged) {
-      if (phase !== 'windup') return;
-      let far = def.reach;
-      while (far > 0.6 && !m.clear(e.x, e.y, e.x + ux * far, e.y + uy * far)) far -= 0.25;
-      return marks.streak(x + ux * 0.45, y + uy * 0.45, e.facing, far, left <= 0.14 ? 0.07 : 0.025 + 0.03 * progress, left <= 0.14 ? [0.95, 0.875, 0.69] : RED, 0.3 + 0.55 * progress);
+  /** Pieces already draws the lever. Give it a valve wheel and show its spray radius when approached. */
+  private valves(state: WorldState, me: PlayerState, v: View): void {
+    const { marks, over } = this;
+    const water: Tone = [0.22, 0.87, 1];
+    const empty: Tone = [0.48, 0.55, 0.61];
+    for (const t of state.things) {
+      const { x, y } = t;
+      if (!isValve(t) || x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
+      const ready = valveReady(t, state);
+      const c = ready ? water : empty;
+      const alpha = ready ? 0.97 : 0.54;
+      marks.shining(true).ring(x, y, 0.74, 0.065, c, alpha, ready ? 0.18 : 0);
+      marks.halo(x, 1.25, y, 0.32, 0.055, c, alpha);
+      if (t.on) marks.halo(x, 1.25, y, 0.26 * (1 - t.left / 10), 0.045, water, 0.85);
+      if (!ready) continue;
+      over.shining(true).drop(x, 1.25, y, 0.09, water, 1);
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        over.drop(x + 0.28 * Math.cos(a), 1.25 + 0.28 * Math.sin(a), y, 0.056, water, 1);
+      }
+      if (Math.hypot(me.x - x, me.y - y) < 3) marks.ring(x, y, 6, 0.055, water, 0.67, 0.035);
     }
-    const full = phase === 'windup' ? progress : 1;
-    if (def.shape === 'slam') return marks.disc(x + ux * def.ahead!, y + uy * def.ahead!, def.reach, RED, 0.4, full, 0.4 + 0.5 * full);
-    if (def.shape === 'whirl') return marks.band(x, y, def.ahead! - def.reach - 0.25, def.ahead! + def.reach + 0.25, RED, full);
-    if (def.shape === 'throw') return phase === 'windup' ? marks.lane(x, y, e.facing, def.ahead!, def.reach + 0.2, RED, full, left <= 0.2) : undefined;
-    if (def.shape === 'charge') return phase === 'windup' ? marks.lane(x, y, e.facing, (def.pounce ? e.burst : def.speed!) * def.active, e.radius + def.reach + 0.1, RED, full, false) : undefined;
-    // The rim turns pale for the moment in which raising the shield will parry.
-    const mine = kitOf(m.me);
-    const window = (def.heavy ? mine.parryWindowHeavy : mine.parryWindow) * m.me.parryEase;
-    marks.slice(x, y, def.reach + 0.3, e.facing, def.arc / 2, RED, full, mine.shieldArc > 0 && (phase === 'active' || left <= window));
   }
 
+  /** Only the fire that is really lying there. No blow, wave or crack is marked out beforehand or while it hurts. */
+  private cinders(state: WorldState, v: View): void {
+    for (const h of state.hazards) {
+      const { x, y, r } = h;
+      if (h.kind !== 'cinders' || h.warn > 0 || x + r < v.x0 || x - r > v.x1 || y + r < v.y0 || y - r > v.y1) continue;
+      this.marks.shining(false).burning(x, y, r, h.id, 0.95);
+    }
+  }
+
+
   /** A green bar over a companion, so they can be told from the rest. */
-  private ally(p: PlayerState, x: number, y: number, figure: Figure | MimicFigure | null): void {
+  private ally(p: PlayerState, x: number, y: number, figure: ActorFigure | null): void {
     this.over.shining(false).health(x, (figure?.tall ?? 1.9) + 0.2, y, 0.66, Math.max(0, p.hp / p.maxHp), [0.3, 0.27, 0.22], false, true);
   }
 
-  private health(e: EnemyState, x: number, y: number, figure: Figure | MimicFigure | null): void {
+  private health(e: EnemyState, x: number, y: number, figure: ActorFigure | null): void {
     const { over } = this;
     const wide = (e.radius > 0.38 ? 0.86 : 0.62) + (e.elite ? 0.28 : 0);
     const h = (figure?.tall ?? 1.9) + (figure?.lift ?? 0) + 0.2;
-    over.shining(false).health(x, h, y, wide, Math.max(0, e.hp / e.maxHp), e.elite ? tone(ELITE_COLORS[e.elite]) : [0.3, 0.27, 0.22], Boolean(e.warded));
+    over.shining(false).health(x, h, y, wide, Math.max(0, e.hp / e.maxHp), e.elite ? tone(ELITE_COLORS[e.elite]) : [0.3, 0.27, 0.22], Boolean(e.warded), e.owner !== undefined);
     for (let i = 0; i < Math.min(5, e.bleed); i++) over.drop(x - wide / 2 + 0.06 + i * 0.12, h - 0.13, y, 0.04, [0.82, 0.22, 0.16], 1);
   }
 

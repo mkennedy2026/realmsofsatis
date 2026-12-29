@@ -87,21 +87,16 @@ describe('noticing', () => {
 });
 
 describe('foes in a room', () => {
-  it('do not follow you out of it, and are waiting when you come back', () => {
+  it('follow you out of it once they have seen you', () => {
     const kinds: Placed[] = [['skeleton', 14, 10], ['bandit', 20, 10], ['armored', 26, 10], ['crossbow', 23, 8]];
     const { sim, foes, me, step } = start(kinds, { x: 20, y: 16 });
     step(1);
     expect(foes.every((e) => e.targetId === me.id)).toBe(true);
     Object.assign(me, { x: 20, y: 33 });
-    step(5);
-    for (const e of foes) expect(e.y, e.type).toBeLessThan(21);
-    // Down the passage, in plain sight, they still stay where they are.
-    Object.assign(me, { x: 20, y: 24.5 });
-    step(3);
-    for (const e of foes) expect(e.y, e.type).toBeLessThan(21);
-    Object.assign(me, { x: 20, y: 15 });
-    step(3);
-    expect(foes.some((e) => dist(e.x, e.y, me.x, me.y) < 3)).toBe(true);
+    step(20);
+    for (const e of foes) expect(e.targetId, e.type).toBe(me.id);
+    // All but the archer, who need only get a shot, have come right out after you.
+    for (const e of foes.filter((o) => o.type !== 'crossbow')) expect(e.y, e.type).toBeGreaterThan(28);
     expect(sim.state.phase).toBe('playing');
   });
 
@@ -173,13 +168,12 @@ describe('each its own way', () => {
     expect(again).toBe(false);
   });
 
-  it('an armoured knight keeps to his post, but puts his shoulder down if you shoot at him', () => {
+  it('an armoured knight leaves his post to reach you, and puts his shoulder down if you shoot at him', () => {
     const { foes, me, step } = start([['armored', 12, 9]], { x: 20, y: 9 });
     foes[0].facing = 0;
-    const calm = step(4);
+    step(6);
     expect(foes[0].targetId).toBe(me.id);
-    expect(dist(foes[0].x, foes[0].y, 12, 9)).toBeLessThan(3);
-    expect(has(calm, 'hit')).toBe(0);
+    expect(dist(foes[0].x, foes[0].y, me.x, me.y)).toBeLessThan(3);
     Object.assign(me, { x: foes[0].x + 6, y: 9 });
     let charged = false;
     for (let i = 0; i < 8 && !charged; i++) {
@@ -197,13 +191,18 @@ describe('each its own way', () => {
     expect(foes[0].action).toBe('stagger');
   });
 
-  it('the drowned go back to the water when you keep away from it', () => {
+  it('the drowned come ashore after you and stay after you', () => {
     const { foes, me, step } = start([['sailor', 10, 8], ['sailor', 12, 10]], { x: 15.5, y: 11 }, { pool: true });
     step(4);
     expect(foes.some((e) => !hidden(e)), 'they come up').toBe(true);
     Object.assign(me, { x: 29, y: 17 });
-    step(9);
-    expect(foes.filter((e) => e.action === 'sunk').length, 'and go down again, all but one').toBe(1);
+    step(12);
+    const up = foes.filter((e) => e.targetId === me.id);
+    expect(up.length).toBeGreaterThan(0);
+    for (const e of up) {
+      expect(hidden(e)).toBe(false);
+      expect(dist(e.x, e.y, me.x, me.y)).toBeLessThan(4);
+    }
   });
 
   it('crossbowmen keep their distance', () => {

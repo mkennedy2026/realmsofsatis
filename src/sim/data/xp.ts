@@ -3,7 +3,7 @@ import type { EnemyTypeId } from '../types';
 import type { DifficultyId } from './difficulty';
 
 /** For each foe put down. Those called up in the middle of a fight give nothing. */
-export const FOE_XP: Record<EnemyTypeId, number> = { skeleton: 4, bandit: 5, crossbow: 5, armored: 8, sailor: 5, mimic: 15, thief: 15, warlord: 60, bonecaller: 60, twin: 30, dutchman: 120 };
+export const FOE_XP: Record<EnemyTypeId, number> = { skeleton: 4, bandit: 5, crossbow: 5, armored: 8, sailor: 5, mimic: 15, thief: 15, warlord: 60, bonecaller: 60, twin: 30, dutchman: 120, deepminer: 5, magmahound: 5, crystalcrawler: 6, furnaceguard: 9, sentinelstone: 9, minerboss: 70, kingdong: 140 };
 /** An elite is worth this many of its kind. */
 export const ELITE_XP = 3;
 /** For a room walked into for the first time, and for a puzzle solved. */

@@ -1,5 +1,8 @@
 /** What sets one room, or one foe, apart from the rest of its kind, and what a cursed chest costs. */
 
+/** Shared by placement checks and live collision bodies. */
+export const ELITE_SIZE = 1.14;
+
 export type ModId = 'gilded' | 'frenzied' | 'dark' | 'hallowed' | 'volatile';
 
 export interface ModDef {

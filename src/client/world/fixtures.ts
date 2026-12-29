@@ -4,14 +4,15 @@ import { anchorAt, attackOf } from '../../sim/combat';
 import { RARITY_IDS } from '../../sim/data/arms';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
-import { bladeAt, spikesAt } from '../../sim/traps';
+import { bladeAt, machineryOf, spikesAt } from '../../sim/traps';
 import type { Chest, ClassId, Drop, Entity, WorldState } from '../../sim/types';
 import { RARITY_COLORS } from '../config';
 import { type Arms, present } from './cast';
 import type { View } from './crowd';
+import { DepthsMachines } from './depthsMachines';
 import { spark } from './effects';
 import type { Figure } from './figure';
-import { type Dyed, type Kit, type Sheet, upright } from './level';
+import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
 import { type Marks, tone } from './marks';
 import type { Specks } from './specks';
 import type { Spark } from './stage';
@@ -108,23 +109,25 @@ export function lay(arms: Arms, base: string, classId: ClassId, material: THREE.
 }
 
 export class Fixtures {
-  /** Called every frame for each set of spikes, so that they can be heard before they rise. */
+  /** Spikes and machinery rattle before they strike. */
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
   /** The class of whoever is looking. */
   viewer: ClassId = 'knight';
-  /** Whether the floor shows where ordinary foes are about to strike. */
-  tells = false;
   readonly group = new THREE.Group();
   private readonly chests = new Map<number, Box>();
   private readonly gates = new Map<number, { mesh: THREE.Mesh; since: number }>();
   private readonly bars: Bars[] = [];
   private readonly crumbles: Crumble[] = [];
-  private readonly hatch: { lid: THREE.Object3D; open: number } | null = null;
+  private readonly hatch: { frame: THREE.Mesh; lid: THREE.Object3D; open: number } | null = null;
   private readonly notes: { id: NoteId; mesh: THREE.Mesh; x: number; y: number; secret: boolean }[] = [];
   private readonly spikes: { trap: number; mesh: THREE.InstancedMesh; up: number }[] = [];
   private readonly blades = new Map<number, THREE.Mesh>();
+  private readonly machines?: DepthsMachines;
   private readonly drops = new Map<number, Lying>();
   private readonly iron: THREE.MeshStandardMaterial;
+  /** The Depths' own spike iron. */
+  private readonly worksIron?: THREE.MeshStandardMaterial;
+  private readonly tineIron?: THREE.MeshStandardMaterial;
   private readonly balls: THREE.InstancedMesh;
   private readonly links: THREE.InstancedMesh;
   private readonly anchors = new Map<number, THREE.Mesh>();
@@ -143,6 +146,8 @@ export class Fixtures {
   ) {
     const { group } = this;
     this.iron = forged();
+    const machines = machineryOf(d);
+    if (machines.length) this.machines = new DepthsMachines(group, kit, machines);
     for (const b of d.barriers) {
       if (b.kind === 'gate') {
         const mesh = piece(kit, 'ship', 'gate');
@@ -160,7 +165,7 @@ export class Fixtures {
       hinge.add(lid);
       frame.position.set(d.exit.x, 0, d.exit.y);
       group.add(frame, hinge);
-      this.hatch = { lid: hinge, open: 0 };
+      this.hatch = { frame, lid: hinge, open: 0 };
     }
     for (const n of d.notes) {
       const mesh = piece(kit, 'hall', NOTES[n.id].look);
@@ -169,6 +174,9 @@ export class Fixtures {
       group.add(mesh);
       this.notes.push({ id: n.id, mesh, x: n.x, y: n.y, secret: inSecret(d, n.x, n.y) });
     }
+    const works = d.realm === 'depths' ? kit.machines?.spikeworks : undefined;
+    this.worksIron = works?.make();
+    this.tineIron = works && tineIron(works.make);
     for (const t of d.traps) {
       if (t.kind === 'blade') {
         const mesh = piece(kit, 'ship', 'pendulum');
@@ -179,8 +187,17 @@ export class Fixtures {
       }
       const tiles: [number, number][] = [];
       for (let ty = t.y0; ty <= t.y1; ty++) for (let tx = t.x0; tx <= t.x1; tx++) tiles.push([tx + 0.5, ty + 0.5]);
-      group.add(this.tiled('ship', 'spike_plate', tiles));
+      const plate = this.tiled('ship', 'spike_plate', tiles);
       const mesh = this.tiled('ship', 'spikes', tiles);
+      if (works) {
+        for (const [o, part] of [[plate, 'plate'], [mesh, 'spikes']] as const) {
+          o.geometry = upright(works.model, part);
+          o.material = part === 'spikes' ? this.tineIron! : this.worksIron!;
+          o.name = part;
+          o.computeBoundingSphere();
+        }
+      }
+      group.add(plate);
       group.add(mesh);
       this.spikes.push({ trap: t.id, mesh, up: 0 });
     }
@@ -300,6 +317,9 @@ export class Fixtures {
     });
     for (const b of this.bars) b.dye.dispose();
     this.kedge?.dispose();
+    this.machines?.dispose();
+    this.worksIron?.dispose();
+    this.tineIron?.dispose();
   }
 
   private clear(): void {
@@ -410,14 +430,15 @@ export class Fixtures {
     }
   }
 
-  private showDrops(state: WorldState, seconds: number, dt: number, v: View, marks: Marks, over: Marks): void {
-    const there = new Set(state.drops.map((d) => d.item.id));
+  private showDrops(state: WorldState, seconds: number, dt: number, v: View, marks: Marks, over: Marks, viewer?: number): void {
+      const drops = state.drops.filter(d => d.for === undefined || d.for === viewer);
+      const there = new Set(drops.map((d) => d.item.id));
     for (const [id, l] of this.drops) {
       if (there.has(id)) continue;
       l.mesh.removeFromParent();
       this.drops.delete(id);
     }
-    for (const d of state.drops) {
+    for (const d of drops) {
       const l = this.drops.get(d.item.id) ?? this.lay(d);
       l.age += dt;
       l.mesh.visible = near(v, l.x, l.y);
@@ -478,16 +499,15 @@ export class Fixtures {
     let n = 0;
     for (const s of state.shells) {
       if (s.body) {
-        // The dead burst where they lie: they smoulder first, and only the newest hand is shown how far it reaches.
+        // The dead burst where they lie: they smoulder first.
         const t = 1 - s.left / s.total;
         marks.shining(true).gleam(s.x, 0.3, s.y, 0.35 + 0.5 * t, 0.35 + 0.5 * t, [1, 0.35, 0.1], 0.25 + 0.55 * t);
-        if (this.tells) marks.shining(false).disc(s.x, s.y, s.r, [0.8, 0.13, 0.08], 0.3, t, 0.5 + 0.4 * t);
         if (dt > 0 && Math.random() < dt * (6 + 30 * t)) this.specks.burst('embers', 1, s.x, 0.25, s.y);
         continue;
       }
-      // Nothing says where it will come down but its own shadow, and the light of it at the last
+      // Only the shadow of what is falling: above the rails in the mine, where it would be lost under them.
       const t = 1 - s.left / s.total;
-      marks.shining(false).gleam(s.x, 0.014, s.y, s.r * (1.5 - 0.7 * t), s.r * (1.5 - 0.7 * t), [0, 0, 0], 0.25 + 0.6 * t, false);
+      marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (1.5 - 0.7 * t), s.r * (1.5 - 0.7 * t), [0, 0, 0], 0.25 + 0.6 * t, false);
       if (s.left > BALL_SEEN || n >= this.balls.instanceMatrix.count) continue;
       const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
       this.balls.setMatrixAt(n++, m.makeScale(1.5, 1.5, 1.5).setPosition(s.x, h, s.y));
@@ -606,7 +626,7 @@ export class Fixtures {
     return this.d.tiles[Math.floor(e.y) * this.d.width + Math.floor(e.x)] === Tile.Water;
   }
 
-  update(state: WorldState, seconds: number, dt: number, shown: readonly Shown[], v: View, marks: Marks, over: Marks): void {
+  update(state: WorldState, seconds: number, dt: number, shown: readonly Shown[], v: View, marks: Marks, over: Marks, viewer?: number): void {
     this.lights = [];
     const secret = this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id));
     this.moveBars(state, dt);
@@ -620,11 +640,19 @@ export class Fixtures {
     for (const c of this.crumbles) this.crumble(c, dt);
     this.showChests(state, seconds, dt, v, marks);
     this.showNotes(state, seconds, v, marks, secret);
-    this.showDrops(state, seconds, dt, v, marks, over);
+    this.showDrops(state, seconds, dt, v, marks, over, viewer);
     this.showTraps(state, seconds, v, marks);
+    this.machines?.update(state.tick, v, marks, this.lights, this.d.traps.length, this.onWarn);
     if (this.hatch && this.d.exit) {
       this.hatch.open = clamp01(this.hatch.open + (state.exitOpen ? dt : -dt) / SWING);
       const t = this.hatch.open;
+      if (this.d.realm === 'depths') {
+        // The king strikes directly over the exit. Raise it from below only once the fight is over.
+        const { frame, lid } = this.hatch;
+        frame.visible = lid.visible = t > 0;
+        frame.position.y = -0.45 * (1 - clamp01(t * 3));
+        lid.position.y = frame.position.y + 0.2;
+      }
       this.hatch.lid.rotation.x = -1.92 * (t * t * (3 - 2 * t));
       if (t > 0) {
         const { x, y } = this.d.exit;

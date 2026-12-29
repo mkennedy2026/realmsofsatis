@@ -1,4 +1,4 @@
-/** Flasks lying about: they roll out of what is broken or opened, and whoever walks over one with room for it has it. */
+/** Flasks from breakables are single pickups. In a party, chest flasks work like chest gear. */
 import { dist } from './math';
 import type { PlayerState, SimEvent, WorldState } from './types';
 
@@ -16,13 +16,23 @@ export function leavePhial(state: WorldState, x: number, y: number): void {
   state.phials.push({ id: state.nextId++, x, y, tick: state.tick });
 }
 
+export function sharePhial(state: WorldState, x: number, y: number, events: SimEvent[]): void {
+  if (state.players.length < 2) return leavePhial(state, x, y);
+  for (const p of state.players) {
+    if (roomForFlask(p)) {
+      p.flasks++;
+      events.push({ type: 'flask', actorId: p.id, x, y });
+    } else state.phials.push({ id: state.nextId++, x, y, tick: state.tick, for: p.id });
+  }
+}
+
 /** Whoever is nearest, of those with room for it. */
 export function gatherPhials(state: WorldState, events: SimEvent[]): void {
   if (!state.phials.length) return;
   state.phials = state.phials.filter((o) => {
     if (state.tick - o.tick < LANDS) return true;
     const gap = (p: PlayerState) => dist(p.x, p.y, o.x, o.y);
-    const [who] = state.players.filter((p) => p.action !== 'dead' && roomForFlask(p) && gap(p) <= NEAR).sort((a, b) => gap(a) - gap(b));
+    const [who] = state.players.filter((p) => (o.for === undefined || o.for === p.id) && p.action !== 'dead' && roomForFlask(p) && gap(p) <= NEAR).sort((a, b) => gap(a) - gap(b));
     if (!who) return true;
     who.flasks++;
     events.push({ type: 'flask', actorId: who.id, x: o.x, y: o.y });

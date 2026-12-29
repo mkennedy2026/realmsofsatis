@@ -51,6 +51,17 @@ export function offer(p: PlayerState, kind: 'gift' | 'power', state: WorldState,
   }
 }
 
+/** A choice from something opened for the whole party, which this one may not be free to make yet. */
+export function owe(p: PlayerState, kind: 'gift' | 'power', state: WorldState, events: SimEvent[]): void {
+  (p.owed ??= []).push(kind);
+  settle(p, state, events);
+}
+
+/** Puts the next waiting choice before someone who is up and has none in front of them. */
+export function settle(p: PlayerState, state: WorldState, events: SimEvent[]): void {
+  while (p.action !== 'dead' && !p.offer && p.owed?.length) offer(p, p.owed.shift()!, state, events);
+}
+
 export function take(p: PlayerState, id: BoonId): void {
   p.boons.push(id);
   if (id === 'heart') {

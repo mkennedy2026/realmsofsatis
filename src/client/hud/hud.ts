@@ -23,6 +23,8 @@ import { Chart } from './chart';
 import { Compare } from './compare';
 import { PartyView } from './party';
 import { fallenNear, means } from '../../sim/revive';
+import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
+import { wordsFor } from './realm';
 import { Pen, Words } from './pen';
 import { train } from '../../meta/characters';
 import { change, progress, rescued, watchProgress } from '../progress';
@@ -66,6 +68,8 @@ const NOTES: Record<string, string> = {
   "The Warlord's Hold": 'He charges if you stand off. Keep close, and keep moving.',
   "The Bonecaller's Pit": 'He raises the dead for as long as he stands. Get to him.',
   'The Iron Court': 'Two of them. When one falls, the other loses all patience.',
+  'The Forgotten Shaft': 'He comes up under your feet. Leave the ground that shakes.',
+  "King Dong's Throne Room": 'The Lord Under the Mountain. Watch the floor.',
 };
 
 /** Said when one of them has had enough. */
@@ -74,6 +78,8 @@ const RAGES: Partial<Record<EnemyTypeId, string>> = {
   warlord: 'He is hurt, and done with waiting.',
   bonecaller: 'The whole floor begins to stir.',
   twin: 'The other one saw that.',
+  minerboss: 'The roof of the shaft begins to give.',
+  kingdong: 'The mountain answers its lord.',
 };
 
 /** What each trade in the camp is called. */
@@ -99,6 +105,7 @@ export class Hud {
   private readonly bars: Pen;
   private readonly chart: Chart;
   private readonly partyView: PartyView;
+  private tallyLabel!: Words;
   private stoneLabel!: Words;
   private readonly compare: Compare;
   /** The rooms found so far, under the corner of the map. */
@@ -136,6 +143,7 @@ export class Hud {
   /** Whether the window that compares things is up. */
   private compared = false;
   private bossName!: Words;
+  private readonly card: BossCard;
   /** The flask on the floor they were last told they have no room for. */
   private passed = -1;
   /** Coins, and any curse. */
@@ -165,7 +173,9 @@ export class Hud {
     };
     this.chart = new Chart(this.bars, () => canvas, (size, color) => make(size, color, BODY));
     this.partyView = new PartyView(this.ctx, this.bars, world, BODY);
+    this.card = new BossCard(this.ctx);
     this.compare = new Compare(this.bars, (size, color, title) => make(size, color, title ? TITLE : BODY));
+    this.tallyLabel = text(15, '#ffdf94', BODY).setOrigin(0.5, 0.5);
     this.stoneLabel = text(12, '#9fc4d8', BODY).setOrigin(0, 0);
     this.roomsLabel = text(12, '#a89d87', BODY).setOrigin(1, 0);
     this.bossName = text(16, '#d9ccb0').setOrigin(0.5, 1);
@@ -217,6 +227,7 @@ export class Hud {
       music: (v) => this.world.setMusic(v),
       choose: (index) => {
         this.resume();
+        this.choiceSentUntil = performance.now() + 1200;
         this.world.controls.choice = index;
       },
       touched: () => {
@@ -224,6 +235,7 @@ export class Hud {
         this.world.audio.play('click');
       },
     });
+    this.tellMenu();
     this.world.controls.onTap = (x, y) => this.screen === 'none' && !!this.world.online && this.partyView.tap(x, y);
     this.world.controls.onWatch = (way) => this.world.watchNext(way);
     this.world.controls.onMenuKey = (action) => {
@@ -296,6 +308,12 @@ export class Hud {
     this.passed = -1;
     this.taken = 0;
     this.met.clear();
+    this.world.audio.forgetEntrances();
+  }
+
+  /** The level being played, which on a host is not known until its world has arrived. */
+  private tellMenu(): void {
+    this.menu.level = LEVELS[this.world.session.level - 1];
   }
 
   /** Puts the class and arms just picked behind the title screen, once their figure is here. */
@@ -378,8 +396,11 @@ export class Hud {
     } else if (ev.type === 'stone') {
       this.announce('', mine ? 'You have the revival stone. It brings back one who has fallen.' : `${who(ev.actorId)} found the revival stone.`);
     } else if (ev.type === 'roomEntered') {
-      if (ev.roomId === 0) return this.announce(LEVELS[level - 1].name, `Level ${level} of ${LEVELS.length}. Three key fragments open the captain's door.`);
+      if (ev.roomId === 0) return this.announce(LEVELS[level - 1].name, `Level ${level} of ${LEVELS.length}. ${wordsFor(dungeon).opening}`);
       const { name, mod } = room!;
+      if (dungeon.puzzles.some(p => p.roomId === ev.roomId && p.kind === 'count' && !state.puzzles[p.id].solved)) {
+        return this.announce(name, 'Strike the bell once per lit candle group, then wait. Count gold rings, not flames.');
+      }
       const known = name === 'The Bell Room' && dungeon.puzzles.some((p) => p.roomId === ev.roomId && state.puzzles[p.id].known);
       this.announce(name, mod ? `${MODS[mod].name}. ${MODS[mod].note}` : known ? 'Ring them in the order you read on the tablet.' : (NOTES[name] ?? ''));
     } else if (ev.type === 'roomCleared') {
@@ -387,11 +408,11 @@ export class Hud {
       this.announce('', `${barred ? 'The gates go up.' : 'The room is yours.'}${ev.mends ? ' You catch your breath, and some of your wounds close.' : ''}`);
     } else if (ev.type === 'locked') {
       const { name, mod, role } = room!;
-      this.announce(name, `The gates drop. ${mod ? MODS[mod].note : role === 'lair' ? NOTES[name] : 'Nobody leaves until one side is dead.'}`);
+      this.announce(name, `The gates drop. ${mod ? MODS[mod].note : role === 'lair' && NOTES[name] ? NOTES[name] : 'Nobody leaves until one side is dead.'}`);
     } else if (ev.type === 'explored') {
-      this.announce('Every room found', 'The captain will leave you his best.');
+      this.announce('Every room found', wordsFor(dungeon).explored);
     } else if (ev.type === 'fragment') {
-      this.announce(`Key fragment ${ev.count} of ${FRAGMENTS}`, ev.count < FRAGMENTS ? '' : `The key is whole. The captain's door is on your map, north of ${this.gateRoom()}.`);
+      this.announce(`Key fragment ${ev.count} of ${FRAGMENTS}`, ev.count < FRAGMENTS ? '' : `The key is whole. ${wordsFor(dungeon).door} is on your map, north of ${this.gateRoom()}.`);
     } else if (ev.type === 'denied' && mine) {
       this.announce('', this.refusal(ev.why, me));
     } else if (ev.type === 'offer' && mine) {
@@ -426,7 +447,7 @@ export class Hud {
       this.announce('', 'You are whole again.');
     } else if (ev.type === 'flask' && mine) {
       this.float(CLASSES[me.classId].flask.prayer ? '+1 prayer' : '+1 flask', ev.x, ev.y, '#d99a8c');
-    } else if (ev.type === 'coins') {
+    } else if (ev.type === 'coins' && (mine || (ev.actorId === -1 && me.action !== 'dead'))) {
       this.float(`+${ev.amount}`, ev.x, ev.y, '#e8c27a');
     } else if (ev.type === 'xp') {
       // Above the coins that come from the same foe.
@@ -445,7 +466,8 @@ export class Hud {
       this.announce('', 'Remember the way.');
     } else if (ev.type === 'undone') {
       const { kind } = dungeon.puzzles[ev.puzzle];
-      this.announce('', kind === 'bells' || kind === 'echo' || kind === 'count' ? 'Wrong bell. Something heard it.' : 'That was not the way. Something heard it.');
+      if (kind === 'count') return this.announce('Wrong count', 'Start again. Each gold ring counts once.');
+      this.announce('', kind === 'bells' || kind === 'echo' ? 'Wrong bell. Something heard it.' : 'That was not the way. Something heard it.');
     } else if (ev.type === 'escaped') {
       this.announce('', 'He is gone, and the coins with him.');
     } else if (ev.type === 'alert') {
@@ -457,11 +479,12 @@ export class Hud {
     } else if (ev.type === 'mimic') {
       this.announce('', 'That is not a chest.');
     } else if (ev.type === 'barrierOpened') {
-      this.announce('', ev.kind === 'gate' ? 'The captain is waiting.' : 'The wall gives way.');
+      this.announce('', ev.kind === 'gate' ? wordsFor(dungeon).waiting : 'The wall gives way.');
     } else if (ev.type === 'enraged') {
       this.announce('', RAGES[state.enemies.find((e) => e.id === ev.actorId)?.type ?? 'dutchman'] ?? '');
     } else if (ev.type === 'exitOpened') {
-      this.announce('The Dutchman is drowned', 'Under the great hatch, a stair goes down.');
+      const [title, note] = wordsFor(dungeon).fallen;
+      this.announce(title, note);
     } else if (ev.type === 'victory' || ev.type === 'defeat') {
       setTimeout(() => {
         const { phase } = this.world.session.state;
@@ -523,6 +546,7 @@ export class Hud {
 
   private show(screen: Screen, tab?: Tab): void {
     this.screen = screen;
+    this.tellMenu();
     this.menu.me = this.world.me();
     this.menu.home = this.world.home;
     this.world.controls.release();
@@ -534,6 +558,21 @@ export class Hud {
     else this.menu.show(screen, this.world.session.state.enemies.filter((e) => e.action !== 'dead').length, tab);
   }
 
+  private choiceSentUntil = 0;
+
+  private restoreOffer(me: PlayerState, phase: WorldState['phase']): void {
+    if (!me.offer || me.action === 'dead' || phase !== 'playing') {
+      this.choiceSentUntil = 0;
+      if (this.screen === 'boon') this.resume();
+      return;
+    }
+    if (this.screen !== 'none' || performance.now() < this.choiceSentUntil) return;
+    this.world.paused = true;
+    this.menu.offer = me.offer;
+    this.menu.rerolls = me.rerolls;
+    this.show('boon');
+  }
+
   update(): void {
     const { width, height } = this.canvas;
     this.ctx.clearRect(0, 0, width, height);
@@ -542,6 +581,7 @@ export class Hud {
     const me = this.world.me();
     // Under everything else, so that no name lies across a gauge.
     this.drawNames(u);
+    this.restoreOffer(me, state.phase);
     const playing = this.screen !== 'title';
     const m = 14 * u;
     const barW = Math.min(230 * u, width * 0.46);
@@ -616,11 +656,17 @@ export class Hud {
     this.heading.setVisible(open).setFontSize(Math.round(Math.min(30 * u, width * 0.065))).setPosition(width / 2, top);
     this.note.setVisible(open).setFontSize(Math.round(15 * u)).setPosition(width / 2, top + 34 * u).setWrap(width - 30 * u);
 
-    this.heading.setAlpha(this.fade(this.announced.at, this.announced.title));
-    this.note.setAlpha(this.fade(this.announced.at, this.announced.note));
+    // A boss making his entrance has the middle of the screen to himself.
+    const entrance = open && state.phase === 'playing' ? bossIntroOf(state) : null;
+    this.heading.setAlpha(entrance ? 0 : this.fade(this.announced.at, this.announced.title));
+    this.note.setAlpha(entrance ? 0 : this.fade(this.announced.at, this.announced.note));
 
     this.drawPad(u, open && this.world.controls.touch);
     for (const w of this.words) w.draw();
+    if (entrance) {
+      this.world.audio.entrance(entrance.key);
+      this.card.draw(entrance, width, height, u, prefersReducedMotion());
+    }
     if (open && this.world.online) {
       this.partyView.raising(width, height, u);
       this.partyView.watching(width, height, u, this.world.controls.touch);
@@ -636,7 +682,7 @@ export class Hud {
   /** Says once of each flask walked over why it stays where it is. */
   private mindPhials(state: WorldState, me: PlayerState, playing: boolean): void {
     if (!playing || me.action === 'dead' || me.flasks < me.flaskCap) return;
-    const under = state.phials.find((o) => Math.hypot(o.x - me.x, o.y - me.y) < 0.65);
+    const under = state.phials.find((o) => (o.for === undefined || o.for === me.id) && Math.hypot(o.x - me.x, o.y - me.y) < 0.65);
     if (!under || under.id === this.passed) return;
     this.passed = under.id;
     this.announce('', `${this.refusal('flasks', me)} It will still be here.`);
@@ -797,6 +843,22 @@ export class Hud {
       .setFontSize(Math.round(17 * u))
       .setPosition(width / 2, hintY)
       .setText(prompt ? `${keyed}${prompt.text}` : '');
+    this.tallyLabel.setVisible(false);
+    if (visible && this.screen === 'none' && !prompt && me.action !== 'dead') {
+      const tally = dungeon.puzzles.find(p => {
+        if (p.kind !== 'count' || state.puzzles[p.id].solved) return false;
+        const r = dungeon.rooms[p.roomId];
+        return me.x >= r.x0 && me.x < r.x1 + 1 && me.y >= r.y0 && me.y < r.y1 + 1;
+      });
+      if (tally) {
+        const { step, left } = state.puzzles[tally.id];
+        const line = step ? `${step} strike${step === 1 ? '' : 's'}  ·  Checking in ${left.toFixed(1)}s` : 'One strike per lit candle group. Then wait.';
+        const y = height - (controls.touch ? 0.36 * height : 70 * u);
+        const w = Math.min(382 * u, width - 12 * u);
+        this.bars.fillStyle(0x100d08, 0.87).fillRect((width - w) / 2, y - 17 * u, w, 34 * u);
+        this.tallyLabel.setVisible(true).setPosition(width / 2, y).setFontSize(Math.min(15 * u, w / 23)).setText(line);
+      }
+    }
     this.drawOrder(width, u, visible && this.screen === 'none');
   }
 

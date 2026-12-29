@@ -8,7 +8,9 @@ import { lit } from './shade';
 
 export type CastId = ClassId | EnemyTypeId | 'trader' | 'smith' | 'sergeant' | 'hermit';
 
-interface Meta {
+type Joints = Record<string, [parent: string | null, x: number, y: number, z: number]>;
+export interface Meta {
+  joints?: Joints;
   bones: string[];
   clips: Record<string, (Raw | number)[]>;
   /** Other ways to make the same blow, of the same length. */
@@ -24,6 +26,7 @@ interface Meta {
 }
 
 export interface Cast {
+  joints?: Joints;
   name: CastId;
   body: THREE.BufferGeometry;
   low: THREE.BufferGeometry;
@@ -52,10 +55,12 @@ export interface Glaze {
   thin: { value: number };
   /** The light along its edge. */
   aura: { value: THREE.Color };
+  /** How hard the fire in it burns, against how it was painted. */
+  heat?: { value: number };
 }
 
 const GLAZE_PARS = /* glsl */ `
-uniform float thin; uniform vec3 aura;`;
+uniform float thin; uniform vec3 aura; uniform float heat;`;
 const THIN = /* glsl */ `
 	if ( thin > 0.01 ) { ivec2 q = ivec2( gl_FragCoord.xy ) & 3; int k = q.x ^ q.y; float m = float( ( ( k & 1 ) << 3 ) | ( ( q.x & 1 ) << 2 ) | ( k & 2 ) | ( ( q.x & 2 ) >> 1 ) ) / 16.0 + 0.03; if ( m < thin ) discard; }`;
 const RIM = /* glsl */ `
@@ -67,10 +72,11 @@ export function clad(s: Skin, env: THREE.Texture, g: Glaze): THREE.MeshStandardM
     off: 0.13,
     glows: true,
     shines: true,
-    uniforms: { thin: g.thin, aura: g.aura },
+    uniforms: { thin: g.thin, aura: g.aura, heat: g.heat ?? { value: 1 } },
     fragment: (f) =>
       f
         .replace('varying vec3 vAt;', `varying vec3 vAt;${GLAZE_PARS}`)
+        .replace('texelRoughness.r * 8.0', 'texelRoughness.r * 8.0 * heat')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${THIN}`)
         .replace('#include <lights_physical_fragment>', `${RIM}\n#include <lights_physical_fragment>`),
     key: 'figure',
@@ -99,9 +105,14 @@ function endOf(g: THREE.BufferGeometry, bone: number): number {
 
 async function load(name: CastId, env: THREE.Texture): Promise<Cast> {
   const m = await model<Meta>(name);
+  const [own, cloth] = await Promise.all([skin(name, { sharp: 8 }), m.meta.cloth?.length ? skin(`${name}_cloth`) : null]);
+  return assemble(name, m, own, cloth, env);
+}
+
+/** A figure from what was fetched for it. */
+export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | null, env: THREE.Texture): Cast {
   const { meta } = m;
   const cloths = meta.cloth ?? [];
-  const [own, cloth] = await Promise.all([skin(name, { sharp: 8 }), cloths.length ? skin(`${name}_cloth`) : null]);
   const poses = (ps: (Raw | number)[]) => ps.filter((p): p is Raw => typeof p !== 'number').map((p) => toPose(p, meta.base));
   const clips = Object.fromEntries(Object.entries(meta.clips ?? {}).map(([k, ps]) => [k, poses(ps)]));
   const weave = cloths.map((d, k) => {
@@ -132,6 +143,7 @@ async function load(name: CastId, env: THREE.Texture): Promise<Cast> {
     cloth,
     weave,
     bones: meta.bones,
+    joints: meta.joints,
     clips,
     alts: Object.fromEntries(Object.entries(meta.alts ?? {}).map(([k, sets]) => [k, sets.map(poses)])),
     gait: meta.gait ?? {},
@@ -160,6 +172,8 @@ export function cast(name: CastId, env: THREE.Texture): Promise<Cast> {
   }
   return p;
 }
+/** Has a figure stand ready that did not come over the wire. */
+export const enlist = (c: Cast): void => void here.set(c.name, c);
 /** The figure, if it has come. */
 export const present = (name: CastId): Cast | undefined => here.get(name);
 

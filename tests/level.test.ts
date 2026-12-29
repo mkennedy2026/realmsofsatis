@@ -39,10 +39,10 @@ const beside = (p: PlayerState, c: { x: number; y: number }) => Object.assign(p,
 const chest = (sim: Simulation, kind: Chest['kind']) => sim.state.chests.find((c) => c.kind === kind && !c.open)!;
 
 describe('the levels', () => {
-  it('are five, of which the first can be played', () => {
+  it('are five, of which the first two can be played', () => {
     expect(LEVELS.map((l) => l.number)).toEqual([1, 2, 3, 4, 5]);
     expect(LEVELS[0].name).toBe('Dutches Dungeon');
-    expect(LEVELS.map((l) => l.build !== null)).toEqual([true, false, false, false, false]);
+    expect(LEVELS.map((l) => l.build !== null)).toEqual([true, true, false, false, false]);
   });
 });
 

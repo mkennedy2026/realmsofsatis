@@ -1,21 +1,33 @@
 /** The stones of a level: floors, water, walls and all that stands still in it, put together from the map the rules use. */
 import * as THREE from 'three';
+import { Depths } from './depths';
+import { mineralFloor } from './depthsPatina';
 import { type Dungeon, type Prop, Tile, inSecret, isFloor, isFloorTile, tileAt } from '../../sim/dungeon/types';
 import { Crowd, type View } from './crowd';
-import { type Block, LOW, type Lamp, MID, heightOf } from './field';
+import { type Block, LOW, type Lamp, MID, WALL_TOP, heightOf } from './field';
 import { type Model, type Skin, model, skin } from './load';
 import { PER_WATT, lit } from './shade';
 
 export type Sheet = 'hall' | 'wild' | 'ship' | 'relics';
 /** Made of the same stuff as all of its sheet, but dyed on its own, and faded on its own from there (0) to gone (1). */
 export type Dyed = THREE.MeshStandardMaterial & { thin: { value: number } };
+export type MachineSheet = 'claw' | 'orecart' | 'steamvent' | 'lavaflow' | 'spikeworks';
 export interface Kit {
+  machines?: Partial<Record<MachineSheet, { model: Model<{ gap?: number }>; make: () => THREE.MeshStandardMaterial }>>;
   walls: Model<{ proud: number }>;
   sheets: Record<Sheet, Model<unknown>>;
   /** What all things of one sheet are made of. */
   stuff: Record<Sheet | 'walls', THREE.MeshStandardMaterial>;
   floors: Record<'flagstone' | 'planks' | 'earth' | 'cap', Skin>;
   dyed(sheet: Sheet | 'walls'): Dyed;
+}
+
+/** The Depths' raised tines: paler than the grate they stand in, and faintly their own light, or the dark takes them. */
+export function tineIron(make: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const m = make();
+  m.color.setScalar(3);
+  m.emissive.setRGB(0.22, 0.17, 0.11);
+  return m;
 }
 
 /** Things in front of the player turn to a fine mesh one can look through. xyz: the player; w: how much. */
@@ -31,6 +43,18 @@ const FADE = /* glsl */ `
 	if ( thin > 0.01 ) { ivec2 q = ivec2( gl_FragCoord.xy ) & 3; int k = q.x ^ q.y; float m = float( ( ( k & 1 ) << 3 ) | ( ( q.x & 1 ) << 2 ) | ( k & 2 ) | ( ( q.x & 2 ) >> 1 ) ) / 16.0 + 0.03; if ( m < thin ) discard; }`;
 const withHole = (f: string): string =>
   f.replace('varying vec3 vAt;', 'varying vec3 vAt; uniform vec4 seeThrough; uniform float thin;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${HOLE}${FADE}`);
+
+/** Load only the rig sheets required by this realm. Keep maps and meshes, not per-level materials. */
+export async function loadMachine(kit: Kit, env: THREE.Texture, name: MachineSheet) {
+  const sheets = kit.machines ??= {};
+  if (sheets[name]) return;
+  const [mesh, s] = await Promise.all([model<{ gap?: number }>(name), skin(name, { sharp: 8 })]);
+  const make = () => lit(new THREE.MeshStandardMaterial({
+    map: s.map, normalMap: s.normalMap, roughnessMap: s.detail, metalnessMap: s.detail,
+    metalness: 0.85, envMap: env, envMapIntensity: 1.5,
+  }), { off: 0.13, glows: true, shines: true });
+  sheets[name] = { model: mesh, make };
+}
 
 export async function loadKit(env: THREE.Texture): Promise<Kit> {
   const names = ['hall', 'wild', 'ship', 'relics'] as const;
@@ -144,6 +168,7 @@ export class Level {
   readonly group = new THREE.Group();
   readonly lamps: Lamp[] = [];
   readonly fires: Fire[] = [];
+  private readonly depths?: Depths;
   private readonly walls: Crowd;
   private readonly crowds: Record<'hall' | 'wild' | 'ship', Crowd>;
   private ground = new THREE.Group();
@@ -167,6 +192,10 @@ export class Level {
     this.wetMap = new THREE.DataTexture(new Uint8Array(whole.width * whole.height * 4), whole.width, whole.height, THREE.RGBAFormat);
     this.wetMap.minFilter = this.wetMap.magFilter = THREE.LinearFilter;
     this.wet = { wetMap: { value: this.wetMap }, wetSize: { value: new THREE.Vector4(whole.width, whole.height, 1 / whole.width, 1 / whole.height) } };
+    if (whole.realm === 'depths') {
+      this.depths = new Depths(kit, seeThrough, withHole, hash);
+      this.group.add(this.depths.group);
+    }
     this.made = this.materials();
     this.group.add(this.walls.group, ...Object.values(this.crowds).map((c) => c.group), this.ground);
     this.build();
@@ -180,7 +209,12 @@ export class Level {
         .replace('#include <common>', `#include <common>\n${WET}`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\tfloat wet = wetAt( vAt.xz ), soak = smoothstep( 0.10, 0.5, wet );\n\tdiffuseColor.rgb *= mix( 1.0, 0.46, soak );\n\troughnessFactor = mix( roughnessFactor, 0.30, soak * 0.8 );');
     const out: Record<string, THREE.Material> = {};
-    for (const n of ['flagstone', 'planks', 'earth'] as const) out[n] = lit(plain(floors[n]), { off: 0.03, uniforms: this.wet, fragment: damp, key: 'floor' });
+    for (const n of ['flagstone', 'planks', 'earth'] as const) {
+      out[n] = lit(plain(floors[n]), {
+        off: 0.03, uniforms: this.depths ? { ...this.wet, oreGrain: { value: floors.earth.map } } : this.wet,
+        fragment: this.depths ? f => mineralFloor(damp(f)) : damp, key: this.depths ? 'mineral' : 'floor',
+      });
+    }
     // Earth that has been carried in on to the stones, thick at the edge and lying in the joints further on
     const over = plain(floors.earth);
     over.transparent = true;
@@ -236,6 +270,7 @@ export class Level {
     this.buildGround();
     this.buildWalls();
     this.buildThings();
+    this.depths?.build(this.d, this.revealed, this.lamps, this.ground);
   }
 
   /** Walls beside water count as wet, so that it runs right up to them. */
@@ -444,12 +479,25 @@ export class Level {
     const near = (kind: string, x: number, y: number) => whole.lights.some((l) => l.kind === kind && Math.hypot(l.x - x, l.y - y) < 0.8);
     this.standing.clear();
     for (const [index, p] of whole.props.entries()) {
+      if (this.depths && (p.kind === 'throne' || p.kind === 'pillar')) continue;
       const look = LOOKS[p.kind];
       if (!look || hidden(p.x, p.y) || this.smashed.has(index)) continue;
       const pick = hash(p.x, p.y, 3);
       const turn = look.turn === 'any' ? pick * Math.PI * 2 : look.turn === 'little' ? (pick - 0.5) * 0.22 : 0;
       const parts = this.kit.sheets[look.sheet].parts;
       const part = look.part ?? (parts[`${p.kind}${p.variant}`] ? `${p.kind}${p.variant}` : `${p.kind}0`);
+      // The mine also scatters loose chains. Only shackles on a full wall can hang upright.
+      if (this.depths && p.kind === 'chains') {
+        const tx = Math.floor(p.x), face = Math.round(p.y);
+        if (Math.abs(p.y - face) > 0.1 || heightOf(this.d, tx, face - 1) !== WALL_TOP) {
+          // Lay the same mesh down around its midpoint (1.08 m up the wall), still in the hall batch.
+          at.makeRotationFromEuler(new THREE.Euler(-Math.PI / 2, pick * Math.PI * 2, 0, 'YXZ'))
+            .scale(new THREE.Vector3(1, 1, 0.45)).setPosition(p.x, 0.006, p.y)
+            .multiply(new THREE.Matrix4().makeTranslation(0, -1.08, 0));
+          crowds.hall.add(part, at);
+          continue;
+        }
+      }
       // What hangs on a wall hangs on its face
       const y = p.kind === 'banner' || p.kind === 'chains' ? Math.round(p.y) + 0.06 : p.y;
       const copy = put(look.sheet, part, p.x, 0, y, turn, look.scale);
@@ -531,12 +579,14 @@ export class Level {
   }
 
   update(v: View): void {
+    this.depths?.update(v);
     this.walls.show(v);
     for (const c of Object.values(this.crowds)) c.show(v);
   }
 
   dispose(): void {
     this.group.removeFromParent();
+    this.depths?.dispose();
     this.walls.dispose();
     for (const c of Object.values(this.crowds)) c.dispose();
     for (const m of this.ground.children as THREE.Mesh[]) m.geometry.dispose();

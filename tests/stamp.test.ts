@@ -1,4 +1,5 @@
 /** The names files get in a build. */
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readAssets, stampAll } from '../tools/stamp';
 
@@ -20,8 +21,14 @@ describe('stamping', () => {
     expect(after['arms.webp']).toBe(before['arms.webp']);
   });
 
+  it('looks into folders, and keeps a file in the one it was in', () => {
+    const inside = readAssets(fileURLToPath(new URL('../public/assets', import.meta.url))).filter((f) => f.name.startsWith('audio/'));
+    expect(inside.length).toBeGreaterThan(100);
+    for (const f of stampAll(inside)) expect(f.to).toMatch(/^audio\/[^/\\]+-[0-9a-f]{8}\.\w+$/);
+  });
+
   it('works on the real ones: every name is new and different', () => {
-    const all = stampAll(readAssets(new URL('../public/assets', import.meta.url).pathname));
+    const all = stampAll(readAssets(fileURLToPath(new URL('../public/assets', import.meta.url))));
     expect(new Set(all.map((f) => f.to)).size).toBe(all.length);
     for (const f of all) expect(f.to).not.toBe(f.from);
   });

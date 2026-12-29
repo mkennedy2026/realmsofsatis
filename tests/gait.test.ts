@@ -3,6 +3,7 @@ import { Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { type Body, Gait, type Walk } from '../src/client/world/gait';
 import { AT, POSE_SIZE, type Pose, type Raw, Rig, type RigShape, toPose } from '../src/client/world/rig';
+import { CLASSES } from '../src/sim/data/classes';
 
 interface Figure {
   bones: string[];
@@ -18,7 +19,7 @@ const figure = (name: string) => JSON.parse(readFileSync(`public/assets/${name}.
 function walk(name: string, path: (t: number) => Body, seconds: number, dt = 1 / 60, moving: (t: number) => boolean = () => true) {
   const m = figure(name);
   const rig = new Rig(m.bones, m.rig);
-  const gait = new Gait(m.rig, m.scale);
+  const gait = new Gait(m.rig, m.scale, Object.hasOwn(CLASSES, name));
   const idle = toPose(m.clips.idle[0], m.base);
   const q: Pose = new Float32Array(POSE_SIZE);
   const world = new Matrix4();

@@ -37,10 +37,11 @@ export class Phials {
     this.shown.clear();
   }
 
-  update(state: WorldState, seconds: number, dt: number, v: View, marks: Marks): void {
-    const here = new Set(state.phials.map((o) => o.id));
+  update(state: WorldState, seconds: number, dt: number, v: View, marks: Marks, playerId: number): void {
+    const visible = state.phials.filter((o) => o.for === undefined || o.for === playerId);
+    const here = new Set(visible.map((o) => o.id));
     for (const [id, o] of this.shown) if (!here.has(id)) o.mesh.removeFromParent(), this.shown.delete(id);
-    for (const o of state.phials) {
+    for (const o of visible) {
       let one = this.shown.get(o.id);
       if (!one) this.shown.set(o.id, (one = { mesh: this.make(), age: 0 }));
       one.age += dt;

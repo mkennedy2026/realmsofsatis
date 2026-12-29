@@ -13,6 +13,7 @@ import { Room, type Send } from '../src/net/room';
 import type { ToHost } from '../src/net/protocol';
 import type { SimEvent } from '../src/sim/types';
 import { Accounts } from './accounts';
+import { playableRealm } from '../src/sim/dungeon/levels';
 import { TICK_RATE } from '../src/sim/world';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -33,13 +34,14 @@ const TYPES: Record<string, string> = {
   '.webp': 'image/webp',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.mp3': 'audio/mpeg',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
 
 const hostKey = randomBytes(6).toString('hex');
 const accounts = new Accounts(join(root, 'saves', 'accounts.json'));
-const room = new Room(version, hostKey, undefined, undefined, accounts);
+const room = new Room(version, hostKey, undefined, playableRealm(process.env.SATIS_REALM), accounts);
 /** Who is signed in now: one seat to an account. */
 const present = new Set<string>();
 

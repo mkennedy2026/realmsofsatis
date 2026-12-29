@@ -6,6 +6,11 @@ const peak = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0
 const rms = (a: Float32Array) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
 
 describe('sounds', () => {
+  it('includes hit and defeat cues for all Depths enemies', () => {
+    for (const id of ['deepminer','magmahound','crystalcrawler','furnaceguard','sentinelstone','minerboss','kingdong']) {
+      for (const cue of ['hurt','die']) expect(SOUNDS).toHaveProperty(`${cue}_${id}`);
+    }
+  });
   it('are audible, never clip, start and end in silence', () => {
     for (const [name, variants] of Object.entries(SOUNDS)) {
       variants.forEach((make, i) => {

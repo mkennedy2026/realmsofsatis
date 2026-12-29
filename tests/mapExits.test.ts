@@ -1,0 +1,30 @@
+import {it, expect} from 'vitest';
+import {Chart} from '../src/client/hud/chart';
+import {DungeonBuilder} from '../src/sim/dungeon/builder';
+import {Tile} from '../src/sim/dungeon/types';
+import {regionsOf} from '../src/sim/dungeon/regions';
+
+it('shows each exit stub on discovery, but not the next room or a sealed secret',()=>{
+  const b = new DungeonBuilder(32,32);
+  b.room('Hub',12,12,18,18);
+  b.room('East',26,12,29,18);
+  b.room('West',1,12,4,18);
+  b.room('South',12,26,18,29);
+  b.room('North',12,1,18,4);
+  b.carve(5,15,25,16,Tile.Flagstone);
+  b.carve(15,5,16,25,Tile.Flagstone);
+  b.barrier('cracked',15,11,16,11,0);
+  const d=b.build();
+  const pixels = new Set<string>();
+  const ctx={clearRect:()=>pixels.clear(),fillRect:(x:number,y:number,w:number,h:number)=>{if(w===4&&h===4)pixels.add(`${x/4},${y/4}`)}};
+  const chart=Object.assign(Object.create(Chart.prototype),{d,regions:regionsOf(d),found:new Set(),drawn:{getContext:()=>ctx}});
+  const state={rooms:d.rooms.map(r=>({id:r.id,entered:r.id===0})),players:[],enemies:[],opened:[] as number[]};
+  chart.look(state);
+  for (const k of ['9,15','21,16','15,21']) expect(pixels.has(k),k).toBe(true);
+  for (const k of ['8,15','22,16','26,16','15,11','15,10']) expect(pixels.has(k),k).toBe(false);
+  state.opened.push(0);
+  chart.look(state);
+  expect(pixels.has('15,9')).toBe(true);
+  expect(pixels.has('15,8')).toBe(false);
+  expect(chart.found.size).toBe(1);
+});

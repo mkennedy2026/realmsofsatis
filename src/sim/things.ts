@@ -8,6 +8,7 @@ import { BAG, enter } from './gear';
 import { rollItem } from './items';
 import { dist } from './math';
 import { choices, offer, take } from './offers';
+import { isValve, valveReady } from './valves';
 import type { Item, PlayerState, SimEvent, Thing, Ware, WorldState } from './types';
 
 /** How much of the floor each takes up. The rest can be walked over. A block fills its tile: see updateOpenings. */
@@ -34,6 +35,7 @@ export const begun = (state: WorldState): boolean => state.rooms.some((r) => r.i
 /** Whether there is anything here for this player. */
 export function usable(t: Thing, p: PlayerState, state: WorldState): boolean {
   if (t.kind === 'relic' || t.kind === 'altar' || t.kind === 'fountain') return !t.used.includes(p.id);
+  if (isValve(t)) return valveReady(t, state);
   if (HANDLED.has(t.kind)) return handles(t, state);
   // Only one can be carried, and there is only the one to find.
   if (t.kind === 'revival') return true;
