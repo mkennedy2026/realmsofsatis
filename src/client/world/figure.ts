@@ -991,6 +991,7 @@ export class Figure {
       if (cold) m.color.copy(COLD);
       else if (alight) m.color.copy(ALIGHT);
       else m.color.setScalar(worn);
+      if (m.userData.pigment) m.color.multiply(m.userData.pigment as THREE.Color);
       m.emissive.copy(HURT).multiplyScalar(this.flash * 0.9);
       if (e.kind === 'enemy' && e.type === 'kingdong' && e.action !== 'dead') {
         if (e.molten) { m.emissive.r += 0.095; m.emissive.g += 0.009; }

@@ -111,6 +111,21 @@ describe('knight visual integration', () => {
     f.dispose();
   });
 
+  it('keeps the chosen skin, hair and cloth colours while the figure is being played', () => {
+    const { sim } = arena({ classId: 'knight' });
+    const hero = sim.addPlayer('other', 'knight');
+    const f = knight({ face: part(), eyes: part(), hair: part(), beard: part() });
+    hero.look = { ...original, skin: 4, hairColour: 0, cloth: 2 };
+    const colours = () => ['face', 'hair', 'beard', 'cloth', 'eyes'].map(name => named(f, name).material.color.getHex());
+    for (let i = 0; i < 5; i++) f.update(hero, { x: hero.x, y: hero.y, wet: false }, 1 + i / 60, 1 / 60);
+    expect(colours()).toEqual([0x45291b, 0xe2c27a, 0xe2c27a, 0x2f5433, 0xffffff]);
+    // Back to the original art, with nothing of the old dye left over.
+    hero.look = original;
+    f.update(hero, { x: hero.x, y: hero.y, wet: false }, 2, 1 / 60);
+    expect(colours()).toEqual([0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff]);
+    f.dispose();
+  });
+
   it.skipIf(!existsSync('public/assets/knight_head.json'))('loads the shipped head atlas parts on the actual knight rig', () => {
     const { parts, data } = JSON.parse(readFileSync('public/assets/knight_head.json', 'utf8')) as { parts: Record<string, Part>; data: string };
     const buffer = Uint8Array.from(Buffer.from(data, 'base64')).buffer;

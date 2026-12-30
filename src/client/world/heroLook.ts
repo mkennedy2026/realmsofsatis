@@ -30,6 +30,8 @@ export function dye(material: THREE.MeshStandardMaterial, reference: number, pre
   return colour => {
     enabled.value = colour ? 1 : 0;
     material.color.set(colour ?? 0xffffff);
+    // What cold, fire and wear are laid over, frame by frame.
+    material.userData.pigment = colour ? material.color.clone() : undefined;
   };
 }
 

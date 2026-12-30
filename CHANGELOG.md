@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.1 (2026-12-30)
+
+- The skin, hair and cloth colours you choose now show in the dungeon. They were turning white once a run began.
+
 ## 1.18.0 (2026-12-30)
 
 - Knight, Paladin, Mage, Archer and Warlock now use the approved outfits and individual faces. Archer and Warlock are hoodless. Existing gear and action tracks still drive the models.
