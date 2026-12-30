@@ -401,7 +401,10 @@ export class Sound {
         this.play('boon', ev);
         break;
       case 'kingSpecial':
-        if (ev.kind === 'roof') {
+        if (ev.kind === 'chains') {
+          if (ev.phase === 'warn') this.play('aim', ev, 0.8, 0.75);
+          if (ev.phase === 'active') this.play('crash', ev, 0.7, 1.35);
+        } else if (ev.kind === 'roof') {
           if (ev.phase === 'warn') this.play('roar', ev, 1.05, 0.63);
           if (ev.phase === 'active') this.play('crash', ev, 0.65, 0.76);
         } else if (ev.kind === 'drop') {

@@ -19,7 +19,8 @@ export const AVALANCHE = { windup: 0.82, active: 1.75, rest: 1.1, speed: 11, dam
 export const MOUNTAIN = { windup: 0.58, air: 1.5, lock: 0.5, fall: 0.33, r: 1.85, ring: 4.2, damage: 21, rest: 1.15 };
 
 export const ROOF = { windup: 0.76, interval: 0.47, fuses: [1.04, 1.16, 1.28], r: 1.17, damage: 17, rest: 1.0 };
-const ROOF_SEEN = 1;
+export const CHAINS = { windup: 0.72, travel: 0.29, reel: 1.68, slam: 2.42, range: 9, pull: 7.2, r: 2.72, damage: 20, rest: 1.12 };
+const ROOF_SEEN = 1, CHAINS_SEEN = 2;
 
 function cue({ e, ctx }: Bout, s: KingSpecial, phase: KingSpecial['phase']): void {
   s.phase = phase;
@@ -39,13 +40,16 @@ export function beginSpecial(b: Bout): boolean {
   const prey = inside(b.target) ? b.target : ctx.state.players.find(inside);
   const charge = far && e.lastSpecial !== 'charge' && (e.lastSpecial === 'drop' || nextRandom(ctx.state) < 0.84);
   const roof = e.stage >= 2 && e.lastSpecial !== 'roof' && (!((e.specialsSeen ?? 0) & ROOF_SEEN) || nextRandom(ctx.state) < 0.27);
-  const kind = roof ? 'roof' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
+  const chains = e.stage >= 2 && e.lastSpecial !== 'chains' && ctx.state.players.some(p => inside(p) && dist(e.x, e.y, p.x, p.y) <= CHAINS.range && ctx.map.clearShot(e.x, e.y, p.x, p.y)) &&
+    (!((e.specialsSeen ?? 0) & CHAINS_SEEN) || nextRandom(ctx.state) < 0.24);
+  const kind = chains && ((e.specialsSeen ?? 0) & ROOF_SEEN) ? 'chains' : roof ? 'roof' : chains ? 'chains' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
   const aimed = kind === 'charge' ? far : prey;
   if (!aimed || !kind) return false;
   const facing = Math.atan2(aimed.y - e.y, aimed.x - e.x);
   e.special = { kind, target: aimed.id, facing, phase: 'warn' };
   e.lastSpecial = kind;
   if (kind === 'roof') e.specialsSeen = (e.specialsSeen ?? 0) | ROOF_SEEN;
+  if (kind === 'chains') e.specialsSeen = (e.specialsSeen ?? 0) | CHAINS_SEEN;
   e.specialIn = 7 + 3 * nextRandom(ctx.state);
   e.facing = facing;
   e.struck = [];
@@ -144,10 +148,47 @@ function fallingRoof(b: Bout, s: KingSpecial): void {
   if (e.actionTime >= windup + interval * 2 + fuses[2]) recover(b, s);
 }
 
+function drag(b: Bout, s: KingSpecial): void {
+  const { e, ctx: { dt, state, map, events }, inside } = b;
+  const { windup, travel, reel, slam, range, pull, r, damage } = CHAINS;
+  const t = e.actionTime;
+  if (t < windup) return;
+  if (s.phase === 'warn') {
+    s.chains = state.players.filter(p => inside(p) && dist(e.x, e.y, p.x, p.y) <= range && map.clearShot(e.x, e.y, p.x, p.y))
+      .map(p => ({ target: p.id, x: p.x, y: p.y, meet: windup + travel * (0.45 + 0.55 * dist(e.x, e.y, p.x, p.y) / range), caught: false, tried: false }));
+    cue(b, s, 'active');
+  }
+  if (t < reel) {
+    for (const c of s.chains ?? []) {
+      if (t < c.meet) continue;
+      const p = state.players.find(p => p.id === c.target && inside(p));
+      const safe = !p || p.action === 'roll' || untouchable(p) || !map.clearShot(e.x, e.y, p.x, p.y);
+      if (!c.tried) {
+        c.tried = true;
+        c.caught = !safe && !!p && dist(c.x, c.y, p.x, p.y) <= 0.58 + p.radius;
+      }
+      if (safe) c.caught = false;
+      if (!c.caught || !p) continue;
+      const d = dist(p.x, p.y, e.x, e.y);
+      const step = Math.min(pull * dt, d - e.radius - p.radius - 0.08);
+      if (step > 0) map.move(p, (e.x - p.x) / d * step, (e.y - p.y) / d * step);
+    }
+    return;
+  }
+  delete s.chains;
+  if (t < slam) return;
+  events.push({ type: 'slam', actorId: e.id, x: e.x, y: e.y });
+  for (const p of state.players) {
+    if (!inside(p) || untouchable(p) || dist(e.x, e.y, p.x, p.y) > r + p.radius || !map.clearShot(e.x, e.y, p.x, p.y)) continue;
+    hurt(p, damage * e.might, Math.atan2(p.y - e.y, p.x - e.x), 7, events);
+  }
+  recover(b, s);
+}
+
 export function runSpecial(b: Bout, s: KingSpecial): void {
   const { e } = b;
   if (s.phase === 'rest') {
-    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : AVALANCHE.rest)) {
+    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : s.kind === 'chains' ? CHAINS.rest : AVALANCHE.rest)) {
       delete e.special;
       setAction(e, 'idle');
       e.cooldown = 0.25;
@@ -156,5 +197,6 @@ export function runSpecial(b: Bout, s: KingSpecial): void {
   }
   if (s.kind === 'drop') mountain(b, s);
   else if (s.kind === 'roof') fallingRoof(b, s);
+  else if (s.kind === 'chains') drag(b, s);
   else avalanche(b, s);
 }

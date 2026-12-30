@@ -230,6 +230,7 @@ export interface KingSpecial {
   facing: number;
   restAt?: number;
   airborne?: true;
+  chains?: { target: number; x: number; y: number; meet: number; caught: boolean; tried: boolean }[];
 }
 
 export interface EnemyState extends Actor {

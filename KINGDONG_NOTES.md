@@ -10,6 +10,8 @@
 
 - Falling roof: roar before three staggered rows of roof debris with recurring clear aisles.
 
+- Chains: visible flight, party-wide catch with cover and roll checks, reel-in, then a separate slow pound and recovery.
+
 ## Checked
 - Focused Depths signals and boss tests, TypeScript.
 
@@ -19,4 +21,4 @@
 - Hosted captures, full suite, solo outcome matrix, stress.
 
 ## Next
-- Chains, then furnace breath. Capture after the attack set is in place.
+- Furnace breath, then full validation and captures. Capture after the attack set is in place.

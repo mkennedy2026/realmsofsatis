@@ -1,6 +1,6 @@
 /** One figure in the world. What it does comes from the rules; how it gets from one pose to the next is worked out here. */
 import * as THREE from 'three';
-import { MOUNTAIN } from '../../sim/kingSpecials';
+import { CHAINS, MOUNTAIN } from '../../sim/kingSpecials';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
 import { attackOf, attackPhase, servantSize } from '../../sim/combat';
@@ -552,6 +552,20 @@ export class Figure {
         return 0.14;
       case 'kingSpecial': {
         if (e.kind !== 'enemy' || !e.special) return idle();
+        if (e.special.kind === 'chains') {
+          this.clip = 'call';
+          if (t < CHAINS.reel) {
+            const toss = between(t, CHAINS.windup - 0.17, CHAINS.windup + 0.12);
+            mix(this.want, clips.call[0], clips.call[1], toss);
+            this.want[AT.chest_pitch] -= 12 * (toss - between(t, 1.32, CHAINS.reel));
+          } else {
+            this.clip = 'pound';
+            mix(this.want, clips.call[1], clips.pound[2], between(t, CHAINS.reel, CHAINS.slam - 0.22));
+            mix(this.want, this.want, clips.pound[5], between(t, CHAINS.slam - 0.19, CHAINS.slam));
+            mix(this.want, this.want, clips.idle[0], between(t, CHAINS.slam + 0.12, CHAINS.slam + 1));
+          }
+          return 0.08;
+        }
         if (e.special.kind === 'roof') {
           this.clip = 'roar';
           const rest = e.special.phase === 'rest' ? between(t - (e.special.restAt ?? t), 0, 0.75) : 0;

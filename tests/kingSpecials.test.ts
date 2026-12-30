@@ -103,3 +103,40 @@ it('a roof shadow leaves time to walk into a safe aisle', () => {
   a.step(2.5);
   expect(a.me.hp).toBe(a.me.maxHp);
 });
+
+
+it('chains travel out to the party, reel in their catches, and give a second cue before the pound', () => {
+  const a = hall({ x: 19, y: 13 });
+  Object.assign(a.king, { stage: 2, specialsSeen: 1, lastSpecial: 'roof' });
+  const nearby = a.guest(16, 17);
+  const far = a.guest(24, 13);
+  expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'chains', phase: 'warn' })]));
+  a.step(0.64);
+  expect(a.king.special?.chains).toBeUndefined();
+  a.step(0.12);
+  expect(a.king.special?.chains?.map(c => c.target)).toEqual([a.me.id, nearby.id]);
+  expect(a.king.special?.chains?.some(c => c.caught)).toBe(false);
+  a.step(0.97);
+  expect(a.me.x).toBeLessThan(16.3);
+  expect(a.me.hp).toBe(a.me.maxHp);
+  expect(nearby.y).toBeLessThan(16.2);
+  expect(far.x).toBe(24);
+  const hits = only(a.step(0.95), 'hit');
+  expect(hits.map(h => h.targetId).sort()).toEqual([a.me.id, nearby.id].sort());
+  expect(a.king.special?.phase).toBe('rest');
+});
+
+it('a roll avoids the throw, and a separate late roll escapes the pound', () => {
+  const make = () => { const a = hall({ x: 19, y: 13 }); Object.assign(a.king, { stage: 2, specialsSeen: 1, lastSpecial: 'roof' }); return a; };
+  const early = make();
+  early.step(0.69);
+  early.step(0.55, t => ({ moveY: 1, dodge: t < 0.04 }));
+  early.step(1.7);
+  expect(early.me.x).toBeCloseTo(19);
+  expect(early.me.hp).toBe(early.me.maxHp);
+  const late = make();
+  late.step(1.86);
+  expect(late.me.x).toBeLessThan(16.3);
+  late.step(0.85, t => ({ moveX: 1, dodge: t < 0.04 }));
+  expect(late.me.hp).toBe(late.me.maxHp);
+});

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { anchorAt, attackOf } from '../../sim/combat';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
+import { CHAINS } from '../../sim/kingSpecials';
 import { bladeAt, machineryOf, spikesAt } from '../../sim/traps';
 import type { Chest, Entity, WorldState } from '../../sim/types';
 import { type Arms, present } from './cast';
@@ -184,7 +185,7 @@ export class Fixtures {
     this.roofRocks.frustumCulled = false;
     this.roofRocks.name = 'falling roof rocks';
     group.add(this.roofRocks);
-    this.links = many('link', 90);
+    this.links = many('link', 320);
   }
 
   /** The same part on each of these tiles. */
@@ -535,6 +536,34 @@ export class Fixtures {
         const p = hand.clone().lerp(end, k);
         p.y -= Math.sin(k * Math.PI) * Math.max(0, 0.34 - long * 0.07);
         this.links.setMatrixAt(n++, m.compose(p, i % 2 ? q.clone().multiply(quarter) : q, new THREE.Vector3(1.35, 1.35, 1.35)));
+      }
+    }
+    const end = new THREE.Vector3(), point = new THREE.Vector3();
+    const axis = new THREE.Vector3(1, 0, 0), scale = new THREE.Vector3().setScalar(2.15);
+    const q = new THREE.Quaternion(), twist = new THREE.Quaternion().setFromAxisAngle(axis, Math.PI / 2), turned = new THREE.Quaternion();
+    for (const { e, x, y, figure } of shown) {
+      if (e.kind !== 'enemy' || e.action !== 'kingSpecial' || !e.special?.chains?.length) continue;
+      for (const chain of e.special.chains) {
+        const recoil = chain.tried && !chain.caught;
+        const t = e.actionTime;
+        const stretch = chain.caught ? 1 : recoil ? clamp01(1 - (t - chain.meet) / 0.16) : clamp01((t - CHAINS.windup) / (chain.meet - CHAINS.windup));
+        if (stretch <= 0) continue;
+        hand.set(x, 1.65, y);
+        if (figure) figure.spot('handL', 0, 0, 0.05, hand);
+        const target = chain.caught ? shown.find(({ e }) => e.id === chain.target) : undefined;
+        end.set(target?.x ?? chain.x, 0.94, target?.y ?? chain.y);
+        end.lerp(hand, 1 - stretch);
+        way.copy(end).sub(hand);
+        const long = way.length();
+        q.setFromUnitVectors(axis, way.normalize());
+        turned.copy(q).multiply(twist);
+        const links = Math.min(this.links.instanceMatrix.count - n, Math.ceil(long / 0.172));
+        for (let i = 0; i < links; i++) {
+          const k = (i + 0.5) / links;
+          point.copy(hand).lerp(end, k);
+          point.y += Math.sin(k * Math.PI) * (chain.caught ? -0.13 : 0.27);
+          this.links.setMatrixAt(n++, m.compose(point, i % 2 ? turned : q, scale));
+        }
       }
     }
     this.links.count = n;
