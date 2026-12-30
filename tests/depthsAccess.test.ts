@@ -8,7 +8,7 @@ it('starts Dongs Depths from the live registry without replacing the keep', () =
   expect(new LocalSession().dungeon.realm).not.toBe('depths');
 }, 15000);
 
-it('allows direct playtest selection only for built realms', () => {
+it('allows direct realm selection only for built realms', () => {
   expect(playableRealm('2')).toBe(2);
   for (const raw of [undefined, null, '3', '0', '2oops']) expect(playableRealm(raw)).toBe(1);
 });

@@ -1,12 +1,12 @@
-/** The two who rule Dongs Depths: the Forgotten Miner, who comes up under your feet, and King Dong, who has to be broken open. */
+/** The rulers of Dongs Depths: the Forgotten Miner and King Dong. */
 import { knock, setAction, stagger, walk } from './actor';
 import { attackDuration, attackOf, attackPhase } from './combat';
 import { DRILL, PICK, POUND, RIFT, SWING, type EnemyDef } from './data/enemies';
 import type { Room } from './dungeon/types';
 import { along, shock, spoil } from './ground';
-import { beginSpecial, runSpecial } from './kingSpecials';
+import { beginLava, beginSpecial, FIRST_SPECIAL, runSpecial } from './kingSpecials';
 import { angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
-import { approach, between, onGuard, rest, whoosh, type AiContext } from './senses';
+import { approach, between, inRoom, rest, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
 
 type Inside = (p: PlayerState) => boolean;
@@ -180,7 +180,6 @@ export function miner(b: Bout): void {
 /** What share of his health the king has left when he goes on from the first stage, and from the second. */
 const STAGES = [0.66, 0.33];
 const ROAR = 1.2;
-const CALL = 1.2;
 /** Close enough for the hammer. */
 const HAMMER = 2.3;
 /** A ring that goes right across the hall, and a crack that goes as far as there is floor. */
@@ -194,9 +193,11 @@ export function compose(e: EnemyState, def: EnemyDef): void {
     e.special = null;
     delete e.lastSpecial;
     delete e.specialsSeen;
-    e.specialIn = 6.8;
+    delete e.guardReturnsIn;
+    delete e.lavaIn;
+    e.specialIn = FIRST_SPECIAL;
   }
-  Object.assign(e, { enraged: false, stage: def.style === 'king' ? 1 : 0, molten: false, exposed: 0, guns: 0, chain: 0 });
+  Object.assign(e, { enraged: false, stage: def.style === 'king' ? 1 : 0, molten: false, guns: 0, chain: 0 });
 }
 
 function nextStage({ e, ctx }: Bout): void {
@@ -214,30 +215,6 @@ function nextStage({ e, ctx }: Bout): void {
   for (const p of ctx.state.players) if (p.action !== 'dead' && dist(e.x, e.y, p.x, p.y) < 3.6) knock(p, Math.atan2(p.y - e.y, p.x - e.x), 9);
 }
 
-/** His guards first, and when they are gone, men and beasts of the mine up out of the floor. Never more of them than there are players. */
-function summon(b: Bout): void {
-  const { e, ctx, hall, inside } = b;
-  const { state, map } = ctx;
-  const most = Math.min(3, state.players.filter(inside).length);
-  const court = state.enemies.filter((o) => o !== e && o.roomId === e.roomId && o.action !== 'dead');
-  const guards = court.filter((o) => onGuard(o, state));
-  let wanted = Math.min(2, most - (court.length - guards.length));
-  for (const o of guards) {
-    if (wanted <= 0) return;
-    o.targetId = anyone(b).id;
-    o.mode = 'chase';
-    ctx.events.push({ type: 'alert', actorId: o.id });
-    wanted--;
-  }
-  for (let i = 0, tries = 0; i < wanted && tries < 30; tries++) {
-    const [turn, far] = [between(ctx, 0, Math.PI * 2), between(ctx, 2, 4)];
-    const [x, y] = [e.x + Math.cos(turn) * far, e.y + Math.sin(turn) * far];
-    if (x < hall.x0 + 0.5 || x > hall.x1 + 0.5 || y < hall.y0 + 0.5 || y > hall.y1 + 0.5 || !map.isFree(x, y, 0.4)) continue;
-    ctx.raise(i % 2 ? 'magmahound' : 'deepminer', x, y, e.roomId);
-    i++;
-  }
-}
-
 /** One crack for each of them, and two more to either side in the last stage. */
 function split(b: Bout, x: number, y: number): void {
   const { e, ctx, inside, target } = b;
@@ -253,21 +230,14 @@ function split(b: Bout, x: number, y: number): void {
 export function king(b: Bout): void {
   const { e, target, def, ctx, inside } = b;
   const { dt, map, events, state } = ctx;
-  e.specialIn = (e.specialIn ?? 6.8) - dt;
+  e.specialIn = (e.specialIn ?? FIRST_SPECIAL) - dt;
+  const secondHalf = e.hp <= e.maxHp * 0.5 && state.players.some(p => p.action !== 'dead' && inRoom(b.hall, p.x, p.y, p.radius));
+  if (secondHalf) e.lavaIn = (e.lavaIn ?? 0) - dt;
   if (e.action === 'kingSpecial' && e.special) return runSpecial(b, e.special);
   e.special = null;
-  // Whatever else may have shaken him meanwhile, he is down until his core has caught again.
-  if (e.exposed > 0) return stagger(e, e.exposed);
-  if (e.stage === 3 && !e.molten) {
-    e.molten = true;
+  if (e.action === 'roar') {
     e.moving = false;
-    shock(e, e.x, e.y, RING.reach, RING.damage, ctx);
-    return setAction(e, 'roar');
-  }
-  if (e.action === 'roar' || e.action === 'call') {
-    e.moving = false;
-    if (e.actionTime < (e.action === 'roar' ? ROAR : CALL)) return;
-    if (e.action === 'call') summon(b);
+    if (e.actionTime < ROAR) return;
     setAction(e, 'idle');
     return;
   }
@@ -302,20 +272,15 @@ export function king(b: Bout): void {
     return;
   }
 
+  if (secondHalf && (e.lavaIn ?? 0) <= 1e-6) return beginLava(b);
   if (e.cooldown <= 0 && (e.specialIn ?? 0) <= 0 && beginSpecial(b)) return;
-  e.guns -= dt;
   if (e.cooldown <= 0 && inside(target) && Math.abs(angleDiff(to, e.facing)) < 0.5) {
-    if (e.stage > 1 && e.guns <= 0) {
-      e.guns = between(ctx, 20, 26);
-      e.moving = false;
-      return setAction(e, 'call');
-    }
     const pick = nextRandom(state);
-    if (d - target.radius < HAMMER) return begin(e, pick < 0.5 ? SWING : e.stage > 1 && pick > 0.75 ? RIFT : POUND);
+    if (d - target.radius < HAMMER) return begin(e, pick < 0.5 ? SWING : pick > 0.75 ? RIFT : POUND);
     if (e.think <= 0) {
       e.think = between(ctx, 0.5, 1);
       if (pick < 0.22) return begin(e, POUND);
-      if (e.stage > 1 && pick < 0.55) return begin(e, RIFT);
+      if (pick < 0.55) return begin(e, RIFT);
     }
   }
   stalk(b, HAMMER, def.speed * (e.stage === 1 ? 1 : 1.2));

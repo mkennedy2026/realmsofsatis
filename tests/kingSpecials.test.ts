@@ -1,14 +1,23 @@
 import { expect, it } from 'vitest';
 import { arena, only } from './arena';
+import { CHAINS } from '../src/sim/kingSpecials';
 
 function hall(at = { x: 23, y: 13 }, pillar = false) {
   const a = arena({ foes: [['kingdong', 13, 13]], at, build: b => { if (pillar) b.prop('pillar', 20, 13); } });
   const [king] = a.foes;
   a.sim.state.rooms[a.room].introduced = true;
-  Object.assign(king, { action: 'idle', intro: 0, targetId: a.me.id, facing: 0, mode: 'chase', cooldown: 0, specialIn: 0, lastSpecial: 'drop' });
+  Object.assign(king, { action: 'idle', intro: 0, targetId: a.me.id, facing: 0, mode: 'chase', cooldown: 0, specialIn: 0, specialsSeen: 3, lastSpecial: 'drop' });
   const guest = (x: number, y: number) => Object.assign(a.sim.addPlayer(`p${a.sim.state.players.length + 1}`), { x, y });
   return { ...a, king, guest };
 }
+
+it('starts showing specials within five seconds of opening combat, at full health', () => {
+  const a = hall({ x: 19, y: 13 });
+  delete a.king.specialIn;
+  a.king.specialsSeen = 0;
+  expect(only(a.step(5), 'kingSpecial').find(e => e.phase === 'warn')?.kind).toBe('roof');
+  expect(a.king.hp).toBe(a.king.maxHp);
+});
 
 it('winds up an avalanche, hits only bodies in its path, and staggers at the wall', () => {
   const a = hall();
@@ -72,9 +81,9 @@ it('the drop hurts both players who stay in the shadow, but not someone outside 
 });
 
 
-it('the stage-two roof gives warning, drops three spaced waves and leaves a safe aisle for the party', () => {
+it('the full-health roof gives warning, drops three spaced waves and leaves a safe aisle for the party', () => {
   const a = hall({ x: 9, y: 7 });
-  Object.assign(a.king, { stage: 2, enraged: true });
+  a.king.specialsSeen = 0;
   const neighbor = a.guest(13, 7);
   const safe = a.guest(13, 9.2);
   expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'roof', phase: 'warn' })]));
@@ -96,7 +105,7 @@ it('the stage-two roof gives warning, drops three spaced waves and leaves a safe
 
 it('a roof shadow leaves time to walk into a safe aisle', () => {
   const a = hall({ x: 9, y: 7 });
-  a.king.stage = 2;
+  a.king.specialsSeen = 0;
   a.step(0.86);
   expect(a.sim.state.shells.some(s => Math.hypot(s.x - a.me.x, s.y - a.me.y) < s.r && s.left > 0.7)).toBe(true);
   a.step(0.58, { moveY: 1 });
@@ -107,16 +116,19 @@ it('a roof shadow leaves time to walk into a safe aisle', () => {
 
 it('chains travel out to the party, reel in their catches, and give a second cue before the pound', () => {
   const a = hall({ x: 19, y: 13 });
-  Object.assign(a.king, { stage: 2, specialsSeen: 1, lastSpecial: 'roof' });
+  Object.assign(a.king, { specialsSeen: 1, lastSpecial: 'roof' });
   const nearby = a.guest(16, 17);
   const far = a.guest(24, 13);
   expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'chains', phase: 'warn' })]));
-  a.step(0.64);
+  a.step(1);
   expect(a.king.special?.chains).toBeUndefined();
-  a.step(0.12);
+  a.step(0.08);
   expect(a.king.special?.chains?.map(c => c.target)).toEqual([a.me.id, nearby.id]);
   expect(a.king.special?.chains?.some(c => c.caught)).toBe(false);
-  a.step(0.97);
+  const flight = a.king.special!.chains![0].meet - CHAINS.windup;
+  expect(flight).toBeGreaterThan(0.46);
+  expect(flight).toBeLessThan(0.52);
+  a.step(1.26);
   expect(a.me.x).toBeLessThan(16.3);
   expect(a.me.hp).toBe(a.me.maxHp);
   expect(nearby.y).toBeLessThan(16.2);
@@ -127,24 +139,24 @@ it('chains travel out to the party, reel in their catches, and give a second cue
 });
 
 it('a roll avoids the throw, and a separate late roll escapes the pound', () => {
-  const make = () => { const a = hall({ x: 19, y: 13 }); Object.assign(a.king, { stage: 2, specialsSeen: 1, lastSpecial: 'roof' }); return a; };
+  const make = () => { const a = hall({ x: 19, y: 13 }); Object.assign(a.king, { specialsSeen: 1, lastSpecial: 'roof' }); return a; };
   const early = make();
-  early.step(0.69);
+  early.step(CHAINS.windup + 0.25);
   early.step(0.55, t => ({ moveY: 1, dodge: t < 0.04 }));
   early.step(1.7);
   expect(early.me.x).toBeCloseTo(19);
   expect(early.me.hp).toBe(early.me.maxHp);
   const late = make();
-  late.step(1.86);
+  late.step(CHAINS.reel + 0.18);
   expect(late.me.x).toBeLessThan(16.3);
   late.step(0.85, t => ({ moveX: 1, dodge: t < 0.04 }));
   expect(late.me.hp).toBe(late.me.maxHp);
 });
 
 
-it('stage three furnace breath sweeps the front, stops at a pillar and wears off before another attack', () => {
+it('stage two furnace breath sweeps the front, stops at a pillar and wears off before another attack', () => {
   const a = hall({ x: 17, y: 15.8 }, true);
-  Object.assign(a.king, { stage: 3, molten: true, specialsSeen: 3, lastSpecial: 'chains' });
+  Object.assign(a.king, { stage: 2, specialsSeen: 3, lastSpecial: 'chains' });
   const open = a.guest(17, 12.3);
   const behind = a.guest(9, 13);
   const covered = a.guest(20.7, 13);
@@ -161,7 +173,7 @@ it('stage three furnace breath sweeps the front, stops at a pillar and wears off
 
 it('the furnace windup gives time to sidestep behind the planted king', () => {
   const a = hall({ x: 15.2, y: 13 });
-  Object.assign(a.king, { stage: 3, molten: true, specialsSeen: 3, lastSpecial: 'chains' });
+  Object.assign(a.king, { stage: 2, specialsSeen: 3, lastSpecial: 'chains' });
   a.step(0.48, { moveY: 1 });
   a.step(1.3, { moveX: -1 });
   a.step(1.45);

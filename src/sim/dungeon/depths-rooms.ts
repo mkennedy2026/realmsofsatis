@@ -2,7 +2,7 @@
 import type { EnemyTypeId } from '../types';
 import type { RoomKind } from './kinds';
 import type { Plan } from './layout';
-import { PUZZLES } from './puzzles';
+import { LENS_GALLERY, PUZZLES } from './puzzles';
 import { SHRINES, VAULTS, type SpecialKind } from './special';
 import type { Site } from './site';
 import { Tile, type PuzzleKind } from './types';
@@ -128,7 +128,7 @@ export const SHAFT: RoomKind = {
   lamp: 'brazier',
 };
 
-export const HALL: Plan = { w: [26, 28], h: [18, 19], shapes: ['cut'] };
+export const HALL: Plan = { w: [32, 34], h: [22, 23], shapes: ['cut'] };
 export const HOARD: Plan = { w: [9, 11], h: [6, 7], shapes: ['plain'] };
 
 const trader = (name: string): SpecialKind => ({
@@ -165,7 +165,7 @@ export const DEPTHS_SHRINES: SpecialKind[] = [
 const themed = (kind: PuzzleKind, name: string): SpecialKind => ({ ...PUZZLES[kind], name });
 
 /** Two of these in every dungeon. */
-export const MACHINE_PUZZLES: SpecialKind[] = [themed('plates', 'The Ore Scales'), themed('beam', 'The Lens Gallery'), themed('waves', 'The Piston Run')];
+export const MACHINE_PUZZLES: SpecialKind[] = [themed('plates', 'The Ore Scales'), LENS_GALLERY, themed('waves', 'The Piston Run')];
 
 /** And three of these. */
 export const MINE_PUZZLES: SpecialKind[] = [

@@ -14,7 +14,13 @@ import type { ClassId, EnemyState, Gear, PlayerState, SimEvent } from '../sim/ty
 import { type Mood, Sound } from './audio/sound';
 import { Hud } from './hud/hud';
 import { Controls } from './input/controls';
+import { padInUse, standardPad } from './input/menuPad';
 import type { Homecoming } from './menu/menu';
+import { followDistance } from './camera/shoulder';
+import { cameraDistanceControl, lookSensitivityControl } from './camera/cameraDistance';
+import { kingIntroFor } from './camera/kingIntro';
+import { BOLT_HEIGHT, shouldUseShoulder, shotReticle, planarReticle } from './camera/shoulderInput';
+import { MouseLook } from './camera/mouseLook';
 import { change, depart, localKit, progress, startingGear, unlocked, who } from './progress';
 import { saveSettings, settings } from './settings';
 import type { CastId } from './world/cast';
@@ -30,6 +36,10 @@ export class Game {
   session: Session;
   readonly controls: Controls;
   readonly audio: Sound;
+  private readonly mouseLook?: MouseLook;
+  private captureUnavailable = false;
+  // Gameplay has no right-stick look. Do not seize the mouse once a pad is used on this page.
+  private gamepad = false;
   /** False while the title screen is up. */
   started = false;
   /** What the last run came to, once it is over. */
@@ -63,6 +73,14 @@ export class Game {
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
+    if (!online && !this.controls.touch) {
+      this.mouseLook = new MouseLook(over, () => this.controls.onMenuKey('pause'), () => {
+        this.captureUnavailable = true;
+        this.controls.swallow();
+        this.syncMouseLook();
+      });
+      window.addEventListener('blur', () => { if (this.mouseLook?.locked) this.controls.onMenuKey('pause'); });
+    }
     this.fit();
     this.hud = new Hud(over, this);
     window.addEventListener('resize', () => this.fit());
@@ -88,6 +106,8 @@ export class Game {
 
   private async enter(): Promise<void> {
     this.busy = true;
+    this.syncMouseLook();
+    this.view.setShoulder(null);
     await this.view.enter(this.session.dungeon);
     this.audio.dungeon = this.session.dungeon;
     this.show();
@@ -231,11 +251,47 @@ export class Game {
     this.audio.setMusic(v);
     saveSettings();
   }
-  /** How far back the eye stands, 0..1. */
+  get shoulderCamera(): boolean {
+    return !!this.mouseLook && shouldUseShoulder({ level: this.session.level, online: !!this.online, touch: this.controls.touch, gamepad: this.gamepad, captureUnavailable: this.captureUnavailable });
+  }
+
+  cameraControls(): HTMLElement | undefined {
+    const orbit = this.shoulderCamera ? this.mouseLook : undefined;
+    if (!orbit) return;
+    const box = document.createElement('div');
+    box.append(
+      cameraDistanceControl('shoulder-camera-distance', orbit.distance, value => { orbit.distance = value; }),
+      lookSensitivityControl('shoulder-look-sensitivity', orbit.sensitivity, value => { orbit.sensitivity = value; }),
+    );
+    return box;
+  }
+
+  /** Apply every HUD transition immediately, so its closing gesture can regain lock. */
+  syncMouseLook(recapture = false): void {
+    const active = this.shoulderCamera && this.started && !this.paused && !this.busy && !this.controls.menuOpen
+      && this.session.state.phase === 'playing' && this.me().action !== 'dead' && !document.hidden;
+    const intro = active && !!kingIntroFor(this.session.state, this.session.dungeon, this.me());
+    this.mouseLook?.sync(active, intro);
+    if (recapture) this.mouseLook?.capture();
+  }
+
+  /** How far back the overhead eye stands, 0..1. */
   setFov(v: number): void {
     settings.fov = v;
     this.view.stage.setZoom(v);
     saveSettings();
+  }
+
+  /** Change the title backdrop without replacing the page, settings, or profile. */
+  async selectRealm(level: number): Promise<void> {
+    if (this.online) return this.online.realm(level);
+    if (this.busy || this.started || level === this.session.level || playableRealm(String(level)) !== level) return;
+    this.session = new LocalSession(level, settings.classId, startingGear(settings.classId), localKit());
+    this.mouseLook?.reset();
+    await this.enter();
+    const url = new URL(location.href);
+    url.searchParams.set('realm', String(level));
+    history.replaceState(history.state, '', url);
   }
 
   /** Back to an untouched dungeon behind the title screen. */
@@ -283,6 +339,7 @@ export class Game {
 
   private async begin(gear: Gear): Promise<void> {
     this.paused = false;
+    this.mouseLook?.reset();
     this.knew = xpOf(progress.characters, who());
     this.session.restart(settings.difficulty, settings.classId, gear, localKit());
     await this.enter();
@@ -329,6 +386,13 @@ export class Game {
     const { session, view, controls } = this;
     let me = this.me();
     const playing = this.started && !this.paused;
+    if (this.mouseLook && !this.gamepad && padInUse(standardPad())) this.gamepad = true;
+    const orbit = this.shoulderCamera ? this.mouseLook : undefined;
+    const intro = orbit && kingIntroFor(session.state, session.dungeon, me);
+    let reticleAim: number | null = null;
+    let cameraPrepared = false;
+    this.syncMouseLook();
+    view.setShoulder(orbit && this.started ? { ...orbit.view, distance: followDistance(orbit.distance), map: session.map } : null);
     if (this.online && !playing) {
       // The others do not wait for your menu.
       const { events, consumed } = session.update(dt, controls.idle());
@@ -339,8 +403,20 @@ export class Game {
       const { attack } = kitOf(me);
       const reach = attack.ranged ? Math.min(8, attack.reach) : 0;
       const under = (px: number, py: number) => view.stage.under(px / this.density, py / this.density, 1) ?? at;
-      const input = controls.read(at.x, at.y, under, session.state.enemies, reach, (e) => session.map.clearShot(me.x, me.y, e.x, e.y));
-      const { events, consumed } = session.update(dt, input);
+      const finished = session.state.phase !== 'playing' || me.action === 'dead';
+      const canControl = !controls.menuOpen && !finished && (!orbit || (!intro && orbit.locked && !document.hidden));
+      let heading: { yaw: number; aim: number } | undefined;
+      if (orbit && canControl) {
+        view.prepareShoulder(at, dt);
+        cameraPrepared = true;
+        const { yaw } = orbit.view;
+        heading = { yaw, aim: attack.ranged ? planarReticle(me, yaw, view.stage.camera.position).aim : yaw - Math.PI / 2 };
+      }
+      const input = canControl ? controls.read(at.x, at.y, under, session.state.enemies, reach, (e) => session.map.clearShot(me.x, me.y, e.x, e.y), heading) : controls.idle();
+      if (heading && attack.ranged && me.action !== 'dead') reticleAim = input.aim;
+      // A single-player run waits while the capture prompt is open. A boon selection still reaches the simulation.
+      const elapsed = canControl || intro || finished || input.choose !== -1 ? dt : 0;
+      const { events, consumed } = session.update(elapsed, input);
       if (consumed) controls.consumed();
       for (const ev of events) this.react(ev);
     } else {
@@ -352,7 +428,7 @@ export class Game {
     controls.watching = !!watched;
     const at = session.positionOf(watched ?? me);
     const lead = { x: 0, y: 0 };
-    if (!controls.touch && playing && !watched) {
+    if (!orbit && !controls.touch && playing && !watched) {
       // Lean a little towards where you are looking.
       const { metre } = view.stage;
       lead.x = clamp((controls.pointer.x / this.density - window.innerWidth / 2) / metre, -9, 9) * 0.14;
@@ -370,10 +446,17 @@ export class Game {
         watched,
       },
       passed,
+      cameraPrepared ? 0 : passed,
     );
     this.audio.update(dt, at, [...session.state.players, ...session.state.enemies, ...session.state.servants], !this.started || (this.paused && !this.online), this.mood(), this.view.steps);
     view.render();
     this.hud.update();
+    this.syncMouseLook();
+    if (orbit) {
+      const { stage } = view;
+      const mark = shotReticle(at, view.kingEntrance || watched || me.action === 'dead' ? null : reticleAim);
+      orbit.drawReticle(mark && stage.project(mark.x, BOLT_HEIGHT, mark.y), stage.width, stage.height);
+    }
   }
 
   private react(ev: SimEvent): void {

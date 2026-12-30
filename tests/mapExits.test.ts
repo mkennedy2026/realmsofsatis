@@ -17,7 +17,7 @@ it('shows each exit stub on discovery, but not the next room or a sealed secret'
   const d=b.build();
   const pixels = new Set<string>();
   const ctx={clearRect:()=>pixels.clear(),fillRect:(x:number,y:number,w:number,h:number)=>{if(w===4&&h===4)pixels.add(`${x/4},${y/4}`)}};
-  const chart=Object.assign(Object.create(Chart.prototype),{d,regions:regionsOf(d),found:new Set(),drawn:{getContext:()=>ctx}});
+  const chart=Object.assign(Object.create(Chart.prototype),{d,regions:regionsOf(d),found:new Set(),playerInk:new Map(),drawn:{getContext:()=>ctx}});
   const state={rooms:d.rooms.map(r=>({id:r.id,entered:r.id===0})),players:[],enemies:[],opened:[] as number[]};
   chart.look(state);
   for (const k of ['9,15','21,16','15,21']) expect(pixels.has(k),k).toBe(true);

@@ -25,8 +25,8 @@ async function start(): Promise<void> {
     await game.start();
     party?.onLost(() => game.lost());
     loading.remove();
-    // A handle for automated play-testing.
-    (window as unknown as { realmsOfSatis: Game }).realmsOfSatis = game;
+    // A handle for automated play-testing, left out of what is published.
+    if (import.meta.env.DEV) (window as unknown as { realmsOfSatis: Game }).realmsOfSatis = game;
   } catch (e) {
     console.error(e);
     // The game never starts with pieces missing.

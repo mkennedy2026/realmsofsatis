@@ -3,8 +3,8 @@
  *
  * Put together afresh from a seed. What never changes: you come down from the pithead camp
  * into the upper workings, the works lie beyond those and the crystal and fire beyond the
- * works; the Forgotten Miner, something to work out and one more room hold the pieces of the
- * key; and King Dong's throne room lies at the bottom behind its gate. Passages only join a
+ * works; the Forgotten Miner and two other fighting rooms hold the pieces of the key;
+ * and King Dong's throne room lies at the bottom behind its gate. Passages only join a
  * working to itself or to the one above, so there is no skipping down.
  */
 import { CollisionMap } from '../collision';
@@ -15,7 +15,7 @@ import { Nav } from '../nav';
 import { GIRTH } from '../things';
 import { DungeonBuilder } from './builder';
 import { setMachinery, type DepthsMachine } from './depths-machinery';
-import { ADIT, DEPTHS_SHRINES, DEPTHS_VAULTS, FORGOTTEN_MINER, GUARD, HALL, HOARD, KING_DONG, MACHINE_PUZZLES, MINE_PUZZLES, SENTINEL, SHAFT, STAGES, TRADERS } from './depths-rooms';
+import { ADIT, DEPTHS_SHRINES, DEPTHS_VAULTS, FORGOTTEN_MINER, HALL, HOARD, KING_DONG, MACHINE_PUZZLES, MINE_PUZZLES, SHAFT, STAGES, TRADERS } from './depths-rooms';
 import type { RoomKind } from './kinds';
 import { Layout, type Placed } from './layout';
 import { outline, type Side } from './shapes';
@@ -112,7 +112,7 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
   let depth = layout.distances(camp);
   let hall: Placed | null = null;
   for (const from of [...workings[3]].sort((a, b) => depth.get(b)! - depth.get(a)!)) {
-    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 11, tries: 40 });
+    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 'center', tries: 40 });
     if (hall) break;
   }
   if (!hall) return null;
@@ -137,11 +137,9 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
   if (!fork) return null;
   const vaults = [...special.keys()];
   const all = workings.slice(1).flat();
-  const worked: Placed[] = [];
   for (const kind of [...dice.shuffled(MACHINE_PUZZLES).slice(0, 2), ...dice.shuffled(MINE_PUZZLES).slice(0, 3)]) {
     const room = aside(kind, all);
     if (!room) return null;
-    worked.push(room);
   }
   if (!aside(TRADERS[0], workings[1]) || !aside(TRADERS[1], workings[3])) return null;
   if (!aside(DEPTHS_SHRINES[0], [...workings[1], ...workings[2]]) || !aside(DEPTHS_SHRINES[1], workings[3])) return null;
@@ -165,11 +163,11 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
   const fromDen = layout.distances(den);
   let keys: Placed[] = [];
   let bestSpread = -1;
-  for (const puzzle of worked) {
-    const fromPuzzle = layout.distances(puzzle);
-    for (const r of fights) {
-      const spread = Math.min(fromDen.get(puzzle)!, fromDen.get(r)!, fromPuzzle.get(r)!) * 2 + Math.min(deep(puzzle), deep(r)) + dice.between(0, 2);
-      if (spread > bestSpread) [keys, bestSpread] = [[den, puzzle, r], spread];
+  for (const [i, first] of fights.entries()) {
+    const fromFirst = layout.distances(first);
+    for (const r of fights.slice(i + 1)) {
+      const spread = Math.min(fromDen.get(first)!, fromDen.get(r)!, fromFirst.get(r)!) * 2 + Math.min(deep(first), deep(r)) + dice.between(0, 2);
+      if (spread > bestSpread) [keys, bestSpread] = [[den, first, r], spread];
     }
   }
   const elites = new Map<Placed, EliteId>();
@@ -191,8 +189,8 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
 
   dressCamp(b, camp);
   for (const [r, kind] of special) {
-    const site = new Site(b, dice, r, id.get(r)!);
-    if (!kind.set(site, b, dice, keys.includes(r) ? 'key' : 'prize')) return null;
+    const site = new Site(b, dice, r, id.get(r)!, kind.role === 'puzzle');
+    if (!kind.set(site, b, dice, 'prize')) return null;
     site.light(kind.hanging);
   }
   for (const [r, kind] of kinds) {
@@ -274,20 +272,20 @@ function dressCamp(b: DungeonBuilder, camp: Placed): void {
 function dressThrone(b: DungeonBuilder, hall: Placed, id: number): void {
   const { x0, y0, x1, y1 } = hall;
   const cx = (x0 + x1 + 1) / 2;
+  const sx = (x1 - x0 + 1) / 27;
+  const sy = (y1 - y0 + 1) / 18.5;
   for (const dx of [-8.5, -4.5, 3.5, 7.5]) {
-    b.torch(Math.floor(cx + dx), y0 - 1);
-    b.hang('banner', Math.floor(cx + dx) + 1, y0 - 1);
+    b.torch(Math.floor(cx + dx * sx), y0 - 1);
+    b.hang('banner', Math.floor(cx + dx * sx) + 1, y0 - 1);
   }
   b.prop('throne', cx, y0 + 1.4);
-  b.exit(cx, y0 + 6);
+  b.exit(cx, y0 + 6 * sy);
   for (const side of [-1, 1]) {
-    for (const dy of [5, 11]) b.prop('pillar', cx + side * 6.5, y0 + dy);
+    for (const dy of [5, 11]) b.prop('pillar', cx + side * 6.5 * sx, y0 + dy * sy);
     b.prop('brazier', cx + side * 3.2, y0 + 1.6);
-    b.prop('brazier', cx + side * 4.6, y1 - 0.6);
-    b.prop('brazier', cx + side * 10.5, y0 + 6);
-    b.prop('rubble', cx + side * 8.5, y1 - 1.5);
-    b.enemy(SENTINEL, cx + side * 9, y0 + 8.5, id, side < 0 ? 0 : Math.PI);
-    b.enemy(GUARD, cx + side * 9, y0 + 13, id, side < 0 ? 0 : Math.PI);
+    b.prop('brazier', cx + side * 4.6 * sx, y1 - 0.6);
+    b.prop('brazier', cx + side * 10.5 * sx, y0 + 6 * sy);
+    b.prop('rubble', cx + side * 8.5 * sx, y1 - 1.5);
   }
   b.enemy(KING_DONG, cx, y0 + 3.6, id, SOUTH);
 }

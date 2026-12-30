@@ -89,7 +89,7 @@ function check(d: DepthsDungeon): void {
   const keys = d.chestSpots.filter((c) => c.use === 'key');
   expect(keys.length).toBe(FRAGMENTS);
   expect(new Set(keys.map((c) => c.roomId)).size).toBe(FRAGMENTS);
-  expect(keys.map((c) => d.rooms[c.roomId].role ?? 'fight').sort()).toEqual(['fight', 'lair', 'puzzle']);
+  expect(keys.map((c) => d.rooms[c.roomId].role ?? 'fight').sort()).toEqual(['fight', 'fight', 'lair']);
   expect(d.barriers.filter((b) => b.kind === 'gate').length).toBe(1);
   const gated = walk(d, (b) => b.kind !== 'bars');
   for (const c of keys) expect(gated.reach(c.x, c.y + 0.95)).toBe(true);

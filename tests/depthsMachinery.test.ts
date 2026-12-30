@@ -37,7 +37,7 @@ it.each(['x', 'y'] as const)('a cart runs in both directions on %s, sparing the 
 const ticks = (seconds: number) => Math.round(seconds * TICK_RATE);
 
 it.each(['x', 'y'] as const)('a cart on %s carries an idle body, but not through its side escape, and a timed roll avoids damage', axis => {
-  const d = buildDongsDepths(42), m = d.machinery.find(m => m.kind === 'orecart' && m.axis === axis)!;
+  const d = buildDongsDepths(43), m = d.machinery.find(m => m.kind === 'orecart' && m.axis === axis)!;
   const sim = new Simulation(d);
   sim.state.enemies = [];
   const me = sim.addPlayer('miner'), across = axis === 'x' ? 'y' : 'x';

@@ -1,7 +1,7 @@
 /** One figure in the world. What it does comes from the rules; how it gets from one pose to the next is worked out here. */
 import * as THREE from 'three';
 import type { Look } from '../../meta/characters';
-import { BREATH, CHAINS, MOUNTAIN } from '../../sim/kingSpecials';
+import { BREATH, CHAINS, LAVA, MOUNTAIN } from '../../sim/kingSpecials';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
 import { attackOf, attackPhase, servantSize } from '../../sim/combat';
@@ -594,7 +594,7 @@ export class Figure {
           if (t < CHAINS.reel) {
             const toss = between(t, CHAINS.windup - 0.17, CHAINS.windup + 0.12);
             mix(this.want, clips.call[0], clips.call[1], toss);
-            this.want[AT.chest_pitch] -= 12 * (toss - between(t, 1.32, CHAINS.reel));
+            this.want[AT.chest_pitch] -= 12 * (toss - between(t, CHAINS.windup + CHAINS.travel, CHAINS.reel));
           } else {
             this.clip = 'pound';
             mix(this.want, clips.call[1], clips.pound[2], between(t, CHAINS.reel, CHAINS.slam - 0.22));
@@ -602,6 +602,15 @@ export class Figure {
             mix(this.want, this.want, clips.idle[0], between(t, CHAINS.slam + 0.12, CHAINS.slam + 1));
           }
           return 0.08;
+        }
+        if (e.special.kind === 'lava') {
+          const draw = between(t, 0, LAVA.windup - 0.12);
+          const spit = between(t, LAVA.windup - 0.12, LAVA.windup + 0.12);
+          const ease = e.special.phase === 'rest' ? between(t - (e.special.restAt ?? t), 0, 0.85) : 0;
+          this.clip = 'roar';
+          mix(this.want, clips.idle[0], clips.roar[1], draw * (1 - ease));
+          this.want[AT.chest_pitch] += (25 * spit - 18 * draw) * (1 - ease);
+          return 0.09;
         }
         if (e.special.kind === 'roof') {
           this.clip = 'roar';
@@ -1004,7 +1013,6 @@ export class Figure {
       m.emissive.copy(HURT).multiplyScalar(this.flash * 0.9);
       if (e.kind === 'enemy' && e.type === 'kingdong' && e.action !== 'dead') {
         if (e.molten) { m.emissive.r += 0.095; m.emissive.g += 0.009; }
-        else if (e.exposed > 0) { m.emissive.g += 0.055; m.emissive.b += 0.11; }
       }
     }
     this.fresh = false;
@@ -1032,7 +1040,6 @@ export class Figure {
     }
     if (e.type === 'kingdong' && e.action !== 'dead') {
       if (e.molten) k *= 3.5;
-      else if (e.exposed > 0) k *= 0.08;
       else if (e.action === 'intro') {
         const p = entrance(e);
         k *= 1 + 3 * (between(p, 0.59, 0.7) - between(p, 0.74, 0.94));

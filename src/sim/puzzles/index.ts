@@ -108,7 +108,8 @@ function mindTime(spot: PuzzleSpot, now: PuzzleState, ctx: PuzzleContext): void 
     if (spot.kind === 'bells' && !now.known && !now.step) return;
     if (spot.kind === 'skulls' && ctx.state.things.some((t) => t.kind === 'skull' && t.of === spot.id)) return;
     if (enemies.some((e) => e.roomId === spot.roomId && e.action !== 'dead') || !inside(spot, ctx).length) return;
-    now.limit = PRIZE_TIME;
+    // The Lens Gallery is far longer work than the rest, and says so in its own way out.
+    now.limit = spot.kind === 'beam' && spot.seconds ? spot.seconds : PRIZE_TIME;
     ctx.events.push({ type: 'timed', puzzle: spot.id });
     return;
   }

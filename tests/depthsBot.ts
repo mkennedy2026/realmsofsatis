@@ -1,9 +1,7 @@
-/** The computer player, taught what is new in Dongs Depths: rings to roll through, cracks to step off, and valves to bring the king to. */
+/** The computer player, taught what is new in Dongs Depths: rings to roll through, cracks to step off. */
 import { AVALANCHE, BREATH, CHAINS } from '../src/sim/kingSpecials';
 import { angleDiff, dist } from '../src/sim/math';
-import { onGuard } from '../src/sim/senses';
 import type { Hazard, PlayerInput, PlayerState } from '../src/sim/types';
-import { isValve } from '../src/sim/valves';
 import type { Simulation } from '../src/sim/world';
 import { makeBot } from './bot';
 
@@ -31,11 +29,7 @@ export function makeDepthsBot(sim: Simulation, playerId: string): () => PlayerIn
   const base = makeBot(sim, playerId);
   return () => {
     const s = sim.state;
-    // It lets sleeping guards lie.
-    const all = s.enemies;
-    s.enemies = all.filter((e) => !onGuard(e, s));
     const input = base();
-    s.enemies = all;
     const me = s.players.find((p) => p.playerId === playerId)!;
     if (me.action === 'dead') return input;
     const go = (angle: number, more: Partial<PlayerInput>): PlayerInput => ({ ...input, attack: false, moveX: Math.cos(angle), moveY: Math.sin(angle), ...more });
@@ -92,13 +86,6 @@ export function makeDepthsBot(sim: Simulation, playerId: string): () => PlayerIn
       if (gap < h.r + 0.5) return go(wayOff(sim, h, me, gap < 0.05 ? Math.atan2(dx, -dy) : Math.atan2(me.y - py, me.x - px)), {});
     }
 
-    const king = s.enemies.find((e) => e.molten && e.action !== 'dead');
-    if (!king || input.dodge || input.block || input.drink) return input;
-    const far = (t: { x: number; y: number }) => Math.hypot(t.x - me.x, t.y - me.y);
-    const [valve] = s.things.filter((t) => isValve(t) && t.roomId === king.roomId).sort((a, b) => a.left - b.left || far(a) - far(b));
-    if (!valve) return input;
-    const close = Math.hypot(valve.x - king.x, valve.y - king.y) - king.radius < 5.8;
-    const there = far(valve) < 1;
-    return go(Math.atan2(valve.y - me.y, valve.x - me.x), { ...(there ? { moveX: 0, moveY: 0 } : {}), use: far(valve) < 1.2 && close && !valve.on && !me.useHeld });
+    return input;
   };
 }

@@ -2,8 +2,8 @@
  * Level 1: a keep the sea has got into, with a dead captain's crew living in it.
  *
  * Put together afresh from a seed. What never changes: you come in from the road at the
- * bottom, through the gatehouse; one of the lesser bosses, something to work out and one
- * more room hold the pieces of the key; the captain's hall lies at the far end behind its
+ * bottom, through the gatehouse; one of the lesser bosses and two other fighting rooms
+ * hold the pieces of the key; the captain's hall lies at the far end behind its
  * gate; and one room has a cracked wall with a hoard behind it. Off to the sides there are
  * always more puzzles, a trader, two vaults of which you may open one, and a shrine or a
  * thief. Everything else, and what stands in it, is chance.
@@ -115,11 +115,9 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   });
   if (!fork) return null;
   const vaults = [...special.keys()];
-  const worked: Placed[] = [];
   for (const kind of dice.shuffled(Object.values(PUZZLES)).slice(0, WORKED)) {
     const room = aside(kind);
     if (!room) return null;
-    worked.push(room);
   }
   if (!aside(MERCHANT) || !aside(dice.pick(SHRINES))) return null;
   if (layout.rooms.reduce((n, r) => n + area(r), 0) + layout.passages.reduce((n, p) => n + (p.x1 - p.x0 + 1) * (p.y1 - p.y0 + 1), 0) < FLOOR) return null;
@@ -132,16 +130,19 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   const before = hall.doors[0].passage.a;
   const locked = dice.shuffled(rooms.filter((r) => deep(r) >= EARNEST && r !== den && r !== chapel && r !== before && area(r) >= 170)).slice(0, LOCKED);
   if (locked.length < LOCKED) return null;
-  // One piece is in the den, one is for working something out, and one is in some other room, as far from one another as may be.
+  // One piece in the den and two in the main rooms, as far from one another as may be.
   const fromDen = layout.distances(den);
   let keys: Placed[] = [];
   let bestSpread = -1;
-  for (const puzzle of worked) {
-    const fromPuzzle = layout.distances(puzzle);
-    for (const r of rooms) {
-      if (r === den || deep(r) < 2) continue;
-      const spread = Math.min(fromDen.get(puzzle)!, fromDen.get(r)!, fromPuzzle.get(r)!) * 2 + Math.min(deep(puzzle), deep(r)) + dice.between(0, 2);
-      if (spread > bestSpread) [keys, bestSpread] = [[den, puzzle, r], spread];
+  const candidates = rooms.filter((r) => r !== den && deep(r) >= 2);
+  // Use the same number of rolls as the old room scoring so that moving the key doesn't re-roll enemies and furniture.
+  const jitter = candidates.map(() => Math.max(...Array.from({ length: WORKED }, () => dice.between(0, 2))));
+  for (const [i, first] of candidates.entries()) {
+    const fromFirst = layout.distances(first);
+    for (const [j, r] of candidates.entries()) {
+      if (j <= i) continue;
+      const spread = Math.min(fromDen.get(first)!, fromDen.get(r)!, fromFirst.get(r)!) * 2 + Math.min(deep(first), deep(r)) + (jitter[i] + jitter[j]) / 2;
+      if (spread > bestSpread) [keys, bestSpread] = [[den, first, r], spread];
     }
   }
   if (!keys.length) return null;
@@ -165,7 +166,7 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   dressRoad(b, road);
   for (const [r, kind] of special) {
     const site = new Site(b, dice, r, id.get(r)!);
-    if (!kind.set(site, b, dice, keys.includes(r) ? 'key' : 'prize')) return null;
+    if (!kind.set(site, b, dice, 'prize')) return null;
     site.light(kind.hanging);
   }
   // What order the bells go in is written down in some other room, if there are bells.

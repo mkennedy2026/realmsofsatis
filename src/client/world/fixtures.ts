@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { anchorAt, attackOf } from '../../sim/combat';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
-import { CHAINS } from '../../sim/kingSpecials';
+import { KingChains } from './kingChains';
 import { barsDown } from '../../sim/loot';
 import { bladeAt, machineryOf, spikesAt } from '../../sim/traps';
 import type { Chest, Entity, WorldState } from '../../sim/types';
@@ -104,6 +104,7 @@ export class Fixtures {
   private readonly balls: THREE.InstancedMesh;
   private readonly roofRocks: THREE.InstancedMesh;
   private readonly links: THREE.InstancedMesh;
+  private readonly kingChains?: KingChains;
   private readonly anchors = new Map<number, THREE.Mesh>();
   private readonly wakes = new Map<number, number>();
   private readonly ripples: Ripple[] = [];
@@ -188,6 +189,7 @@ export class Fixtures {
     this.roofRocks.name = 'falling roof rocks';
     group.add(this.roofRocks);
     this.links = many('link', 320);
+    if (d.realm === 'depths') this.kingChains = new KingChains(group);
   }
 
   /** The same part on each of these tiles. */
@@ -286,6 +288,7 @@ export class Fixtures {
   }
 
   dispose(): void {
+    this.kingChains?.dispose();
     this.roofRocks.geometry.dispose();
     (this.roofRocks.material as THREE.Material).dispose();
     this.clear();
@@ -445,6 +448,15 @@ export class Fixtures {
       const t = 1 - s.left / s.total;
       marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (0.3 + 0.7 * t), s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.55 + 0.3 * t, false);
       marks.shining(false).disc(s.x, s.y, s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, this.d.realm === 'depths' ? 0.141 : 0.015);
+      if (s.kingLava) {
+        const x = s.kingLava.x + (s.x - s.kingLava.x) * t;
+        const y = s.kingLava.y + (s.y - s.kingLava.y) * t;
+        const h = 0.18 + 2.4 * (1 - t) + 2.7 * Math.sin(Math.PI * t);
+        marks.shining(true).gleam(x, h, y, 0.92, 0.85, [1, 0.27, 0.045], 0.95);
+        marks.gleam(x, h, y, 0.43, 0.41, [1, 0.80, 0.35], 1);
+        if (dt > 0) this.specks.burst('embers', 1, x, h, y);
+        continue;
+      }
       if (s.kingDrop !== undefined || s.left > BALL_SEEN) continue;
       const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
       if (s.kingRock !== undefined) {
@@ -540,34 +552,6 @@ export class Fixtures {
         this.links.setMatrixAt(n++, m.compose(p, i % 2 ? q.clone().multiply(quarter) : q, new THREE.Vector3(1.35, 1.35, 1.35)));
       }
     }
-    const end = new THREE.Vector3(), point = new THREE.Vector3();
-    const axis = new THREE.Vector3(1, 0, 0), scale = new THREE.Vector3().setScalar(2.15);
-    const q = new THREE.Quaternion(), twist = new THREE.Quaternion().setFromAxisAngle(axis, Math.PI / 2), turned = new THREE.Quaternion();
-    for (const { e, x, y, figure } of shown) {
-      if (e.kind !== 'enemy' || e.action !== 'kingSpecial' || !e.special?.chains?.length) continue;
-      for (const chain of e.special.chains) {
-        const recoil = chain.tried && !chain.caught;
-        const t = e.actionTime;
-        const stretch = chain.caught ? 1 : recoil ? clamp01(1 - (t - chain.meet) / 0.16) : clamp01((t - CHAINS.windup) / (chain.meet - CHAINS.windup));
-        if (stretch <= 0) continue;
-        hand.set(x, 1.65, y);
-        if (figure) figure.spot('handL', 0, 0, 0.05, hand);
-        const target = chain.caught ? shown.find(({ e }) => e.id === chain.target) : undefined;
-        end.set(target?.x ?? chain.x, 0.94, target?.y ?? chain.y);
-        end.lerp(hand, 1 - stretch);
-        way.copy(end).sub(hand);
-        const long = way.length();
-        q.setFromUnitVectors(axis, way.normalize());
-        turned.copy(q).multiply(twist);
-        const links = Math.min(this.links.instanceMatrix.count - n, Math.ceil(long / 0.172));
-        for (let i = 0; i < links; i++) {
-          const k = (i + 0.5) / links;
-          point.copy(hand).lerp(end, k);
-          point.y += Math.sin(k * Math.PI) * (chain.caught ? -0.13 : 0.27);
-          this.links.setMatrixAt(n++, m.compose(point, i % 2 ? turned : q, scale));
-        }
-      }
-    }
     this.links.count = n;
     this.links.instanceMatrix.needsUpdate = true;
   }
@@ -639,6 +623,7 @@ export class Fixtures {
     }
     this.showShells(state, dt, marks);
     this.showAnchors(shown, marks);
+    this.kingChains?.update(shown, state);
     this.showWakes(shown, seconds, dt, marks);
   }
 }

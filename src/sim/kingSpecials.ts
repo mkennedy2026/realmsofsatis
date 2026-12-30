@@ -2,8 +2,8 @@ import { setAction, stagger } from './actor';
 import { hurt, untouchable } from './combat';
 import type { Room } from './dungeon/types';
 import { shock } from './ground';
-import { angleDiff, clamp, dist, nextRandom, turnTowards } from './math';
-import type { AiContext } from './senses';
+import { angleDiff, clamp, dist, nextRandom, TAU, turnTowards } from './math';
+import { inRoom, type AiContext } from './senses';
 import type { EnemyState, KingSpecial, PlayerState } from './types';
 
 interface Bout {
@@ -19,7 +19,9 @@ export const AVALANCHE = { windup: 0.82, active: 1.75, rest: 1.1, speed: 11, dam
 export const MOUNTAIN = { windup: 0.58, air: 1.5, lock: 0.5, fall: 0.33, r: 1.85, ring: 4.2, damage: 21, rest: 1.15 };
 
 export const ROOF = { windup: 0.76, interval: 0.47, fuses: [1.04, 1.16, 1.28], r: 1.17, damage: 17, rest: 1.0 };
-export const CHAINS = { windup: 0.72, travel: 0.29, reel: 1.68, slam: 2.42, range: 9, pull: 7.2, r: 2.72, damage: 20, rest: 1.12 };
+export const CHAINS = { windup: 1.05, travel: 0.58, reel: 2.33, slam: 3.07, range: 9, catchRadius: 0.58, pull: 7.2, r: 2.72, damage: 20, rest: 1.12 };
+export const FIRST_SPECIAL = 2.5;
+export const LAVA = { windup: 0.9, rest: 1.3, r: 1.22, count: 5, left: 4.2, damage: 7 };
 export const BREATH = { windup: 0.98, active: 2, sweep: Math.PI * 44 / 180, half: Math.PI * 16 / 180, reach: 8.5, damage: 21, rest: 1.25 };
 const ROOF_SEEN = 1, CHAINS_SEEN = 2, BREATH_SEEN = 4;
 
@@ -39,27 +41,73 @@ export function beginSpecial(b: Bout): boolean {
   const far = ctx.state.players.filter(p => inside(p) && dist(e.x, e.y, p.x, p.y) >= AVALANCHE.from)
     .sort((a, z) => dist(e.x, e.y, z.x, z.y) - dist(e.x, e.y, a.x, a.y))[0];
   const prey = inside(b.target) ? b.target : ctx.state.players.find(inside);
-  const charge = far && e.lastSpecial !== 'charge' && (e.lastSpecial === 'drop' || nextRandom(ctx.state) < 0.84);
-  const roof = e.stage >= 2 && e.lastSpecial !== 'roof' && (!((e.specialsSeen ?? 0) & ROOF_SEEN) || nextRandom(ctx.state) < 0.27);
-  const chains = e.stage >= 2 && e.lastSpecial !== 'chains' && ctx.state.players.some(p => inside(p) && dist(e.x, e.y, p.x, p.y) <= CHAINS.range && ctx.map.clearShot(e.x, e.y, p.x, p.y)) &&
-    (!((e.specialsSeen ?? 0) & CHAINS_SEEN) || nextRandom(ctx.state) < 0.24);
-  const breath = e.stage === 3 && e.lastSpecial !== 'breath' && (!((e.specialsSeen ?? 0) & BREATH_SEEN) || nextRandom(ctx.state) < 0.31);
-  const kind = breath ? 'breath' : chains && ((e.specialsSeen ?? 0) & ROOF_SEEN) ? 'chains' : roof ? 'roof' : chains ? 'chains' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
+  const ready = (kind: KingSpecial['kind']) => e.lastSpecial !== kind;
+  const unseen = (bit: number) => !((e.specialsSeen ?? 0) & bit);
+  const chainTarget = ready('chains') && ctx.state.players.some(p => inside(p) && dist(e.x, e.y, p.x, p.y) <= CHAINS.range && ctx.map.clearShot(e.x, e.y, p.x, p.y));
+  const breath = e.stage >= 2 && ready('breath');
+  // Show the new threats once before letting their lower repeat odds take over.
+  const kind = breath && unseen(BREATH_SEEN) ? 'breath'
+    : ready('roof') && unseen(ROOF_SEEN) ? 'roof'
+    : chainTarget && unseen(CHAINS_SEEN) ? 'chains'
+    : breath && nextRandom(ctx.state) < 0.31 ? 'breath'
+    : far && ready('charge') && (e.lastSpecial === 'drop' || nextRandom(ctx.state) < 0.84) ? 'charge'
+    : e.lastSpecial === 'charge' ? 'drop'
+    : chainTarget && nextRandom(ctx.state) < 0.24 ? 'chains'
+    : ready('roof') && nextRandom(ctx.state) < 0.27 ? 'roof'
+    : ready('drop') ? 'drop' : null;
   const aimed = kind === 'charge' ? far : prey;
   if (!aimed || !kind) return false;
+  e.specialIn = 5 + 2 * nextRandom(ctx.state);
+  startSpecial(b, kind, aimed);
+  return true;
+}
+
+function startSpecial(b: Bout, kind: KingSpecial['kind'], aimed: PlayerState): void {
+  const { e } = b;
   const facing = Math.atan2(aimed.y - e.y, aimed.x - e.x);
   e.special = { kind, target: aimed.id, facing, phase: 'warn' };
   e.lastSpecial = kind;
   if (kind === 'breath') e.specialsSeen = (e.specialsSeen ?? 0) | BREATH_SEEN;
   if (kind === 'roof') e.specialsSeen = (e.specialsSeen ?? 0) | ROOF_SEEN;
   if (kind === 'chains') e.specialsSeen = (e.specialsSeen ?? 0) | CHAINS_SEEN;
-  e.specialIn = 7 + 3 * nextRandom(ctx.state);
   if (kind !== 'breath') e.facing = facing;
   e.struck = [];
   e.moving = false;
   setAction(e, 'kingSpecial');
   cue(b, e.special, 'warn');
-  return true;
+}
+
+export function beginLava(b: Bout): void {
+  const { e, target, ctx: { state } } = b;
+  e.lavaIn = 12 + 3 * nextRandom(state);
+  e.specialIn = Math.max(e.specialIn ?? 0, LAVA.windup + LAVA.rest + 1);
+  startSpecial(b, 'lava', target);
+}
+
+function spitLava(b: Bout, s: KingSpecial): void {
+  const { e, hall, ctx: { dt, map, state } } = b;
+  if (e.actionTime < LAVA.windup) return;
+  if (s.phase === 'active') {
+    if (e.actionTime >= LAVA.windup + 0.22) recover(b, s);
+    return;
+  }
+  const offset = nextRandom(state) * TAU;
+  const landed: { x: number; y: number }[] = [];
+  // A different random heading in each sector. Skip obstructed landings rather than spilling through walls.
+  for (let i = 0; i < LAVA.count; i++) {
+    for (let tries = 0; tries < 32; tries++) {
+          const turn = nextRandom(state);
+          const angle = offset + (tries < 16 ? (i + turn) / LAVA.count : turn) * TAU;
+      const range = 3.8 + nextRandom(state) * 4.2;
+      const [x, y] = [e.x + range * Math.cos(angle), e.y + range * Math.sin(angle)];
+      if (!inRoom(hall, x, y, LAVA.r) || !map.isFree(x, y, LAVA.r) || landed.some(p => dist(p.x, p.y, x, y) < LAVA.r * 2.4)) continue;
+      const air = 0.9 + nextRandom(state) * 0.32;
+      state.shells.push({ id: state.nextId++, x, y, r: LAVA.r, left: air + dt, total: air, body: false, kingLava: { by: e.id, x: e.x, y: e.y } });
+      landed.push({ x, y });
+      break;
+    }
+  }
+  cue(b, s, 'active');
 }
 
 function avalanche(b: Bout, s: KingSpecial): void {
@@ -168,7 +216,7 @@ function drag(b: Bout, s: KingSpecial): void {
       const safe = !p || p.action === 'roll' || untouchable(p) || !map.clearShot(e.x, e.y, p.x, p.y);
       if (!c.tried) {
         c.tried = true;
-        c.caught = !safe && !!p && dist(c.x, c.y, p.x, p.y) <= 0.58 + p.radius;
+        c.caught = !safe && !!p && dist(c.x, c.y, p.x, p.y) <= CHAINS.catchRadius + p.radius;
       }
       if (safe) c.caught = false;
       if (!c.caught || !p) continue;
@@ -211,7 +259,7 @@ function furnace(b: Bout, s: KingSpecial): void {
 export function runSpecial(b: Bout, s: KingSpecial): void {
   const { e } = b;
   if (s.phase === 'rest') {
-    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : s.kind === 'chains' ? CHAINS.rest : s.kind === 'breath' ? BREATH.rest : AVALANCHE.rest)) {
+    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : s.kind === 'chains' ? CHAINS.rest : s.kind === 'breath' ? BREATH.rest : s.kind === 'lava' ? LAVA.rest : AVALANCHE.rest)) {
       e.special = null;
       setAction(e, 'idle');
       e.cooldown = 0.25;
@@ -222,5 +270,6 @@ export function runSpecial(b: Bout, s: KingSpecial): void {
   else if (s.kind === 'roof') fallingRoof(b, s);
   else if (s.kind === 'chains') drag(b, s);
   else if (s.kind === 'breath') furnace(b, s);
+  else if (s.kind === 'lava') spitLava(b, s);
   else avalanche(b, s);
 }

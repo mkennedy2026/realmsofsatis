@@ -138,8 +138,6 @@ export class Room {
     private readonly seed: () => number = () => (Math.random() * 0x7fffffff) | 0,
     public level = 1,
     private readonly book: Book = NO_BOOK,
-    /** Every run begins at the boss's gate: for trying out the fight. */
-    private readonly boss = false,
   ) {
     this.build(false);
   }
@@ -170,7 +168,6 @@ export class Room {
       seat.queue.length = 0;
       seat.last = null;
     }
-    if (started && this.boss) for (const p of this.sim.state.players) this.sim.atTheGate(p);
     this.pending = [];
     this.forget();
     this.count();
@@ -241,8 +238,7 @@ export class Room {
   private refit(seat: Seat): void {
     if (this.settled(seat) || !this.playerOf(seat)) return;
     const { brought, unlocked } = this.kit(seat);
-    const p = this.sim.replacePlayer(seat.id, seat.loadout.classId, brought, unlocked);
-    if (this.started && this.boss) this.sim.atTheGate(p);
+    this.sim.replacePlayer(seat.id, seat.loadout.classId, brought, unlocked);
   }
 
   private world(seat: Seat, fresh: boolean): void {
@@ -365,8 +361,7 @@ export class Room {
       seat.entered = true;
     } else {
       const { brought, unlocked } = this.kit(seat);
-      const p = this.sim.addPlayer(seat.id, seat.loadout.classId, brought, unlocked);
-      if (this.started && this.boss) this.sim.atTheGate(p);
+      this.sim.addPlayer(seat.id, seat.loadout.classId, brought, unlocked);
     }
     send({ t: 'welcome', id: seat.id, host });
     this.world(seat, !before);

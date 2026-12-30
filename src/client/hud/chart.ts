@@ -4,7 +4,8 @@ import { hidden } from '../../sim/combat';
 import { regionsOf, type Regions } from '../../sim/dungeon/regions';
 import type { Barrier, Dungeon, Room } from '../../sim/dungeon/types';
 import { FRAGMENTS, explored } from '../../sim/loot';
-import type { WorldState } from '../../sim/types';
+import type { PlayerState, WorldState } from '../../sim/types';
+import { CLASSES } from '../../sim/data/classes';
 import { wordsFor } from './realm';
 
 /** Pixels of the drawing to a tile. */
@@ -16,6 +17,8 @@ const QUIET = '#7d735f';
 const DANGER = '#6d3129';
 const EDGE = '#a4977c';
 const GOLD = 0xd8a94e;
+// One high-contrast colour per seat in a full party, independent of hero class.
+const PARTY_INK = [0x76dcff, 0xffc26f, 0x9cf19d, 0xff92c4, 0xc7acff];
 
 export interface Rect {
   x: number;
@@ -27,6 +30,13 @@ export interface Rect {
 type Label = (size: number, color: string) => Words;
 
 const INK = 0x0c0908;
+const playerArrow = (g: Pen, at: { x: number; y: number }, facing: number, r: number, ink: number): void => {
+  const c = Math.cos(facing) * r, s = Math.sin(facing) * r;
+  // Facing is 0 east, +pi/2 south, the same coordinate system as the map.
+  const point = (forward: number, side: number) => ({ x: at.x + c * forward - s * side, y: at.y + s * forward + c * side });
+  const points = [point(1, 0), point(-0.67, 0.64), point(-0.37, 0), point(-0.67, -0.64)];
+  g.lineStyle(r * 0.32, INK).strokePoints(points, true).fillStyle(ink).fillPoints(points);
+};
 const chest = (g: Pen, x: number, y: number, r: number): void => {
   g.fillStyle(INK, 0.9).fillRect(x - r * 1.5, y - r * 1.3, r * 3, r * 2.6);
   g.fillStyle(GOLD, 1).fillRect(x - r, y - r * 0.8, r * 2, r * 1.6);
@@ -69,6 +79,8 @@ export class Chart {
   /** What has been found, drawn small: the corner and the page both show pieces of it. */
   private readonly drawn = document.createElement('canvas');
   private readonly names: Words[] = [];
+  private readonly playerNames: Words[] = [];
+  private readonly playerInk = new Map<string, number>();
   private readonly title: Words;
   private readonly count: Words;
   private readonly legend: Words;
@@ -89,6 +101,7 @@ export class Chart {
   begin(d: Dungeon): void {
     this.words.at(-1)!.setText(wordsFor(d).door);
     this.found.clear();
+    this.playerInk.clear();
     this.stamp = '';
     if (d === this.d) return;
     this.d = d;
@@ -99,7 +112,15 @@ export class Chart {
 
   /** Notes where everyone is, and draws whatever that has added. */
   look(state: WorldState): void {
+    const present = new Set(state.players.map(p => p.playerId));
+    for (const id of this.playerInk.keys()) if (!present.has(id)) this.playerInk.delete(id);
+    const used = new Set(this.playerInk.values());
     for (const p of state.players) {
+      if (!this.playerInk.has(p.playerId)) {
+        const ink = PARTY_INK.find(c => !used.has(c)) ?? PARTY_INK[0];
+        this.playerInk.set(p.playerId, ink);
+        used.add(ink);
+      }
       const here = this.regions.of[Math.floor(p.y) * this.d.width + Math.floor(p.x)];
       if (here >= 0) this.found.add(here);
     }
@@ -178,8 +199,8 @@ export class Chart {
   }
 
   /** The part of the map you are in, drawn down from the given corner. Returns where it is, so that it can be tapped. */
-  drawCorner(state: WorldState, me: { x: number; y: number }, right: number, top: number, u: number, visible: boolean, size = 0.4): Rect {
-    const s = 2.3 * u * (0.6 + size);
+  drawCorner(state: WorldState, me: { x: number; y: number }, right: number, top: number, u: number, visible: boolean, size = 0.4, maxWidth = Infinity, maxHeight = Infinity): Rect {
+    const s = Math.min(2.3 * u * (0.6 + size), maxWidth / ACROSS, maxHeight / DOWN);
     const area = { x: right - ACROSS * s, y: top, w: ACROSS * s, h: DOWN * s };
     if (!visible) return area;
     const [x0, y0] = [me.x - ACROSS / 2, me.y - DOWN / 2];
@@ -208,7 +229,7 @@ export class Chart {
     }
     for (const p of state.players) {
       const at = spot(p.x, p.y);
-      if (inside(p.x, p.y)) g.fillStyle(0xf0e2b8, 1).fillCircle(at.x, at.y, 2.6 * u);
+      if (inside(p.x, p.y)) playerArrow(g, at, p.facing, 4.3 * u, this.playerInk.get(p.playerId) ?? PARTY_INK[0]);
     }
     return area;
   }
@@ -246,7 +267,7 @@ export class Chart {
   }
 
   /** The whole of what has been found, over everything else. close: how to put it away again. */
-  drawPage(state: WorldState, name: string, close: string, u: number): void {
+  drawPage(state: WorldState, name: string, close: string, u: number, playerName: (p: PlayerState) => string): void {
     const { width, height } = this.size();
     const g = this.pen;
     const m = 16 * u;
@@ -310,9 +331,20 @@ export class Chart {
       const at = spot((gate.x0 + gate.x1 + 1) / 2, gate.y0 + 0.5);
       keyhole(g, at.x, at.y, 5 * u);
     }
-    for (const p of state.players) {
+    const names: { x: number; y: number; w: number }[] = [];
+    const line = 18 * u;
+    state.players.forEach((p, i) => {
       const at = spot(p.x, p.y);
-      g.fillStyle(0x0c0908, 0.9).fillCircle(at.x, at.y, 5.4 * u).fillStyle(0xf0e2b8, 1).fillCircle(at.x, at.y, 3.8 * u);
-    }
+      const ink = this.playerInk.get(p.playerId) ?? PARTY_INK[0];
+      playerArrow(g, at, p.facing, 8 * u, ink);
+      const words = (this.playerNames[i] ??= this.label(13, '#fff').setOrigin(0.5, 1).setAlign('center'));
+      words.setColor(`#${ink.toString(16).padStart(6, '0')}`).setFontSize(Math.round(13 * u)).setText(playerName(p) || CLASSES[p.classId].name);
+      const w = words.width + 4 * u;
+      const x = clamp(at.x, m + w / 2, width - m - w / 2);
+      let y = at.y - 10 * u;
+      while (names.some(n => Math.abs(x - n.x) < (w + n.w) / 2 && Math.abs(y - n.y) < line)) y -= line;
+      names.push({ x, y, w });
+      words.setPosition(x, y).draw();
+    });
   }
 }

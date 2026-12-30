@@ -11,11 +11,11 @@ import type { Standing } from '../../sim/data/xp';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { isTouchDevice } from '../input/controls';
-import { MenuPad } from '../input/menuPad';
+import { MenuPad, standardPad } from '../input/menuPad';
 import type { ClassId, PlayerState } from '../../sim/types';
 import { assetUrl } from '../assets';
 import { activeHero, askToKeep, change, progress, replaceProgress, selectHero, who } from '../progress';
-import { PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
+import { HUD_SIZE, PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
 import { SIGNS, signSvg } from '../signs';
 import type { Member } from '../../net/protocol';
 import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
@@ -52,6 +52,8 @@ export interface MenuActions extends GearActions {
   music(v: number): void;
   /** How far back the camera stands, 0..1. */
   fov(v: number): void;
+  cameraControls(): HTMLElement | undefined;
+  shoulderCamera(): boolean;
   mapSize(v: number): void;
   /** One of the offered boons, by its place in the list, or 3 to see others. */
   choose(index: number): void;
@@ -201,7 +203,7 @@ export class Menu {
 
   /** Gamepad focus follows the same order as the arrow keys. */
   readPad(): void {
-    const pad = Array.from(navigator.getGamepads?.() ?? []).find((gamepad) => gamepad?.mapping === 'standard');
+    const pad = standardPad();
     const pressed = this.pad.read(pad ?? undefined);
     if (!pressed.length || !this.screen || this.waiting || this.root.classList.contains('late')) return;
     this.on.touched();
@@ -329,12 +331,7 @@ export class Menu {
         page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
       }
       if (!this.party || (this.party.host && !this.party.started && !this.party.cut)) for (const realm of LEVELS) {
-        if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => {
-          if (this.party) return this.on.realm(realm.number);
-          const url = new URL(location.href);
-          url.searchParams.set('realm', String(realm.number));
-          location.assign(url.href);
-        });
+        if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => this.on.realm(realm.number));
       }
       controls();
       page.append(
@@ -348,6 +345,8 @@ export class Menu {
       controls();
       if (!this.party || this.party.host) item('Start again', this.on.again);
       item('Leave to the title', this.on.leave);
+      const camera = this.on.cameraControls();
+      if (camera) page.append(el('div', { class: 'shoulder-settings' }, camera));
       page.append(list);
     } else if (this.screen === 'boon') {
       page.append(
@@ -551,16 +550,17 @@ export class Menu {
   }
 
   private sound(): HTMLElement {
-    const slider = (name: string, value: number, set: (v: number) => void) => {
+    const slider = (name: string, value: number, set: (v: number) => void, min = 0, max = 1) => {
       const shown = el('output', {}, `${Math.round(value * 100)}%`);
-      const input = el('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(value * 100)), 'data-key': name });
+      const input = el('input', { type: 'range', min: String(min * 100), max: String(max * 100), step: '5', value: String(Math.round(value * 100)), 'data-key': name });
       input.addEventListener('input', () => {
         shown.textContent = `${input.value}%`;
         set(Number(input.value) / 100);
       });
       return el('label', { class: 'sound' }, el('span', {}, name), input, shown);
     };
-    return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music), slider('FOV', settings.fov, this.on.fov), slider('Map size', settings.mapSize, this.on.mapSize));
+    return el('div', { class: 'sounds' }, slider('Sound', settings.volume, this.on.volume), slider('Music', settings.music, this.on.music), this.on.cameraControls() ?? slider('FOV', settings.fov, this.on.fov), slider('Map size', settings.mapSize, this.on.mapSize),
+      slider('HUD size', settings.hudSize, v => { settings.hudSize = v; saveSettings(); }, HUD_SIZE.min, HUD_SIZE.max));
   }
 
   /** What the buttons do for the class that is picked. */
@@ -576,8 +576,8 @@ export class Menu {
       return el('dl', { class: 'keys' }, ...pads);
     }
     const rows: [string, string][] = [
-      [[name('up'), name('left'), name('down'), name('right')].join(' '), 'move'],
-      ['Mouse', 'aim'],
+      [[name('up'), name('left'), name('down'), name('right')].join(' '), this.on.shoulderCamera() ? 'move relative to the camera' : 'move'],
+      ['Mouse', this.on.shoulderCamera() ? 'look and aim' : 'aim'],
       [name('attack'), moves.attack.help],
       [name('block'), moves.block.help],
       [name('dodge'), moves.dodge.help],
@@ -596,6 +596,7 @@ export class Menu {
       page.append(list);
       return page;
     }
+    if (this.on.shoulderCamera()) page.append(el('p', {}, 'In Dongs Depths, move the mouse to look and aim. Movement follows the camera. Camera distance moves the view closer or farther; Look sensitivity changes how quickly it turns. Ranged shots travel at chest height.'));
     const body = el('tbody');
     for (const action of ACTIONS) {
       const slots = settings.bindings[action];

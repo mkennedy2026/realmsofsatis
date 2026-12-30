@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0 (2026-12-30)
+
+- Dongs Depths now defaults to third person for solo mouse-and-keyboard play, with roofed rooms, mouse look, camera-relative movement, and sliders for camera distance and look sensitivity. Arrows and bolts still travel at chest height. Dutches Dungeon, party and touch play still use the overhead view.
+- Closing a power pick, dialog, map or menu can recapture the mouse from the same action. If capture is blocked, you can continue overhead. Existing hero progress is unchanged.
+- The HUD has a size setting and clearer health gauges. Maps mark hero facing and distinguish party members.
+- Dongs Depths has a larger throne room and a new King Dong entrance, revised attacks and returning guards. Puzzle hints and key-fragment placement have been revised so a puzzle cannot block the only route to a required fragment.
+
 ## 1.18.2 (2026-12-30)
 
 - Cloth colour now dyes robes, tunics, hoods and collars too, not only the cape and loose cloth. Armour, leather and trim keep their own colours.

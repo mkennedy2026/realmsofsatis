@@ -240,6 +240,9 @@ export class Effects {
         if (ev.kind === 'drop' && ev.phase === 'active') {
           specks.burst('dust', 28, ev.x, 0.08, ev.y, undefined, 3.8);
           specks.burst('stones', 13, ev.x, 0.11, ev.y);
+        } else if (ev.kind === 'lava' && ev.phase === 'active') {
+          specks.burst('blaze', 16, ev.x, 2.4, ev.y);
+          this.flash(ev.x, 2.4, ev.y, FIRE, 125, 5, 0.22);
         }
         return;
       case 'erupted':

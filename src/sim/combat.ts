@@ -16,9 +16,6 @@ const GRUDGE = 6;
 const FAR = 7;
 /** How much of any harm gets through to a foe while a boss is making his entrance. */
 const UNREADY = 0.1;
-/** And to a boss whose core is alight, or has just been put out. */
-const MOLTEN = 0.2;
-const OPENED = 1.5;
 
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
@@ -130,7 +127,7 @@ export function harm(target: EnemyState, amount: number, by: number, element: El
 
 function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }, ignoreWard = false): void {
   if (target.kind === 'player') amount *= kitOf(target).taken * target.cover * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
-  else amount *= (target.warded && !ignoreWard ? 0.5 : 1) * (target.intro > 0 ? UNREADY : 1) * (target.molten ? MOLTEN : target.exposed > 0 ? OPENED : 1);
+  else amount *= (target.warded && !ignoreWard ? 0.5 : 1) * (target.intro > 0 ? UNREADY : 1);
   const damage = Math.max(1, Math.round(amount));
   const lastStand = target.kind === 'player' ? target.unbroken : undefined;
   if (lastStand && target.hp > 0 && damage >= target.hp && lastStand.room >= 0 && !lastStand.spent.includes(lastStand.room)) {
@@ -268,7 +265,7 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
   }
   const mastered = (id: SkillId): boolean => attacker.kind === 'player' && how === 'heavy' && knows(attacker, id);
   target.poise += def.poise * (mastered('k_challenge') ? 1.25 : 1) * (target.elite === 'stout' ? 0.4 : target.elite ? 0.7 : 1);
-  if (target.poise >= enemy.poise && target.action !== 'roar' && target.intro <= 0 && target.exposed <= 0) {
+  if (target.poise >= enemy.poise && target.action !== 'roar' && target.intro <= 0) {
     target.poise = 0;
     stagger(target, enemy.stagger * (mastered('p_ringing') ? 1.4 : 1));
   }

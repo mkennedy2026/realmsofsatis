@@ -6,6 +6,7 @@ import type { ClassId, Slot } from '../sim/types';
 import { readBindings, type Bindings } from './input/bindings';
 
 const KEY = 'realms-of-satis';
+export const HUD_SIZE = { min: 0.8, max: 1.75, initial: 1.25 } as const;
 
 /** How much flies about. most: never more than this many at once; scale: of what a blow throws at High. */
 export const PARTICLES = {
@@ -27,6 +28,8 @@ export interface Settings {
   fov: number;
   /** How big the corner map is drawn: 0 smallest, 1 largest. */
   mapSize: number;
+  /** Scale of the top-left character HUD. */
+  hudSize: number;
   difficulty: DifficultyId;
   classId: ClassId;
   /** Which hero was last picked. */
@@ -51,13 +54,14 @@ function readLoadouts(raw: unknown): Settings['loadouts'] {
 /** Makes settings out of whatever was saved, by this version or any other. */
 export function readSettings(raw: unknown): Settings {
   const saved = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const { volume, music, fov, mapSize, difficulty, classId, particles } = saved;
+  const { volume, music, fov, mapSize, hudSize, difficulty, classId, particles } = saved;
   return {
     particles: typeof particles === 'string' && Object.hasOwn(PARTICLES, particles) ? (particles as ParticlesId) : 'ultra',
     volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : 0.8,
     music: typeof music === 'number' && music >= 0 && music <= 1 ? music : 0.7,
     fov: typeof fov === 'number' && fov >= 0 && fov <= 1 ? fov : 0.5,
     mapSize: typeof mapSize === 'number' && mapSize >= 0 && mapSize <= 1 ? mapSize : 0.4,
+    hudSize: typeof hudSize === 'number' && hudSize >= HUD_SIZE.min && hudSize <= HUD_SIZE.max ? hudSize : HUD_SIZE.initial,
     difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
     heroId: typeof saved.heroId === 'string' ? saved.heroId.slice(0, 16) : '',

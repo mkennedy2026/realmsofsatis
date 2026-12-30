@@ -272,7 +272,7 @@ function wearOn(ctx: PowerContext): void {
       if (!caught || !by) return true;
       events.push({ type: 'snapped', x: patch.x, y: patch.y });
       harm(caught, GROUND.snare.damage, by.id, undefined, events);
-      if (standing(caught) && caught.action !== 'roar' && caught.exposed <= 0) stagger(caught, ENEMIES[caught.type].boss ? HELD.boss : HELD.foe);
+      if (standing(caught) && caught.action !== 'roar') stagger(caught, ENEMIES[caught.type].boss ? HELD.boss : HELD.foe);
       return false;
     }
     if (!bites) return true;

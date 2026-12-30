@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, DEFAULT_BINDINGS, actionFor } from '../src/client/input/bindings';
 import { touchButtons } from '../src/client/input/controls';
-import { MenuPad } from '../src/client/input/menuPad';
+import { MenuPad, padInUse } from '../src/client/input/menuPad';
 import { readSettings } from '../src/client/settings';
 import { USUAL } from '../src/sim/data/arms';
 
@@ -10,6 +10,13 @@ it('does not bind or show a bag on the touch pad', () => {
   expect(actionFor(DEFAULT_BINDINGS, 'KeyI')).toBeNull();
   expect(actionFor(DEFAULT_BINDINGS, 'KeyB')).toBeNull();
   expect(Object.keys(touchButtons(412, 800, 1)).sort()).toEqual(['ability', 'attack', 'block', 'dodge', 'drink', 'use']);
+});
+
+it('keeps mouse look with an idle pad, but recognises deliberate controller input', () => {
+  const pad = { axes: [0.03, -0.06, 0.12], buttons: [{ pressed: false }] };
+  expect(padInUse(pad)).toBe(false);
+  expect(padInUse({ ...pad, axes: [0, 0.8] })).toBe(true);
+  expect(padInUse({ ...pad, buttons: [{ pressed: true }] })).toBe(true);
 });
 
 it('uses gamepad D-pad and confirm once per press, including a release in between', () => {

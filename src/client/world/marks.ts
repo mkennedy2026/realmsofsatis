@@ -229,8 +229,8 @@ export class Marks {
     this.put(11, x, 0.02, y, 0, outer, outer, false, c, 1, inner, full);
   }
   /** A strip that starts at a spot and runs `long` metres one way. */
-  lane(x: number, y: number, facing: number, long: number, half: number, c: Tone, full: number, pale: boolean): void {
-    this.put(3, x + (Math.cos(facing) * long) / 2, 0.02, y + (Math.sin(facing) * long) / 2, facing, long / 2, half, false, c, 0.35 + 0.65 * full, full, pale ? 1 : 0);
+  lane(x: number, y: number, facing: number, long: number, half: number, c: Tone, full: number, pale: boolean, h = 0.02): void {
+    this.put(3, x + (Math.cos(facing) * long) / 2, h, y + (Math.sin(facing) * long) / 2, facing, long / 2, half, false, c, 0.35 + 0.65 * full, full, pale ? 1 : 0);
   }
   streak(x: number, y: number, facing: number, long: number, wide: number, c: Tone, alpha: number, h = 0.02): void {
     this.put(4, x + (Math.cos(facing) * long) / 2, h, y + (Math.sin(facing) * long) / 2, facing, long / 2, wide, false, c, alpha);

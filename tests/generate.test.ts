@@ -138,10 +138,10 @@ describe('a new dungeon', () => {
     expect([...met].sort()).toEqual(['bonecaller', 'twin', 'warlord']);
   });
 
-  it('has pieces of the key in the den, with a puzzle, and in one other room', () => {
+  it('has pieces of the key in the den and in two other fighting rooms', () => {
     each((d) => {
       const roles = d.chestSpots.filter((c) => c.use === 'key').map((c) => d.rooms[c.roomId].role ?? 'fight');
-      expect(roles.sort()).toEqual(['fight', 'lair', 'puzzle']);
+      expect(roles.sort()).toEqual(['fight', 'fight', 'lair']);
     });
   });
 

@@ -17,7 +17,7 @@ export const HINTS: Record<PuzzleKind, readonly string[]> = {
   steps: ['One foot on each, and never back.', 'Begin at the edge and leave no stone behind.'],
   waves: ['They rise in their turn, and rest in their turn.', 'Patience crosses where haste bleeds.'],
   wisp: ['Keep it company.', 'It will not wait for the slow.'],
-  beam: ['Light bends only where you turn it.', 'Not every glass is wanted.'],
+  beam: ['Work back from the eye. A mirror can only turn the ray at a right angle.', 'A strike flips a mirror. Trace the lit path from the lens; some branches lead nowhere.'],
   impostor: ['One of them is short of breath.', 'Watch before you strike.'],
   pairs: ['Everything here has a twin.', 'Remember what you have seen.'],
   skulls: ['They were not all buried where they fell.', 'The box will not close while any are missing.'],

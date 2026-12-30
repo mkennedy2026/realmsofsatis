@@ -90,7 +90,7 @@ const SPRING: AttackDef = { ...LEAP, windup: 0.42, active: 0.4, recovery: 0.45, 
 
 /** A deep miner's blasting charge, and a furnace guard throwing its door open. */
 const LOB: AttackDef = { windup: 0.6, active: 0.08, recovery: 0.6, damage: 0, shape: 'cast', reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, leaves: 'charge' };
-const VENT: AttackDef = { windup: 0.9, active: 0.2, recovery: 1.5, damage: 0, shape: 'cast', reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, leaves: 'vent', opens: true };
+const VENT: AttackDef = { windup: 0.7, active: 0.2, recovery: 1.15, damage: 0, shape: 'cast', reach: 0, arc: 0, knockback: 0, poise: 0, blockCost: 0, leaves: 'vent', opens: true };
 
 /** What a bolt does to a foe when a parry sends it back. */
 export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 45, reach: 0, arc: 0, knockback: 5, poise: 60, blockCost: 0 };
@@ -443,14 +443,14 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
   furnaceguard: {
     id: 'furnaceguard',
     name: 'Furnace Guard',
-    maxHp: 165,
+    maxHp: 245,
     speed: 1.8,
     radius: 0.44,
     sight: 8,
-    attack: { windup: 0.8, active: 0.16, recovery: 0.95, damage: 28, reach: 1.8, arc: 150 * deg, knockback: 7, poise: 0, blockCost: 52, heavy: true },
-    trick: { move: 1, from: 2.4, to: 7, odds: 0.6, wait: [5, 8], posted: true },
+    attack: { windup: 0.6, active: 0.16, recovery: 0.74, damage: 28, reach: 1.8, arc: 150 * deg, knockback: 7, poise: 0, blockCost: 52, heavy: true },
+    trick: { move: 1, from: 2.4, to: 7, odds: 0.6, wait: [4, 6], posted: true },
     weapon: 'greatsword',
-    cooldown: [0.8, 1.5],
+    cooldown: [0.55, 1.05],
     poise: 105,
     stagger: 0.55,
     parryStagger: 1.5,

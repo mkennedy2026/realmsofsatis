@@ -41,6 +41,7 @@ export class Site {
     readonly dice: Dice,
     readonly room: Placed,
     readonly id: number,
+    readonly puzzleHintsRequired = false,
   ) {
     for (let y = room.y0; y <= room.y1; y++) for (let x = room.x0; x <= room.x1; x++) if (this.floor(x, y)) this.tiles.push({ x, y });
     this.doors = room.doors.map(({ side, x0, y0, x1, y1 }) => {
@@ -323,13 +324,21 @@ export class Site {
   }
 
   /** Somewhere dry on open floor, for a sheet of paper. */
-  page(): Spot | null {
-    return this.seek((tx, ty) => {
+  page(nearDoor = false): Spot | null {
+    const fit = (tx: number, ty: number): Spot | null => {
       const [x, y] = [tx + 0.5, ty + 0.5];
+      if (nearDoor && this.bare.has(this.key(tx, ty))) return null;
       if (!this.dry(x, y) || this.room2(x, y, 1) < 0.5 || this.taken.some((t) => Math.hypot(t.x - x, t.y - y) < t.r + (t.r === 0.42 ? 2.2 : 0.8))) return null;
       this.taken.push({ x, y, r: 0.2 });
       return { x, y };
-    });
+    };
+    if (!nearDoor) return this.seek(fit);
+    const distance = (t: Spot) => this.fromDoors(t.x + 0.5, t.y + 0.5);
+    for (const t of [...this.tiles].sort((a, b) => distance(a) - distance(b))) {
+      const spot = fit(t.x, t.y);
+      if (spot) return spot;
+    }
+    return null;
   }
 
   /** Torches along the north walls, hangings between them, and lamps where their light does not reach. */

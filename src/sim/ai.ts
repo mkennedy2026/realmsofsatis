@@ -22,7 +22,7 @@ import { leaveGround } from './ground';
 import { attackDuration, attackOf, attackPhase, hidden } from './combat';
 import { ENEMIES, type EnemyDef } from './data/enemies';
 import { TAU, angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
-import { RISE_TIME, approach, between, inRoom, mayEngage, onGuard, rest, surface, whoosh, type AiContext } from './senses';
+import { RISE_TIME, approach, between, inRoom, mayEngage, rest, surface, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
 
 export { RISE_TIME };
@@ -66,7 +66,7 @@ function alert(e: EnemyState, target: Prey, ctx: AiContext): void {
 /** Tells the others nearby. */
 function shout(e: EnemyState, target: Prey, ctx: AiContext): void {
   for (const ally of ctx.state.enemies) {
-    if (ally === e || ally.roomId !== e.roomId || ally.action === 'dead' || hidden(ally) || ENEMIES[ally.type].style === 'sentinel' || onGuard(ally, ctx.state) || dist(e.x, e.y, ally.x, ally.y) >= SHOUT) continue;
+    if (ally === e || ally.roomId !== e.roomId || ally.action === 'dead' || hidden(ally) || ENEMIES[ally.type].style === 'sentinel' || dist(e.x, e.y, ally.x, ally.y) >= SHOUT) continue;
     if (e.grudge > 0) ally.grudge = Math.max(ally.grudge, FRIENDS_GRUDGE);
     if (ally.targetId === null) alert(ally, target, ctx);
   }
@@ -127,7 +127,6 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   if (e.action === 'vanish' && !def.boss) return comeUp(e, ctx);
 
   e.cooldown -= dt;
-  e.exposed = Math.max(0, e.exposed - dt);
   e.trick -= dt;
   e.think -= dt;
   e.grudge = Math.max(0, e.grudge - dt);
@@ -140,12 +139,6 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   }
 
   if (e.dread > 0) return cower(e, def, ctx);
-  if (onGuard(e, ctx.state)) {
-    e.targetId = null;
-    e.moving = false;
-    return setAction(e, 'idle');
-  }
-
   let target = preyFor(e, ctx).find((p) => p.id === e.targetId && p.action !== 'dead') ?? null;
   // Once roused it does not give up: one dead or shut away, it goes on to another that it can get to.
   const roused = !def.boss && e.targetId !== null && e.mode !== 'idle' && e.mode !== 'return';

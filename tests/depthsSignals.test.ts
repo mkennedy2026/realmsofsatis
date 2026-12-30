@@ -61,8 +61,7 @@ it.each(['squire', 'knight', 'lord'] as const)('draws no danger areas on %s, onl
       expect(JSON.stringify(state.hazards)).toBe(JSON.stringify(JSON.parse(before).hazards));
     }
     for (const drawn of [marks.disc, marks.lane, marks.band, marks.slice, marks.streak]) expect(drawn).not.toHaveBeenCalled();
-    // The king's water valves are the only rings in the hall.
-    expect(marks.ring.mock.calls.filter(call => call[2] !== 0.74 && call[2] !== 6)).toEqual([]);
+    expect(marks.ring).not.toHaveBeenCalled();
     const pools = lava.update.mock.calls.flatMap(call => call[0]);
     expect(pools.length).toBeGreaterThan(0);
     expect(pools).toEqual(expect.arrayContaining([expect.objectContaining({ x: 20, y: 8, r: 0.95 }),
@@ -78,30 +77,6 @@ it('keeps the king’s phase tint below hit-flash brightness so the armour stays
   const body = stage.scene.getObjectByName('kingdong')!.getObjectByProperty('isSkinnedMesh', true) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   // Flat emission lifts the darkest facets too: reserve the bright accents for the core and trim.
   expect(body.material.emissive.r).toBeLessThan(0.15);
-  king.molten = false;
-  king.exposed = 5;
-  draw();
-  expect(body.material.emissive.b).toBeLessThan(0.15);
-});
-
-it('marks ready valves with a raised water drop and a reach ring, then switches the king from molten to quenched', () => {
-  const { king, marks, draw, state, me, stage } = hall();
-  const valve = state.things.find(t => t.kind === 'lever' && t.of < 0)!;
-  me.x = valve.x; me.y = valve.y + 1;
-  king.stage = 3;
-  king.molten = true;
-  draw();
-  expect(marks.drop.mock.calls.map(a => [a[0], a[2]])).toContainEqual([valve.x, valve.y]);
-  expect(marks.ring.mock.calls.map(a => a.slice(0, 3))).toContainEqual([valve.x, valve.y, 6]);
-  const body = stage.scene.getObjectByName('kingdong')!.getObjectByProperty('isSkinnedMesh', true) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  const hot = body.material.emissive.clone();
-  expect(hot.r).toBeGreaterThan(hot.b);
-  valve.on = true; valve.left = 7;
-  king.molten = false; king.exposed = 5;
-  marks.drop.mockClear();
-  draw();
-  expect(marks.drop).not.toHaveBeenCalled();
-  expect(body.material.emissive.b).toBeGreaterThan(body.material.emissive.r);
 });
 
 it('separates live magma hounds from the black floor with ember light that follows the pounce', () => {

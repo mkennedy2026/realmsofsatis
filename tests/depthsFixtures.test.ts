@@ -6,6 +6,7 @@ import { Marks } from '../src/client/world/marks';
 import { Specks } from '../src/client/world/specks';
 import { Pieces } from '../src/client/world/things';
 import type { DepthsMachine } from '../src/sim/dungeon/dongs';
+import { Tile } from '../src/sim/dungeon/types';
 import { Simulation } from '../src/sim/world';
 import { arena, ROOM } from './arena';
 import { modelFrom } from './casts';
@@ -321,6 +322,48 @@ it('works the passage spikes from the Depths bake, raising their tips before the
   fixtures.dispose();
 });
 
+it('depth-tests the lens gallery beam and keeps its lights from spilling through walls in shoulder view', () => {
+  const { d } = arena();
+  const plan = { ...d, puzzles: [{ id: 0, kind: 'beam', x: 9, y: 9 }], things: [
+    { kind: 'lens', x: 9.5, y: 9.5, mark: 0, of: 0 }, { kind: 'mirror', x: 11.5, y: 9.5, mark: 0, of: 0 },
+      ], tiles: d.tiles.slice() } as typeof d;
+      plan.tiles[8 * d.width + 11] = Tile.Wall;
+  const scene = new THREE.Scene();
+  const stuff = new THREE.MeshStandardMaterial();
+  const kit = { sheets: { relics: { geometry: () => new THREE.BoxGeometry() } }, stuff: { relics: stuff } } as unknown as Kit;
+  const pieces = new Pieces(plan, kit, new Specks(scene));
+  const { state, map } = new Simulation(plan);
+  const ctx = { beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} };
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
+  const tested = new Marks(scene), overlay = new Marks(scene, true);
+  vi.unstubAllGlobals();
+  const [world, over] = scene.children.slice(-2) as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>[];
+  const draw = (shoulder: boolean) => {
+    tested.begin(0);
+    overlay.begin(0);
+    pieces.update(state, 0, 0, ROOM, 1, tested, overlay, shoulder ? map : undefined);
+    tested.end();
+    overlay.end();
+  };
+  draw(false);
+  expect(over.geometry.instanceCount).toBeGreaterThan(0);
+  expect(pieces.lights).toHaveLength(1);
+  draw(true);
+  expect(world.material.depthTest).toBe(true);
+  expect(over.geometry.instanceCount).toBe(0);
+  expect(world.geometry.instanceCount).toBeGreaterThan(2);
+  const at = world.geometry.getAttribute('at');
+  const size = world.geometry.getAttribute('size');
+  for (let i = 0; i < world.geometry.instanceCount; i++) {
+    if (at.getY(i) < 1) continue; // Contact shadows are on the floor.
+    // The outgoing beam runs north into a one-tile wall, not past it.
+    const alongZ = size.getZ(i) === 4 ? Math.abs(Math.sin(at.getW(i))) * size.getX(i) : 0;
+    expect(at.getZ(i) - alongZ).toBeGreaterThanOrEqual(9);
+  }
+  expect(pieces.lights).toHaveLength(0);
+  expect(pieces.flames).toHaveLength(1);
+});
+
 it('uses the same bake under the Depths puzzle floors', () => {
   const { d } = arena();
   const model = modelFrom('spikeworks');
@@ -358,5 +401,16 @@ it('grows the shadow under a falling charge until it lands', () => {
   expect(early).toBeLessThan(half);
   expect(half).toBeLessThan(late);
   expect(late).toBeCloseTo(1.3, 1);
+  fixtures.dispose();
+});
+
+it('draws lava away from its launch point in flight, with a shadow at the future pool', () => {
+  const { state, draw, sprites, fixtures } = rig({});
+  state.shells.push({ id: 1, x: 12, y: 8, r: 1.22, left: 0.5, total: 1, body: false, kingLava: { by: 2, x: 8, y: 6 } });
+  draw(270);
+  const at = sprites.getAttribute('at');
+  const drawn = Array.from({ length: sprites.instanceCount }, (_, i) => [at.getX(i), at.getY(i), at.getZ(i)]);
+  expect(drawn.some(([x, h, y]) => x === 10 && h > 3 && y === 7)).toBe(true);
+  expect(drawn.some(([x, h, y]) => x === 12 && h < 0.2 && y === 8)).toBe(true);
   fixtures.dispose();
 });

@@ -224,7 +224,7 @@ export interface PlayerState extends Actor {
 /** startle: has just noticed you. hold: waits for you to come. flee: has had enough for the moment. */
 export type AiMode = 'idle' | 'startle' | 'chase' | 'circle' | 'retreat' | 'hold' | 'flee' | 'return';
 
-export type KingSpecialKind = 'charge' | 'drop' | 'roof' | 'chains' | 'breath';
+export type KingSpecialKind = 'charge' | 'drop' | 'roof' | 'chains' | 'breath' | 'lava';
 
 export interface KingSpecial {
   kind: KingSpecialKind;
@@ -299,10 +299,12 @@ export interface EnemyState extends Actor {
   enraged: boolean;
   /** For a boss who fights in stages, which one he is in, from 1. 0 for everyone else. */
   stage: number;
-  /** His core is alight, and next to nothing gets through to him until it has been quenched. */
+  /** His core glows in the final stage. */
   molten: boolean;
-  /** Seconds left for which his core stands open, and he takes more than his share. */
-  exposed: number;
+  /** Seconds before King Dong can replace a defeated guard wave; absent before the first wave. */
+  guardReturnsIn?: number;
+  /** Time until the next second-half lava volley. */
+  lavaIn?: number;
   /** How fast it goes in the jump it is about to make, which depends on how far off you are. */
   burst: number;
   /** Seconds before it may use its other way of reaching you. */
@@ -371,6 +373,8 @@ export interface Shell {
   kingDrop?: number;
   /** Roof debris only hurts the party. Damage is already scaled by its caster. */
   kingRock?: number;
+  /** A thrown lava glob, before it lands and forms a pool. */
+  kingLava?: { by: number; x: number; y: number };
 }
 
 /** Something to be used, struck, stood on or pushed. */
@@ -587,8 +591,6 @@ export type SimEvent =
   | { type: 'slam'; actorId: number; x: number; y: number }
   /** A boss has gone on to his next stage. */
   | { type: 'stage'; actorId: number; stage: number; x: number; y: number }
-  /** Someone has thrown a valve in a boss's hall. hit: he was near enough for it to put his core out. */
-  | { type: 'vented'; actorId: number; thing: number; x: number; y: number; hit: boolean }
   | { type: 'crash'; actorId: number; x: number; y: number }
   | { type: 'enraged'; actorId: number; x: number; y: number }
   | { type: 'boltStopped'; kind: Bolt['kind']; x: number; y: number; dir: number }

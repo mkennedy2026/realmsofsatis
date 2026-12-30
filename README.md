@@ -1,6 +1,6 @@
 # Realms of Satis
 
-A top-down medieval dungeon crawler, built with three.js and TypeScript.
+A medieval dungeon crawler with overhead and third-person views, built with three.js and TypeScript.
 Five classes, one drowned keep in a black pine wood, and everything in it trying to kill you.
 
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
@@ -42,6 +42,8 @@ keyboard and mouse.
 
 Levels 1 and 2 of 5 are Dutches Dungeon and Dongs Depths; switch between them on the title screen. In Dutches Dungeon, find the three pieces of the captain's key, open his
 hall, put him down and take the stair below. Every room you clear gives back a quarter of the health you are missing, and a harder one gives back half.
+
+Dongs Depths defaults to an over-the-shoulder view in solo mouse-and-keyboard play. Move the mouse to look and aim; movement follows the camera. Ranged shots still travel at chest height. Use **Camera distance** and **Look sensitivity** under **Controls and sound** to tune the view. Dutches Dungeon, parties, and touch play retain the overhead view. If mouse capture is blocked or a controller is used, Dongs Depths uses the overhead view too. Your normal heroes and progress carry over.
 
 The dungeon is put together anew for every run, with about twenty rooms in different shapes.
 You do not have to see them all, but it pays to. When you fall the run is over, but the

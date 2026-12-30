@@ -221,6 +221,17 @@ describe('a crystal crawler', () => {
 
 describe('a furnace guard', () => {
   const VENT = 1;
+  it('has substantially more health and shorter attack cycles without losing its tells', () => {
+    const guard = ENEMIES.furnaceguard;
+    const s = arena({ foes: [['furnaceguard', 18, 8]] });
+    expect(s.foes[0].maxHp).toBeGreaterThanOrEqual(230);
+    for (const [move, maxWindup, maxCycle] of [[guard.attack, 0.65, 1.55], [guard.moves![VENT], 0.75, 2.12]] as const) {
+      expect(move.windup).toBeGreaterThanOrEqual(0.55);
+      expect(move.windup).toBeLessThanOrEqual(maxWindup);
+      expect(move.windup + move.active + move.recovery).toBeLessThanOrEqual(maxCycle);
+    }
+    expect(guard.cooldown[1]).toBeLessThanOrEqual(1.15);
+  });
   it('opens its door and sends a line of fire along the floor', () => {
     const s = arena({ foes: [['furnaceguard', 18, 8]], at: { x: 18, y: 12 } });
     make(s, VENT);

@@ -1,0 +1,5 @@
+.satis-camera-distance .distance-label, .satis-camera-distance .distance-scale { display: flex; justify-content: space-between; }
+.satis-camera-distance output { font-variant-numeric: tabular-nums; color: #f0cd8f; }
+.satis-camera-distance input { margin: 8px 0 2px; width: 100%; accent-color: #d7a557; }
+.satis-camera-distance input:focus-visible { outline: 2px solid #e7c37f; outline-offset: 3px; }
+.satis-camera-distance .distance-scale { color: #cabaa4; font-size: 12px; margin-bottom: 13px; }

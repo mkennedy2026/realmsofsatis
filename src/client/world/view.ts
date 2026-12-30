@@ -9,7 +9,6 @@ import type { Dungeon } from '../../sim/dungeon/types';
 import { inRoom } from '../../sim/senses';
 import { kitOf } from '../../sim/items';
 import type { Bolt, EnemyState, Entity, PlayerState, SimEvent, WorldState } from '../../sim/types';
-import { isValve, valveReady } from '../../sim/valves';
 import { ELITE_COLORS } from '../config';
 import { Bolts } from './bolts';
 import { type Arms, type CastId, cast, clad, loadArms, present } from './cast';
@@ -34,8 +33,24 @@ import { MimicFigure } from './mimic';
 import { DepthsFigure } from './depthsFigure';
 import { Pieces } from './things';
 import { type Spark, Stage } from './stage';
+import type { CollisionMap } from '../../sim/collision';
+import { CameraClearance } from '../camera/clearance';
+import { DungeonCeiling } from '../camera/ceiling';
+import { kingIntroFor, kingIntroShot } from '../camera/kingIntro';
+import { lit } from './shade';
 
 type ActorFigure = Figure | MimicFigure | DepthsFigure;
+
+/** How much of the local hero to dither away when the camera is squeezed to `boom` metres behind them. */
+export const heroThinAt = (boom: number): number => Math.max(0, Math.min(0.85, (2.2 - boom) / 1.4));
+
+interface ShoulderFrame {
+  yaw: number;
+  pitch: number;
+  /** Requested boom length in metres, not the slider value. */
+  distance: number;
+  map: CollisionMap;
+}
 
 /** Abilities that are done with the edge of what is in the hand. */
 const CUTS: ReadonlySet<AbilityKind> = new Set(['thrust', 'judge']);
@@ -97,6 +112,13 @@ export class WorldView {
   private readonly phials = new Phials();
   private field: Field | null = null;
   private dungeon: Dungeon | null = null;
+  private shoulder: ShoulderFrame | null = null;
+  private shoulderActive = false;
+  kingEntrance = false;
+  private clearance?: CameraClearance;
+  private ceiling?: DungeonCeiling;
+  private rock?: THREE.MeshStandardMaterial;
+  private timber?: THREE.MeshStandardMaterial;
   private readonly figures = new Map<number, ActorFigure>();
   private seconds = 0;
   private readonly traders: { figure: Figure; pack: THREE.Object3D | null; x: number; y: number }[] = [];
@@ -105,6 +127,10 @@ export class WorldView {
 
   constructor(canvas: HTMLCanvasElement) {
     this.stage = new Stage(canvas);
+  }
+
+  setShoulder(frame: ShoulderFrame | null): void {
+    this.shoulder = frame;
   }
 
   /** Everything but the figures. */
@@ -155,6 +181,10 @@ export class WorldView {
       t.pack?.removeFromParent();
     }
     this.dungeon = d;
+    // Built again only if the shoulder camera is used in the new place.
+    this.ceiling?.dispose();
+    this.ceiling = undefined;
+    this.clearance = undefined;
     if (!stands) {
       this.level?.dispose();
       this.field?.dispose();
@@ -207,6 +237,10 @@ export class WorldView {
     this.fixtures.reset(state);
     this.pieces.reset();
     this.unveil(state);
+    if (this.shoulderActive) this.stage.prepareShoulder(null, 0);
+    this.shoulderActive = false;
+    this.kingEntrance = false;
+    this.roof(null);
     this.stage.update(me, { x: 0, y: 0 }, [], this.seconds, 0.3, true);
   }
 
@@ -253,12 +287,51 @@ export class WorldView {
     return made;
   }
 
-  update(m: Moment, dt: number): void {
+  /** Rock overhead while the eye is at the shoulder; rebuilt when a hidden room opens or the level changes. */
+  private roof(d: Dungeon | null): void {
+    if (this.ceiling && d && this.ceiling.visible !== d) {
+      this.ceiling.dispose();
+      this.ceiling = undefined;
+    }
+    if (d && !this.ceiling && this.kit) {
+      const earth = this.kit.floors.earth;
+      this.rock ??= lit(new THREE.MeshStandardMaterial({ map: earth.map, normalMap: earth.normalMap, color: new THREE.Color(1.25, 1.1, 0.98), roughness: 1, side: THREE.DoubleSide }), { off: 0.3, key: 'ceiling' });
+      const planks = this.kit.floors.planks;
+      this.timber ??= lit(new THREE.MeshStandardMaterial({ map: planks.map, normalMap: planks.normalMap, color: new THREE.Color(1.45, 1.3, 1.12), roughness: 1, vertexColors: true }), { off: 0.3, key: 'beam' });
+      this.ceiling = new DungeonCeiling(d, this.rock, this.timber);
+      this.stage.scene.add(this.ceiling.group);
+    }
+    if (this.ceiling) this.ceiling.group.visible = !!d;
+  }
+
+  /** Update the boom before mouse-look aiming as well as after simulation movement. */
+  prepareShoulder(eye: { x: number; y: number }, dt: number, intro?: { king: EnemyState; at: { x: number; y: number } }): void {
+    const { stage, shoulder } = this;
+    const visible = this.level?.d ?? this.dungeon;
+    this.kingEntrance = false;
+    if (shoulder && visible && shoulder.map.dungeon === this.dungeon) {
+      if (this.clearance?.visible !== visible) this.clearance = new CameraClearance(visible);
+      const pivot = new THREE.Vector3(eye.x, 1.47, eye.y);
+      const shot = intro && kingIntroShot(intro.king, intro.at, shoulder.map, this.clearance, stage.camera.aspect);
+      this.kingEntrance = !!shot;
+      stage.prepareShoulder({ ...shoulder, pivot, solids: shot ? [] : this.clearance.near(shoulder.map, pivot, shoulder.distance) }, dt, shot);
+      this.shoulderActive = true;
+    } else if (this.shoulderActive) {
+      stage.prepareShoulder(null, dt);
+      this.shoulderActive = false;
+    }
+  }
+
+  update(m: Moment, dt: number, cameraDt = dt): void {
     const { stage, effects, marks, over, level } = this;
     const { state, me } = m;
     this.seconds += dt;
     const { seconds } = this;
-    const eye = m.at(m.watched ?? me);
+    const viewer = m.watched ?? me;
+    const eye = m.at(viewer);
+    const king = this.shoulder && this.dungeon ? kingIntroFor(state, this.dungeon, viewer) : undefined;
+    this.prepareShoulder(eye, cameraDt, king && { king, at: m.at(king) });
+    this.roof(this.shoulderActive ? level?.d ?? this.dungeon : null);
     const v = stage.view();
     marks.begin(seconds);
     over.begin(seconds);
@@ -284,6 +357,18 @@ export class WorldView {
       shown.push({ e, x, y, figure });
       const wet = this.fixtures.inWater({ x, y });
       figure?.update(e, { x, y, wet }, seconds, dt, m.late);
+      if (e.id === me.id && figure && 'glaze' in figure) {
+        if (this.shoulderActive) {
+          const boom = Math.hypot(stage.camera.position.x - x, stage.camera.position.y - 1.47, stage.camera.position.z - y);
+          figure.glaze.thin.value = Math.max(figure.glaze.thin.value, heroThinAt(boom));
+        }
+        // A bowstring cannot be dithered: left solid it cuts across the faded hero and the view.
+        // Set either way, so that it comes back when the shoulder view is left.
+        figure.group.traverse((o) => { if (o instanceof THREE.Line) o.visible = !this.shoulderActive || figure.glaze.thin.value < 0.3; });
+      }
+      if (this.shoulderActive && e.id === me.id && figure?.group.visible && (this.kingEntrance || stage.clipsNear(figure.group))) {
+        figure.group.visible = false;
+      }
       if (figure && dt > 0) for (const f of figure.steps as readonly Foot[]) this.steps.push({ e, x: f.x, y: f.y });
       this.underfoot(e, x, y, figure, e === me);
       if (e.kind === 'player' && e !== me && e.action !== 'dead') this.ally(e, x, y, figure);
@@ -325,7 +410,6 @@ export class WorldView {
     }
     for (const king of breathing) this.breathe(king, flames, sparks, dt);
     this.moltenGround(state, v, dt, sparks);
-    this.valves(state, me, v);
     for (const t of this.traders) {
       const inside = t.x > v.x0 - ROOM && t.x < v.x1 + ROOM && t.y > v.y0 - ROOM && t.y < v.y1 + ROOM;
       t.figure.group.visible = inside;
@@ -337,7 +421,7 @@ export class WorldView {
       marks.shining(false).gleam(t.x, 0.012, t.y + 0.04, 0.8, 0.76, [0, 0, 0], 0.62, false);
     }
     this.fixtures.update(state, seconds, dt, shown, v, marks, over);
-    this.pieces.update(state, seconds, dt, v, me.id, marks, over);
+    this.pieces.update(state, seconds, dt, v, me.id, marks, over, this.shoulderActive ? this.shoulder?.map : undefined);
     this.bolts.update(state.bolts, m.boltAt, seconds, dt, marks);
     this.laid.update(state, seconds, dt, marks);
     this.phials.update(state, seconds, dt, v, marks, me.id);
@@ -355,8 +439,7 @@ export class WorldView {
     marks.end();
     over.end();
     effects.ribbons.end();
-    // The ruler can be a full screen beyond the doorway. Frame the reveal only for
-    // those in that room; ease back while the party still has its safe interval.
+    // The overhead reveal still pans its look target; the shoulder cut is already set before culling.
     let lead = m.lead;
     for (const e of state.enemies) {
       // Whoever comes in behind the first is shown it too.
@@ -365,11 +448,16 @@ export class WorldView {
       // Allow for the full overhead swing beneath the nameplate before pulling back.
       const raised = e.type === 'minerboss' || e.type === 'kingdong';
       const weight = between(p, 0, 0.23) - (raised ? between(p, 0.74, 0.92) : between(p, 0.66, 0.91));
-      if (!weight) break;
+      if (!weight && !(this.kingEntrance && e === king)) break;
       const others = state.enemies.filter(o => o.roomId === e.roomId && o.action === 'intro');
       const x = others.reduce((sum, o) => sum + o.x, 0) / others.length;
       const y = others.reduce((sum, o) => sum + o.y, 0) / others.length;
       // Borrow a moving light for the close-up; the player's own light is still at the door.
+      if (this.kingEntrance && e === king) {
+        const cam = stage.camera.position;
+        sparks.unshift(spark(x + (cam.x - x) * 0.36, 3.6, y + (cam.z - y) * 0.36, GILT, 96, 7));
+        break;
+      }
       if (raised) sparks.unshift(spark(x - 1.3, 3.6, y + 1.9, GILT, 96 * weight, 6));
       const headroom = raised ? (stage.height < 520 ? (e.type === 'kingdong' ? 3.95 : 3.4) : 2.35) : 1.15;
       lead = { x: lead.x + weight * (x - eye.x - lead.x), y: lead.y + weight * (y - eye.y - headroom - lead.y) };
@@ -433,30 +521,6 @@ export class WorldView {
     const [a, b] = figure.edge;
     const heavy = e.kind === 'player' ? e.heavy || able !== null : Boolean(def.heavy);
     this.effects.ribbons.cut(e.id, figure.spot('weapon', 0, 0, a), figure.spot('weapon', 0, 0, b), STEEL, heavy ? 0.5 : 0.36);
-  }
-
-  /** Pieces already draws the lever. Give it a valve wheel and show its spray radius when approached. */
-  private valves(state: WorldState, me: PlayerState, v: View): void {
-    const { marks, over } = this;
-    const water: Tone = [0.22, 0.87, 1];
-    const empty: Tone = [0.48, 0.55, 0.61];
-    for (const t of state.things) {
-      const { x, y } = t;
-      if (!isValve(t) || x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
-      const ready = valveReady(t, state);
-      const c = ready ? water : empty;
-      const alpha = ready ? 0.97 : 0.54;
-      marks.shining(true).ring(x, y, 0.74, 0.065, c, alpha, ready ? 0.18 : 0);
-      marks.halo(x, 1.25, y, 0.32, 0.055, c, alpha);
-      if (t.on) marks.halo(x, 1.25, y, 0.26 * (1 - t.left / 10), 0.045, water, 0.85);
-      if (!ready) continue;
-      over.shining(true).drop(x, 1.25, y, 0.09, water, 1);
-      for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3;
-        over.drop(x + 0.28 * Math.cos(a), 1.25 + 0.28 * Math.sin(a), y, 0.056, water, 1);
-      }
-      if (Math.hypot(me.x - x, me.y - y) < 3) marks.ring(x, y, 6, 0.055, water, 0.67, 0.035);
-    }
   }
 
   /** Burning air from the mouth out to the same cone and cover the host uses. */

@@ -12,7 +12,6 @@ import { angleDiff, clamp, dist, nextRandom, type Vec } from './math';
 import { decide, owe, settle } from './offers';
 import { HANDLED, handle, soundNear } from './puzzles';
 import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
-import { isValve, pullValve } from './valves';
 import type { Chest, EnemyState, EnemyTypeId, PlayerInput, PlayerState, RoomState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
@@ -57,13 +56,20 @@ export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
   const marked = of('key');
   const spots = of('any');
   const rooms = new Set<number>();
-  const rest = (marked.length ? marked : spots).filter((s) => {
+  const optional = new Set([...d.puzzles.map((p) => p.roomId), ...d.secretRooms, ...d.forks.flat()]);
+  const rest = [...marked, ...spots].filter((s) => {
+    const role = d.rooms[s.roomId]?.role;
+    if (optional.has(s.roomId) || role === 'puzzle' || role === 'vault' || role === 'hall') {
+      if (s.use !== 'key') return true;
+      // An optional chest mistakenly marked for the key is still a prize, never a required objective.
+      put(s, 'loot');
+      return false;
+    }
     if (rooms.size >= FRAGMENTS || rooms.has(s.roomId)) return true;
     rooms.add(s.roomId);
     put(s, 'fragment');
     return false;
   });
-  if (marked.length) rest.push(...spots);
   const mimics = rest.length ? Math.max(1, Math.floor(rest.length * MIMICS)) : 0;
   const cursed = Math.floor(rest.length * CURSED);
   const plain = mimics + cursed;
@@ -254,7 +260,6 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   const found = inReach(state, map.dungeon, p);
   if (!found) return;
   if ('thing' in found) {
-    if (isValve(found.thing)) return pullValve(found.thing, p, state, events);
     if (HANDLED.has(found.thing.kind)) return handle(found.thing, p, ctx);
     useThing(found.thing, p, state, map.dungeon, events);
     return clearRelics(state);

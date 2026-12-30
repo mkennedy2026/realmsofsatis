@@ -1,10 +1,8 @@
-/** King Dong: a hammer and its rings; then cracks full of fire and men called up; and then a core that has to be broken open. */
+/** King Dong: hammer blows, a growing arsenal, and second-half reinforcements. */
 import { describe, expect, it } from 'vitest';
 import { ENEMIES } from '../src/sim/data/enemies';
 import { strike } from '../src/sim/combat';
-import { buildDongsDepths } from '../src/sim/dungeon/dongs';
-import { inReach } from '../src/sim/loot';
-import { NO_INPUT, type SimEvent, type Thing } from '../src/sim/types';
+import { NO_INPUT, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { arena, count, only, type Setting } from './arena';
 
@@ -106,74 +104,73 @@ describe('King Dong', () => {
     expect(hurt).not.toContain(s.me.id);
   });
 
-  it('calls up men of the mine, never more than a few at a time', () => {
+  it('raises one finite guard wave at half health, then replaces it only after eight seconds without guards', () => {
     const s = throne();
-    s.reach(2);
-    let most = 0;
-    s.king.cooldown = 0;
-    s.step(90, {}, () => {
-      s.mended();
-      s.king.guns = Math.min(s.king.guns, 1);
-      most = Math.max(most, s.sim.state.enemies.filter((e) => e.called && e.action !== 'dead').length);
-    });
-    expect(most).toBeGreaterThan(0);
-    expect(most).toBeLessThanOrEqual(3);
-    expect(s.sim.state.enemies.filter((e) => e.called).every((e) => e.type === 'deepminer' || e.type === 'magmahound')).toBe(true);
-  });
-
-  describe('with his guards about him', () => {
-    const guarded = () => throne({ x: 18, y: 14 }, { foes: [['kingdong', 18, 8], ['furnaceguard', 9, 12], ['furnaceguard', 27, 12], ['sentinelstone', 15, 17], ['sentinelstone', 21, 17]] });
-    const awake = (s: ReturnType<typeof guarded>) => s.sim.state.enemies.filter((e) => e.roomId === s.room && e !== s.king && e.action !== 'dead' && e.mode !== 'idle');
-
-    it('has them stand at their posts until he calls', () => {
-      const s = guarded();
-      s.king.cooldown = 0;
-      s.step(12, {}, s.mended);
-      expect(awake(s)).toEqual([]);
-      expect(s.foes[3]).toMatchObject({ x: 15, y: 17 });
-    });
-
-    it('lets one of them answer for himself if he is struck', () => {
-      const s = guarded();
-      s.step(1);
-      strike(s.me, s.foes[1], []);
-      s.step(1);
-      expect(awake(s)).toEqual([s.foes[1]]);
-    });
-
-    it('calls on them before anyone else, and on no more at once than there are to fight them', () => {
-      const s = guarded();
-      const friend = s.sim.addPlayer('p2');
-      Object.assign(friend, { x: 20, y: 14 });
-      s.reach(2);
-      Object.assign(s.king, { guns: 0, cooldown: 0 });
-      let most = 0;
-      s.step(60, {}, () => {
-        s.mended();
-        s.king.guns = Math.min(s.king.guns, 1);
-        most = Math.max(most, awake(s).length);
-      });
-      expect(most).toBe(2);
-      expect(s.sim.state.enemies.some((e) => e.called)).toBe(false);
-    });
-  });
-
-  it('takes those he called, and his fires, with him when he falls, but not his guards', () => {
-    const s = throne({ x: 18, y: 14 }, { foes: [['kingdong', 18, 8], ['furnaceguard', 8, 7]] });
-    s.reach(2);
-    s.foes[1].mode = 'hold';
-    s.sim.addPlayer('p2');
-    Object.assign(s.sim.state.players[1], { x: 24, y: 16 });
-    Object.assign(s.king, { guns: 0, cooldown: 0 });
-    s.step(4, {}, s.mended);
-    expect(s.sim.state.enemies.some((e) => e.called)).toBe(true);
-    Object.assign(s.king, { hp: 1, action: 'stagger', actionTime: 0, staggerFor: 9, poise: 0 });
-    Object.assign(s.me, { x: s.king.x, y: s.king.y + 1.5, action: 'idle', actionTime: 0, stamina: s.me.maxStamina });
-    s.press({ aim: -Math.PI / 2, attack: true });
+    const guards = () => s.sim.state.enemies.filter(e => e.called);
+    s.king.hp = 1 + s.king.maxHp / 2;
+    expect(only(s.step(1.4, {}, s.mended), 'rise')).toEqual([]);
+    s.king.hp = s.king.maxHp / 2;
+    const arrivals = only(s.step(1 / 60), 'rise');
+    expect(arrivals.length).toBeGreaterThan(0);
+    expect(arrivals.length).toBeLessThanOrEqual(3);
+    expect(guards().map(e => e.id)).toEqual(arrivals.map(e => e.actorId));
+    expect(guards().every(e => ['furnaceguard', 'sentinelstone'].includes(e.type))).toBe(true);
+    expect(arrivals.every(e => Math.hypot(e.x - s.me.x, e.y - s.me.y) >= 2.5)).toBe(true);
+    expect(only(s.step(9, {}, s.mended), 'rise')).toEqual([]);
+    const old = guards().map(e => e.id);
+    const { xp } = s.sim.state;
+    const { coins } = s.me;
+    for (const guard of guards()) Object.assign(guard, { hp: 1, burn: 0.501, hurtBy: s.me.id });
+    const deaths = s.step(0.25, {}, s.mended);
+    expect(only(deaths, 'death').map(e => e.actorId)).toEqual(old);
+    expect(s.sim.state.xp).toBe(xp);
+    expect(s.me.coins).toBe(coins);
+    expect(only(deaths, 'relic')).toEqual([]);
+    expect(only(s.step(7.5, {}, s.mended), 'rise')).toEqual([]);
+    expect(only(s.step(0.45, {}, s.mended), 'rise')).toHaveLength(old.length);
+    expect(guards().every(e => !old.includes(e.id))).toBe(true);
+    Object.assign(s.king, { hp: 1, burn: 0.501, hurtBy: s.me.id });
+    const end = s.step(10, {}, s.mended);
     expect(s.king.action).toBe('dead');
-    expect(s.sim.state.enemies.filter((e) => e.called && e.action !== 'dead')).toEqual([]);
-    expect(s.sim.state.hazards.filter((h) => h.by === s.king.id)).toEqual([]);
-    expect(s.foes[1].action).not.toBe('dead');
+    expect(guards().filter(e => e.action !== 'dead')).toEqual([]);
+    expect(only(end, 'rise')).toEqual([]);
+    expect(only(end, 'roomCleared')).toContainEqual(expect.objectContaining({ roomId: s.room }));
+  });
+
+  it('warns and sends repeatable lava volleys below half health, then clears them on death', () => {
+    const play = () => {
+      const s = throne();
+      const room = s.d.rooms[s.room];
+      s.king.hp = s.king.maxHp / 2 + 1;
+      const volley = (duration: number) => only(s.step(duration, {}, s.mended), 'kingSpecial').filter(e => e.kind === 'lava');
+      const pools = () => s.sim.state.hazards.filter(h => h.by === s.king.id && h.kind === 'cinders');
+      expect(volley(1.5)).toEqual([]);
+      s.king.hp = s.king.maxHp / 2;
+      expect(volley(0.5).map(e => e.phase)).toEqual(['warn']);
+      expect(pools()).toEqual([]);
+      expect(volley(0.5).map(e => e.phase)).toContain('active');
+      const targets = s.sim.state.shells.filter(sh => sh.kingLava).map(({ x, y, r }) => ({ x, y, r }));
+      expect(targets).toHaveLength(5);
+      expect(targets.every(({ x, y, r }) => x - r >= room.x0 && x + r <= room.x1 + 1 && y - r >= room.y0 && y + r <= room.y1 + 1)).toBe(true);
+      expect(pools()).toEqual([]);
+      Object.assign(s.me, { x: targets[0].x, y: targets[0].y, kx: 0, ky: 0 });
+      expect(only(s.step(0.3, {}, s.mended), 'hit')).toEqual([]);
+      const impact = s.step(1.25, {}, s.mended);
+      expect(only(impact, 'hit').map(e => e.targetId)).toContain(s.me.id);
+      expect(pools()).toHaveLength(5);
+      expect(volley(8.5)).toEqual([]);
+      expect(pools()).toEqual([]);
+      expect(volley(7).map(e => e.phase)).toContain('active');
+      expect(pools().length).toBeGreaterThan(0);
+      Object.assign(s.king, { hp: 1, burn: 0.501, hurtBy: s.me.id });
+      expect(volley(1 / 60)).toEqual([]);
+      expect(s.king.action).toBe('dead');
+      expect(pools()).toEqual([]);
+      expect(s.sim.state.shells.filter(sh => sh.kingLava)).toEqual([]);
+      expect(volley(16)).toEqual([]);
+      return targets;
+    };
+    expect(play()).toEqual(play());
   });
 
   it('is as he was at the start if everyone leaves', () => {
@@ -186,135 +183,19 @@ describe('King Dong', () => {
 });
 
 describe("the king's molten core", () => {
-  const molten = (more: Setting = {}) => {
-    const s = throne(undefined, more);
-    s.reach(3);
-    s.king.cooldown = 99;
-    const valves = s.sim.state.things.filter((t) => t.kind === 'lever');
-    const stand = (v: Thing, p = s.me) => {
-      const spot = [[0, 0.9], [0, -0.9], [0.9, 0], [-0.9, 0]].map(([dx, dy]) => ({ x: v.x + dx, y: v.y + dy })).find((at) => s.sim.map.isFree(at.x, at.y, p.radius))!;
-      Object.assign(p, spot, { kx: 0, ky: 0, action: 'idle', actionTime: 0 });
-    };
-    /** Brings him to it, and pulls. */
-    const lure = (v: Thing) => {
-      stand(v);
-      Object.assign(s.king, { x: Math.max(8, Math.min(27, v.x + (v.x < 18 ? 3 : -3))), y: v.y, action: 'idle', actionTime: 0, kx: 0, ky: 0 });
-      return s.press({ use: true }, 0.1);
-    };
-    return { ...s, valves, stand, lure };
-  };
-  const blow = (s: { me: Parameters<typeof strike>[0]; king: Parameters<typeof strike>[1] }) => {
-    const before = s.king.hp;
-    strike(s.me, s.king, []);
-    return before - s.king.hp;
-  };
-
-  it('has two valves in his hall, on either side of it, and no other room has any', () => {
-    const { valves } = molten();
-    expect(valves).toHaveLength(2);
-    expect(Math.abs(valves[0].x - valves[1].x)).toBeGreaterThan(10);
-    expect(arena({ foes: [['warlord', 18, 8]] }).sim.state.things).toEqual([]);
-  });
-
-  it('turns nearly everything aside while it is alight', () => {
+  it('takes normal damage while his core is alight, without any valves to quench it', () => {
     const cold = throne();
-    const hot = molten();
+    const hot = throne();
+    hot.reach(3);
     hot.king.facing = cold.king.facing = 0;
-    cold.king.hp--;
     expect(hot.king.molten).toBe(true);
-    const through = blow(hot);
-    expect(through).toBeGreaterThan(0);
-    expect(through).toBeLessThan(blow(cold) * 0.35);
-  });
-
-  it('is quenched by a valve he has been brought to, and stands open for a while', () => {
-    const s = molten();
-    const events = s.lure(s.valves[0]);
-    expect(only(events, 'vented')).toEqual([expect.objectContaining({ actorId: s.me.id, thing: s.valves[0].id, hit: true })]);
-    expect([s.king.molten, s.king.action]).toEqual([false, 'stagger']);
-    expect(s.king.exposed).toBeGreaterThan(4);
-    const cold = throne();
-    cold.king.hp--;
-    s.king.facing = cold.king.facing = 0;
-    cold.king.action = 'stagger';
-    expect(blow(s)).toBeGreaterThan(blow(cold));
-  });
-
-  it('is not cut short by a blow that would have staggered him', () => {
-    const s = molten();
-    s.lure(s.valves[0]);
-    s.king.poise = 1e6;
-    blow(s);
-    Object.assign(s.king, { hp: 400 });
-    s.step(3);
-    expect(s.king.action).toBe('stagger');
-    // Nor by a snare, which has a stagger of its own.
-    Object.assign(s.king, { action: 'stagger', actionTime: 0, staggerFor: 0.1 });
-    s.step(0.4);
-    expect(s.king.action).toBe('stagger');
-  });
-
-  it('lights again, with a roar, and can be quenched again at the other valve', () => {
-    const s = molten();
-    s.lure(s.valves[0]);
-    s.step(s.king.exposed + 0.3, {}, s.mended);
-    expect([s.king.molten, s.king.action]).toEqual([true, 'roar']);
-    s.step(1.5, {}, s.mended);
-    expect(only(s.lure(s.valves[1]), 'vented')[0].hit).toBe(true);
-  });
-
-  it('is not touched by a valve pulled too far from him, which then has to fill', () => {
-    const s = molten();
-    const [v] = s.valves;
-    s.stand(v);
-    Object.assign(s.king, { x: 26, y: 18 });
-    expect(only(s.press({ use: true }, 0.1), 'vented')[0].hit).toBe(false);
-    expect([s.king.molten, v.on]).toEqual([true, true]);
-    expect(v.left).toBeGreaterThan(5);
-    expect(count(s.press({ use: true }, 0.1), 'vented')).toBe(0);
-    s.king.action = 'idle';
-    s.step(v.left + 0.1, {}, () => {
-      s.mended();
-      s.king.cooldown = 99;
-    });
-    expect([v.on, v.left]).toEqual([false, 0]);
-    expect(only(s.lure(v), 'vented')[0].hit).toBe(true);
-  });
-
-  it('is opened once when two of them pull at the same moment', () => {
-    const s = molten();
-    const friend = s.sim.addPlayer('p2');
-    s.stand(s.valves[0]);
-    s.stand(s.valves[0], friend);
-    Object.assign(s.king, { x: s.valves[0].x + 3, y: s.valves[0].y });
-    const pull = { ...NO_INPUT, use: true };
-    const events = s.sim.step({ p1: pull, p2: pull });
-    expect(count(events, 'vented')).toBe(1);
-  });
-
-  it('has nothing to do with a valve before it is alight', () => {
-    const s = throne();
-    const [v] = s.sim.state.things.filter((t) => t.kind === 'lever');
-    Object.assign(s.me, { x: v.x, y: v.y + 0.9 });
-    expect(inReach(s.sim.state, s.d, s.me)).toBeNull();
-  });
-});
-
-describe('in the hall that Dongs Depths gives him', () => {
-  it('both valves can be walked to, clear of everything that stands there, whatever the seed', { timeout: 60_000 }, () => {
-    for (let seed = 1; seed <= 12; seed++) {
-      const d = buildDongsDepths(seed * 31);
-      const sim = new Simulation(d, seed, 'knight', 2);
-      const hall = d.rooms.find((r) => r.role === 'hall')!;
-      const valves = sim.state.things.filter((t) => t.kind === 'lever' && t.of < 0);
-      expect(valves.map((v) => v.roomId), `${seed}`).toEqual([hall.id, hall.id]);
-      const mid = { x: (hall.x0 + hall.x1 + 1) / 2, y: (hall.y0 + hall.y1 + 1) / 2 };
-      for (const v of valves) {
-        const open = [[0, 0.9], [0, -0.9], [0.9, 0], [-0.9, 0]].some(([dx, dy]) => sim.map.isFree(v.x + dx, v.y + dy, 0.34) && sim.map.lineOfSight(mid.x, mid.y, v.x + dx, v.y + dy));
-        expect(open, `${seed}`).toBe(true);
-        for (const o of [...sim.state.enemies, ...sim.state.chests, d.exit!]) expect(Math.hypot(o.x - v.x, o.y - v.y)).toBeGreaterThan(1.2);
-      }
-    }
+    const blow = ({ me, king }: ReturnType<typeof throne>) => {
+      const before = king.hp;
+      strike(me, king, []);
+      return before - king.hp;
+    };
+    expect(blow(hot)).toBe(blow(cold));
+    expect(hot.sim.state.things.filter(t => t.kind === 'lever')).toEqual([]);
   });
 });
 

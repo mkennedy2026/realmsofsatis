@@ -55,8 +55,9 @@ function ways(s: Site, dice: Dice, make: (level: Level) => PuzzleWay | null): Wa
   for (const level of [0, 1, 2] as const) {
     const tried = s.trial(() => {
       const way = make(level);
-      if (way && dice.chance(SCRAP[level])) {
-        const page = s.page();
+      if (way && (s.puzzleHintsRequired || dice.chance(SCRAP[level]))) {
+        const page = s.page(s.puzzleHintsRequired);
+        if (!page && s.puzzleHintsRequired) return null;
         if (page) way.things.push(at('scrap', page, s.id, dice.whole(0, 1)));
       }
       return way;
@@ -465,6 +466,43 @@ const dress = {
     s.litter('rubble', 1, 2);
   },
   none: () => {},
+};
+
+/** An eight-turn route with side branches that look promising but cannot shortcut it. */
+const GALLERY_ROUTE = [[0, 1], [2, 1], [2, 4], [4, 4], [4, 0], [6, 0], [6, 3], [5, 3], [5, 4], [6, 4]] as const;
+const GALLERY_DECOYS = [[0, 0], [0, 2], [0, 4], [1, 2], [5, 1]] as const;
+
+export const LENS_GALLERY: SpecialKind = {
+  name: 'The Lens Gallery', role: 'puzzle', w: [17, 19], h: [13, 15], shapes: ['plain'], floor: Tile.Flagstone, hanging: 'banner',
+  set: (s, b, dice, use) => {
+    const mid = hub(s);
+    const sx = dice.chance(0.5) ? 1 : -1;
+    const sy = dice.chance(0.5) ? 1 : -1;
+    const dx = dice.between(2.25, 2.45) * sx;
+    const dy = dice.between(2.25, 2.45) * sy;
+    const stand = ([x, y]: readonly [number, number]): Spot => ({ x: mid.x + (x - 3) * dx, y: mid.y + (y - 2) * dy });
+    const route = GALLERY_ROUTE.map(stand);
+    const lens = at('lens', route[0], s.id, sx > 0 ? EAST : 2);
+    const eye = at('eye', route[route.length - 1], s.id);
+    const mirrors = route.slice(1, -1).map((p, i) => {
+      const [from, to] = [route[i], route[i + 2]];
+      const backslash = Math.sign(to.x - p.x) === Math.sign(p.y - from.y)
+        && Math.sign(to.y - p.y) === Math.sign(p.x - from.x);
+      return at('mirror', p, s.id, i, backslash);
+    });
+    for (const p of [...route, ...GALLERY_DECOYS.map(stand)]) s.claim(p.x, p.y, 0.35);
+    if (!chest(s, b, use)) return false;
+    const waysOut = ways(s, dice, (level) => {
+      const decoys = GALLERY_DECOYS.slice(0, 3 + level).map((p, i) => at('mirror', stand(p), s.id, mirrors.length + i, dice.chance(0.5)));
+      // Keep a witnessed solution for every layout, then start five to seven true turns away from it.
+      if (!trace([lens, eye, ...mirrors, ...decoys]).hit) return null;
+      const turned = new Set(dice.shuffled(mirrors).slice(0, 5 + level));
+      return { things: [lens, eye, ...mirrors.map((m) => ({ ...m, on: turned.has(m) ? !m.on : m.on })), ...decoys], params: { seconds: 180 } };
+    });
+    if (!waysOut) return false;
+    b.puzzle('beam', s.id, mid.x, mid.y, { ways: waysOut });
+    return true;
+  },
 };
 
 export const PUZZLES: Record<PuzzleKind, SpecialKind> = {

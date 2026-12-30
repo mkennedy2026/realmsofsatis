@@ -44,10 +44,10 @@ export class BossCard {
   }
 
   /** still: nothing slides or grows, it only comes and goes. */
-  draw({ name, epithet, elapsed, left }: BossIntro, width: number, height: number, u: number, still: boolean): void {
+  draw({ name, epithet, elapsed, left }: BossIntro, width: number, height: number, u: number, still: boolean, lower = false): void {
     const out = Math.min(1, left / 0.45);
     const shown = still ? 1 : eased(elapsed, 0.6);
-    const [x, top] = [width / 2, height * 0.24];
+    const [x, top] = [width / 2, height * (lower ? 0.73 : 0.24)];
     this.name.setText(name).setFontSize(Math.round(Math.min(42 * u, width * 0.07))).setWrap(width - 30 * u).setAlpha(shown * out);
     this.name.setPosition(x, top + (1 - shown) * 18 * u);
     const under = top + this.name.height + 8 * u;

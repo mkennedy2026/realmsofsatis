@@ -57,7 +57,7 @@ export interface Wanted {
   /** Width of the passage, if not the usual. */
   width?: number;
   /** Where the passage must come in, counted along the new room's own side. */
-  at?: number;
+  at?: number | 'center';
   tries?: number;
 }
 
@@ -124,7 +124,8 @@ export class Layout {
       const width = wanted.width ?? WIDTH[axis];
       const o = outline(dice.pick(plan.shapes), dice.whole(...plan.w), dice.whole(...plan.h), dice);
       const outs = openings(a.outline, side, width);
-      const ins = wanted.at === undefined ? openings(o, OPPOSITE[side], width) : [wanted.at];
+      const ins = wanted.at === undefined ? openings(o, OPPOSITE[side], width)
+        : [wanted.at === 'center' ? Math.floor(((axis === 'y' ? o.w : o.h) - width) / 2) : wanted.at];
       if (!outs.length || !ins.length) continue;
       const [out, into] = [dice.pick(outs), dice.pick(ins)];
       const long = dice.whole(...wanted.length);

@@ -23,12 +23,12 @@ import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn, Room } from './dungeon/types';
 import { learn } from './experience';
-import { along, earthbreak, runGround } from './ground';
+import { along, earthbreak, runGround, spoil } from './ground';
 import { cleanInput } from './input';
 import { runIntros } from './intros';
+import { LAVA } from './kingSpecials';
 import { cleanWorn, kitOf, outfit } from './items';
-import { FRAGMENTS, distanceTo, explored, flaskHeal, inReach, placeChests, pierce, plunder, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
-import { owe } from './offers';
+import { distanceTo, explored, flaskHeal, inReach, placeChests, pierce, plunder, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { angleDiff, clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { mindCover, runPassives } from './passives';
@@ -39,7 +39,6 @@ import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
 import { machineSolids, runTraps } from './traps';
-import { mindValves, placeValves } from './valves';
 import { BOLT_GIRTH, BOLT_HIGH, SHOWN, SLANT } from './data/silhouettes';
 import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, EnemyTypeId, PlayerId, PlayerInput, PlayerState, RoomState, SimEvent, Slot, WorldState } from './types';
 
@@ -137,7 +136,6 @@ export class Simulation {
     for (const spawn of dungeon.enemySpawns) this.spawnEnemy(spawn);
     this.state.chests = placeChests(dungeon, this.state);
     this.state.things = placeThings(dungeon, this.state);
-    placeValves(this.map, this.state);
     updateOpenings(this.state, this.map);
   }
 
@@ -201,7 +199,6 @@ export class Simulation {
       enraged: false,
       stage: def.style === 'king' ? 1 : 0,
       molten: false,
-      exposed: 0,
       trick: 0,
       grudge: 0,
       burst: 0,
@@ -329,21 +326,6 @@ export class Simulation {
     return now;
   }
 
-  /** For trying out a boss alone: his gate stands open, nobody else is about, and whoever this is stands before it with powers to choose. */
-  atTheGate(p: PlayerState): void {
-    const s = this.state;
-    const gate = this.dungeon.barriers.find((b) => b.kind === 'gate');
-    if (!gate) return;
-    s.fragments = FRAGMENTS;
-    if (!s.opened.includes(gate.id)) s.opened.push(gate.id);
-    const hall = this.dungeon.rooms.find((r) => r.role === 'hall')!.id;
-    s.enemies = s.enemies.filter((e) => e.roomId === hall);
-    updateOpenings(s, this.map);
-    const at = s.players.indexOf(p);
-    Object.assign(p, { x: (gate.x0 + gate.x1 + 1) / 2 + (at % 2 ? 0.45 : -0.45), y: gate.y1 + 1.6 + Math.floor(at / 2) * 0.9, facing: -Math.PI / 2 });
-    for (const kind of ['power', 'gift', 'power', 'gift', 'power', 'power'] as const) owe(p, kind, s, []);
-  }
-
   removePlayer(playerId: PlayerId): void {
     this.state.players = this.state.players.filter((p) => p.playerId !== playerId);
   }
@@ -436,7 +418,6 @@ export class Simulation {
     for (const e of s.servants) updateServant(e, ai);
     s.servants = s.servants.filter(lingering);
     runPuzzles({ ...loot, dt, heading, raise });
-    mindValves(s, dt);
 
     const everyone: Entity[] = [...s.players, ...s.enemies, ...s.servants];
     const living = everyone.filter((a) => a.action !== 'dead');
@@ -476,6 +457,7 @@ export class Simulation {
       const by = s.enemies.find((e) => e.id === ev.sourceId);
       if (by?.elite === 'hungry' && by.action !== 'dead') by.hp = Math.min(by.maxHp, Math.round(by.hp + ev.damage * HUNGER));
     }
+    this.reinforceKing(dt, events);
     this.updateRooms(events);
     gatherPhials(s, events);
     learn(s, this.dungeon, events);
@@ -502,14 +484,50 @@ export class Simulation {
   }
 
   /** Someone comes up out of the floor in the middle of a fight. */
-  private raise(type: EnemyTypeId, x: number, y: number, roomId: number, events: SimEvent[]): void {
-    const near = this.state.players.filter((p) => p.action !== 'dead').sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y))[0];
+  private raise(type: EnemyTypeId, x: number, y: number, roomId: number, events: SimEvent[], target?: PlayerState): EnemyState {
+    const near = target ?? this.state.players.filter((p) => p.action !== 'dead').sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y))[0];
     const e = this.spawnEnemy({ type, x, y, roomId, facing: near ? Math.atan2(near.y - y, near.x - x) : 0 });
     e.called = true;
     e.targetId = near?.id ?? null;
     e.mode = 'chase';
     e.action = 'rise';
     events.push({ type: 'rise', actorId: e.id, x, y });
+    return e;
+  }
+
+  /** His guards arrive as one wave, not a steady trickle while any of it still lives. */
+  private reinforceKing(dt: number, events: SimEvent[]): void {
+    const s = this.state;
+    if (s.phase !== 'playing') return;
+    const king = s.enemies.find(e => e.type === 'kingdong' && e.action !== 'dead' && e.hp > 0);
+    if (!king) return;
+    const room = this.dungeon.rooms[king.roomId];
+    const called = (e: EnemyState) => e.roomId === room.id && e.called;
+    if (king.mode === 'return' || king.hp > king.maxHp * 0.5) {
+      if (king.guardReturnsIn === undefined && s.enemies.some(called)) s.enemies = s.enemies.filter(e => !called(e));
+      return;
+    }
+    const guests = s.players.filter(p => p.action !== 'dead' && inRoom(room, p.x, p.y, p.radius));
+    if (!guests.length || king.intro > 0 || !s.rooms[room.id].introduced || s.enemies.some(e => called(e) && e.action !== 'dead')) return;
+    const left = (king.guardReturnsIn ?? 0) - dt;
+    if (left > 1e-6) { king.guardReturnsIn = left; return; }
+    // Retire the previous wave's corpses before starting the next one.
+    if (s.enemies.some(called)) s.enemies = s.enemies.filter(e => !called(e));
+    const center = (room.x0 + room.x1 + 1) / 2;
+    const width = room.x1 - room.x0 + 1, length = room.y1 - room.y0 + 1;
+    const posts = [0.48, 0.72, 0.3].flatMap(depth => [0.34, 0.24, 0.41].flatMap(off => [-1, 1].map(side =>
+      ({ x: center + side * off * width, y: room.y0 + depth * length }))));
+    const living = [...s.players, ...s.enemies, ...s.servants].filter(e => e.action !== 'dead');
+    for (let i = 0; i < Math.min(3, guests.length + 1); i++) {
+      const type = i % 2 ? 'sentinelstone' : 'furnaceguard';
+      const radius = ENEMIES[type].radius;
+      const spot = posts.find(({ x, y }) => inRoom(room, x, y, radius) && this.map.isFree(x, y, radius)
+        && living.every(e => dist(e.x, e.y, x, y) >= (e.kind === 'player' ? 2.5 : e.radius + radius + 0.55)));
+      if (!spot) break;
+      const near = guests.reduce((a, b) => dist(b.x, b.y, spot.x, spot.y) < dist(a.x, a.y, spot.x, spot.y) ? b : a);
+      living.push(this.raise(type, spot.x, spot.y, room.id, events, near));
+      king.guardReturnsIn = 8;
+    }
   }
 
   /** What else comes of a foe's death: a burst, or a brother's rage. */
@@ -527,6 +545,7 @@ export class Simulation {
     const { style } = ENEMIES[foe.type];
     s.hazards = s.hazards.filter((h) => h.by !== foe.id);
     if (style !== 'caller' && style !== 'king') return;
+    if (style === 'king') s.shells = s.shells.filter(sh => sh.kingLava?.by !== foe.id && sh.kingRock !== foe.id && sh.kingDrop !== foe.id);
     for (const e of s.enemies) {
       if (e.roomId !== foe.roomId || e.action === 'dead' || (style === 'king' && !e.called)) continue;
       e.hp = 0;
@@ -576,6 +595,14 @@ export class Simulation {
 
   private dropShells(living: Entity[], dt: number, events: SimEvent[], loot: LootContext): void {
     this.state.shells = this.state.shells.filter((shell) => {
+      if (shell.kingLava) {
+        const king = this.state.enemies.find(e => e.id === shell.kingLava!.by);
+        if (!king || king.action === 'dead' || king.mode === 'return') return false;
+        shell.left -= dt;
+        if (shell.left > 0) return true;
+        spoil(king, { kind: 'cinders', x: shell.x, y: shell.y, r: shell.r, warn: 0, left: LAVA.left, damage: LAVA.damage }, { state: this.state, events });
+        return false;
+      }
       if (shell.kingRock !== undefined && !this.state.enemies.some(e => e.id === shell.kingRock && e.action !== 'dead' && e.mode !== 'return')) return false;
       if (shell.kingDrop !== undefined && !this.state.enemies.some(e => e.id === shell.kingDrop && e.action === 'kingSpecial' && e.special?.airborne)) return false;
       shell.left -= dt;

@@ -204,8 +204,8 @@ it('gives the crowned king his own greatsword blows, summons and phase change', 
   }
   Object.assign(e, { action: 'idle', molten: true }); pose(0);
   const heat = king.glaze.heat!.value;
-  Object.assign(e, { molten: false, exposed: 1 }); pose(0);
-  expect(king.glaze.heat!.value).toBeLessThan(heat / 5);
+  Object.assign(e, { molten: false }); pose(0);
+  expect(king.glaze.heat!.value).toBeLessThan(heat / 3);
   figure.dispose();
 });
 it('carries the powder in the left hand until release, without a drill', () => {

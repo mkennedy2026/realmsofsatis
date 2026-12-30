@@ -7,6 +7,7 @@ import { hidden } from '../../sim/combat';
 import { dist } from '../../sim/math';
 import type { EnemyState, PlayerInput } from '../../sim/types';
 import { settings } from '../settings';
+import { rotateShoulderMove } from '../camera/shoulderInput';
 import { actionFor, type ActionId } from './bindings';
 
 export interface Button {
@@ -78,7 +79,13 @@ export class Controls {
 
     window.addEventListener('keydown', (e) => {
       if (this.menuOpen || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'Escape') return this.onMenuKey('pause');
+      if (e.code === 'Escape') {
+        if (!e.repeat) {
+          e.stopImmediatePropagation();
+          this.onMenuKey('pause');
+        }
+        return;
+      }
       const action = actionFor(settings.bindings, e.code);
       if (!action) return;
       e.preventDefault(); // no scrolling on Space or the arrows
@@ -194,7 +201,7 @@ export class Controls {
   }
 
   /** x, y: where the player is, in metres. under: the spot of the world under the mouse, at the height of a chest. reach: how far this class shoots, or 0. */
-  read(x: number, y: number, under: (px: number, py: number) => { x: number; y: number }, enemies: EnemyState[], reach = 0, sees: (e: EnemyState) => boolean = () => true): PlayerInput {
+  read(x: number, y: number, under: (px: number, py: number) => { x: number; y: number }, enemies: EnemyState[], reach = 0, sees: (e: EnemyState) => boolean = () => true, orbit?: { yaw: number; aim: number }): PlayerInput {
     let moveX = Number(this.held('right')) - Number(this.held('left'));
     let moveY = Number(this.held('down')) - Number(this.held('up'));
 
@@ -210,7 +217,10 @@ export class Controls {
       }
     }
 
-    if (this.mouseAim) {
+    if (orbit) {
+      ({ moveX, moveY } = rotateShoulderMove(moveX, moveY, orbit.yaw));
+      this.lastAim = orbit.aim;
+    } else if (this.mouseAim) {
       const at = under(this.pointer.x, this.pointer.y);
       this.lastAim = Math.atan2(at.y - y, at.x - x);
     } else {

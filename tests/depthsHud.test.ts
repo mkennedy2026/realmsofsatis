@@ -2,18 +2,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hud } from '../src/client/hud/hud';
 import type { Game } from '../src/client/game';
+import { BOONS } from '../src/sim/data/boons';
 import { LEVELS } from '../src/sim/dungeon/levels';
-import type { SimEvent } from '../src/sim/types';
+import { NO_INPUT, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 
 // Some of what the display imports makes pictures as it loads.
 vi.hoisted(() => vi.stubGlobal('Image', class {}));
-const menus = vi.hoisted(() => [] as { level?: unknown }[]);
+const menus = vi.hoisted(() => [] as { level?: unknown; choose: (index: number) => void }[]);
 vi.mock('../src/client/menu/menu', () => ({
   Menu: class {
     layout = null;
     level?: unknown;
-    constructor() {
+    choose: (index: number) => void;
+    constructor(handlers: { choose: (index: number) => void }) {
+      this.choose = handlers.choose;
       menus.push(this);
     }
     hide() {}
@@ -53,13 +56,15 @@ function game(level: number, seed = 3) {
   const world = {
     session,
     audio,
+    view: { kingEntrance: false },
     me: () => me,
     unit: () => 1,
     boss: () => null,
     standing: () => ({ level: 1, into: 0, next: 10 }),
     watchedPlayer: () => undefined,
     screenOf: () => ({ x: 0, y: 0 }),
-    controls: { touch: false, release() {}, swallow() {}, fingers: {}, canUse: false },
+    syncMouseLook: vi.fn(),
+    controls: { touch: false, release() {}, swallow() {}, fingers: {}, canUse: false, choice: -1 },
   };
   const canvas = { width: 1200, height: 800, getContext: () => context(written), addEventListener() {} };
   const hud = new Hud(canvas as unknown as HTMLCanvasElement, world as unknown as Game);
@@ -76,11 +81,56 @@ function game(level: number, seed = 3) {
   };
   hud.forget();
   hud.screen = 'none';
-  return { hud, sim, me, dungeon, audio, frame, after };
+  return { hud, sim, me, dungeon, audio, frame, after, controls: world.controls, syncMouseLook: world.syncMouseLook };
 }
 
+it('opens a pending power offer and queues the selection while recapturing the mouse', () => {
+  const { hud, me, frame, controls, syncMouseLook } = game(2);
+  me.offer = [Object.values(BOONS).find(boon => boon.kind === 'power')!.id];
+  frame();
+  expect(hud.screen).toBe('boon');
+  expect(me.offer).not.toBeNull();
+  menus.at(-1)!.choose(0);
+  expect(hud.screen).toBe('none');
+  expect(controls.choice).toBe(0);
+  expect(syncMouseLook).toHaveBeenLastCalledWith(true);
+});
+
+it('calls out health below a quarter without waiting for a heal or another hit', () => {
+  const { me, frame } = game(2);
+  me.hp = me.maxHp * 0.24;
+  expect(frame()).toContain('LOW HEALTH');
+  me.hp = me.maxHp * 0.4;
+  expect(frame()).not.toContain('LOW HEALTH');
+});
+
+it.each([0, 1])('explains that opening vault %i only seals the other vault, after it empties', (choice) => {
+  const { dungeon, sim, me, after } = game(2);
+  const pair = dungeon.forks[0];
+  const [chosen, other] = [pair[choice], pair[1 - choice]];
+  const chest = sim.state.chests.find((c) => c.roomId === chosen)!;
+  const otherChest = sim.state.chests.find((c) => c.roomId === other)!;
+  const friend = sim.addPlayer('p2');
+  Object.assign(friend, { x: otherChest.x, y: otherChest.y + 0.95 });
+  Object.assign(me, { x: chest.x, y: chest.y + 0.95 });
+  const events = sim.step({ p1: { ...NO_INPUT, use: true }, p2: NO_INPUT });
+  expect(events).toContainEqual(expect.objectContaining({ type: 'chestOpened', chestId: chest.id }));
+  expect(events.filter((ev) => ev.type === 'locked')).toEqual([]);
+  expect(sim.state.rooms[other]).toMatchObject({ shut: true, locked: false });
+  expect(sim.step({ p1: NO_INPUT, p2: { ...NO_INPUT, use: true } })).toContainEqual(expect.objectContaining({ type: 'denied', why: 'shut' }));
+  Object.assign(friend, dungeon.playerSpawns[0]);
+  const locks = sim.step({ p1: NO_INPUT, p2: NO_INPUT }).filter((ev) => ev.type === 'locked');
+  expect(locks).toEqual([{ type: 'locked', roomId: other }]);
+  expect(sim.state.rooms[chosen]).toMatchObject({ shut: false, locked: false });
+  // The treasure choice can cover the HUD; verify the announcement with the reward modal dismissed.
+  me.offer = null;
+  const message = after(locks[0]);
+  expect(message).toContain(`${dungeon.rooms[other].name} is sealed.`);
+  expect(message).not.toMatch(/nobody leaves/i);
+});
+
 it('teaches the one-bell rule, counts the party strikes, and explains a wrong count', () => {
-  const {dungeon,me,sim,frame,after} = game(2, 9);
+  const {dungeon,me,sim,frame,after} = game(2, 2);
   const spot = sim.dungeon.puzzles.find(q => q.kind === 'count')!;
   const room = dungeon.rooms[spot.roomId];
   Object.assign(me,{x:(room.x0+room.x1)/2,y:(room.y0+room.y1)/2});

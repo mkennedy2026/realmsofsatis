@@ -24,11 +24,12 @@ import { fallenNear, means } from '../../sim/revive';
 import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
 import { wordsFor } from './realm';
 import { Pen, Words } from './pen';
-import { mark, train, wear, type Wear } from '../../meta/characters';
+import { characterOf, mark, nameOf, train, wear, type Wear } from '../../meta/characters';
 import { buy, has, type Unlock } from '../../meta/profile';
 import { askToKeep, change, progress, rescued, watchProgress, who } from '../progress';
 import { SIGNS } from '../signs';
 import { settings, saveSettings } from '../settings';
+import { bossBarLayout, hudCorners } from './layout';
 import type { Game } from '../game';
 
 const TITLE = 'Cinzel, "Trajan Pro", Georgia, serif';
@@ -142,6 +143,7 @@ export class Hud {
   private readonly card: BossCard;
   /** The flask on the floor they were last told they have no room for. */
   private passed = -1;
+  private vaultNoticeUntil = 0;
   /** Coins, and any curse. */
   private purse!: Words;
   private curse!: Words;
@@ -201,21 +203,23 @@ export class Hud {
         void (this.screen === 'camp' ? this.refit() : this.showClass());
       },
       dismissed: (key) => this.world.online?.dismiss(key),
-      realm: (level) => this.world.online?.realm(level),
+      realm: (level) => void this.selectRealm(level),
       restored: (characters) => this.world.online?.restore(characters),
-      resume: () => this.resume(),
+      resume: () => this.resume(true),
       wear: (hero, wear, purchase) => this.changeGear(hero, { wear }, purchase),
       mark: (hero, mark) => this.changeGear(hero, { mark }),
       leave: () => void this.leave(),
       volume: (v) => this.world.setVolume(v),
       fov: (v) => this.world.setFov(v),
+      cameraControls: () => this.world.cameraControls(),
+      shoulderCamera: () => this.world.shoulderCamera,
       mapSize: (v) => {
         settings.mapSize = v;
         saveSettings();
       },
       music: (v) => this.world.setMusic(v),
       choose: (index) => {
-        this.resume();
+        this.resume(index < 3);
         this.choiceSentUntil = performance.now() + 1200;
         this.world.controls.choice = index;
       },
@@ -238,11 +242,11 @@ export class Hud {
       if (this.screen !== 'map' || e.repeat || performance.now() - this.openedAt < 80) return;
       if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter' || actionFor(settings.bindings, e.code) === 'map') {
         e.preventDefault();
-        this.resume();
+        this.resume(true);
       }
     });
     canvas.addEventListener('pointerup', () => {
-      if (this.screen === 'map' && performance.now() - this.openedAt > 250) this.resume();
+      if (this.screen === 'map' && performance.now() - this.openedAt > 250) this.resume(true);
     });
   }
 
@@ -289,11 +293,25 @@ export class Hud {
     this.forget();
   }
 
+  private async selectRealm(level: number): Promise<void> {
+    if (this.world.online) return this.world.online.realm(level);
+    if (this.world.busy) return;
+    this.menu.wait('Building the dungeon');
+    try {
+      await this.world.selectRealm(level);
+      this.forget();
+      this.show('title');
+    } finally {
+      this.menu.wait('');
+    }
+  }
+
   forget(): void {
     this.shownHp = 1;
     this.shownLevel = 0;
     this.chart.begin(this.world.session.dungeon);
     this.passed = -1;
+    this.vaultNoticeUntil = 0;
     this.met.clear();
     this.world.audio.forgetEntrances();
   }
@@ -374,10 +392,11 @@ export class Hud {
     this.show('map');
   }
 
-  private resume(): void {
+  private resume(recapture = false): void {
+    this.world.paused = false;
     this.show('none');
     this.world.controls.swallow();
-    this.world.paused = false;
+    if (recapture) this.world.syncMouseLook(true);
   }
 
   onSim(ev: SimEvent): void {
@@ -405,6 +424,11 @@ export class Hud {
       this.announce('', `${barred ? 'The gates go up.' : 'The room is yours.'}${ev.mends ? ' You catch your breath, and some of your wounds close.' : ''}`);
     } else if (ev.type === 'locked') {
       const { name, mod, role } = room!;
+      if (dungeon.forks.some((pair) => pair.includes(ev.roomId))) {
+        this.announce('Other vault locked', `${name} is sealed.`);
+        this.vaultNoticeUntil = this.announced.at + this.announced.note;
+        return;
+      }
       if (ev.admitting) return this.announce(name, 'The other gates drop. Follow the first player through the open entrance.');
       this.announce(name, `The gates drop. ${mod ? MODS[mod].note : role === 'lair' && NOTES[name] ? NOTES[name] : 'Nobody leaves until one side is dead.'}`);
     } else if (ev.type === 'explored') {
@@ -546,6 +570,7 @@ export class Hud {
     this.menu.home = this.world.home;
     this.world.controls.release();
     this.world.controls.menuOpen = screen !== 'none';
+    this.world.syncMouseLook();
     this.menu.read = this.world.session.state.read;
     this.menu.writings = this.world.session.dungeon.notes.length;
     this.menu.rooms = explored(this.world.session.state, this.world.session.dungeon);
@@ -579,64 +604,69 @@ export class Hud {
     this.drawNames(u);
     this.restoreOffer(me, state.phase);
     const playing = this.screen !== 'title';
-    const m = 14 * u;
-    const barW = Math.min(230 * u, width * 0.46);
+    const powers = me.boons.filter(id => BOONS[id].kind === 'power');
+    const { unit: hu, left: hm, barW, leftEdge, mapMaxWidth } = hudCorners(width, height, u, settings.hudSize,
+      208 + (this.world.online ? 62 : 0) + Math.ceil(powers.length / 8) * 18 + (me.curse ? 32 : 0) + (state.party > 1 ? 32 : 0));
+    const compact = barW < 221 * hu;
+    const { ability } = kitOf(me);
+    const separate = compact && ability && !this.world.controls.touch ? 17 * hu : 0;
+    const low = me.hp > 0 && me.hp <= me.maxHp * 0.25;
+    const hp = clamp(me.hp / me.maxHp, 0, 1);
 
     // A party's likenesses go above everything of your own, which moves down to make room.
-    const top0 = m + (playing && this.world.online ? this.partyView.row(m, m - 6 * u, barW, u) : 0);
+    const top0 = hm + (playing && this.world.online ? this.partyView.row(hm, hm - 6 * hu, barW, hu) : 0);
     this.drinkKey.setVisible(playing);
     // Each gauge is named on the left, with what you have of it on the right.
-    this.health.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 - 2 * u).setText('HEALTH');
-    this.healthLabel.setVisible(playing).setFontSize(Math.round(12 * u)).setPosition(m + barW, top0 - 2 * u).setText(`${Math.ceil(me.hp)} / ${Math.round(me.maxHp)}`);
-    this.stamina.setVisible(playing).setFontSize(12 * u).setPosition(m, top0 + 35 * u).setText('STAMINA');
-    this.staminaLabel.setVisible(playing).setFontSize(Math.round(12 * u)).setPosition(m + barW, top0 + 35 * u).setText(`${Math.floor(me.stamina)} / ${Math.round(me.maxStamina)}`);
+    this.health.setVisible(playing).setFontSize(12 * hu).setPosition(hm, top0 - 2 * hu).setText(low ? 'LOW HEALTH' : 'HEALTH').setColor(low ? '#ffe4ae' : '#cbbfa6');
+    this.healthLabel.setVisible(playing).setFontSize(Math.round(12 * hu)).setPosition(hm + barW, top0 - 2 * hu).setText(`${Math.max(0, Math.ceil(me.hp))} / ${Math.round(me.maxHp)}`).setColor(low ? '#ffe1bc' : '#d99a8c');
+    this.stamina.setVisible(playing).setFontSize(12 * hu).setPosition(hm, top0 + 35 * hu).setText('STAMINA');
+    this.staminaLabel.setVisible(playing).setFontSize(Math.round(12 * hu)).setPosition(hm + barW, top0 + 35 * hu).setText(`${Math.floor(me.stamina)} / ${Math.round(me.maxStamina)}`);
     if (playing) {
-      const frame = (y: number, h: number) => {
-        this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y - 3 * u, barW + 6 * u, h + 6 * u);
-        this.bars.lineStyle(1.5 * u, 0x6d6253, 1).strokeRect(m - 3 * u, y - 3 * u, barW + 6 * u, h + 6 * u);
+      const frame = (y: number, h: number, alert = false) => {
+        this.bars.fillStyle(0x0c0908, 0.88).fillRect(hm - 3 * hu, y - 3 * hu, barW + 6 * hu, h + 6 * hu);
+        this.bars.lineStyle((alert ? 2.4 : 1.5) * hu, alert ? 0xf59c67 : 0x6d6253, 1).strokeRect(hm - 3 * hu, y - 3 * hu, barW + 6 * hu, h + 6 * hu);
       };
-      const y = top0 + 17 * u;
-      const hp = me.hp / me.maxHp;
+      const y = top0 + 17 * hu;
       // The pale part drains after a blow, showing how much it took.
       this.shownHp = hp > this.shownHp ? hp : Math.max(hp, this.shownHp - 0.006);
-      frame(y, 14 * u);
-      this.bars.fillStyle(0x2a100e, 1).fillRect(m, y, barW, 14 * u);
-      this.bars.fillStyle(0xc9a58a, 0.7).fillRect(m, y, barW * this.shownHp, 14 * u);
-      this.bars.fillStyle(0x8e1b12, 1).fillRect(m, y, barW * hp, 14 * u);
-      this.bars.fillStyle(0xffffff, 0.09).fillRect(m, y, barW * hp, 5 * u);
-      frame(y + 37 * u, 5 * u);
-      this.bars.fillStyle(0x1d180f, 1).fillRect(m, y + 37 * u, barW, 5 * u);
-      this.bars.fillStyle(0x9a8448, 1).fillRect(m, y + 37 * u, (barW * me.stamina) / me.maxStamina, 5 * u);
+      frame(y, 14 * hu, low);
+      this.bars.fillStyle(0x2a100e, 1).fillRect(hm, y, barW, 14 * hu);
+      this.bars.fillStyle(0xc9a58a, 0.7).fillRect(hm, y, barW * this.shownHp, 14 * hu);
+      this.bars.fillStyle(low ? 0xe64e32 : 0x8e1b12, 1).fillRect(hm, y, barW * hp, 14 * hu);
+      this.bars.fillStyle(0xffffff, 0.09).fillRect(hm, y, barW * hp, 5 * hu);
+      frame(y + 37 * hu, 5 * hu);
+      this.bars.fillStyle(0x1d180f, 1).fillRect(hm, y + 37 * hu, barW, 5 * hu);
+      this.bars.fillStyle(0x9a8448, 1).fillRect(hm, y + 37 * hu, (barW * me.stamina) / me.maxStamina, 5 * hu);
       // Under it, for a class with a skill in place of a shield: how soon it can be used again.
       const { skill } = kitOf(me);
       if (skill) {
         const ready = 1 - me.skillRest / skill.rest;
-        this.bars.fillStyle(0x0c0908, 0.88).fillRect(m - 3 * u, y + 45 * u, barW + 6 * u, 5 * u);
-        this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(m, y + 45.5 * u, barW * ready, 3 * u);
+        this.bars.fillStyle(0x0c0908, 0.88).fillRect(hm - 3 * hu, y + 45 * hu, barW + 6 * hu, 5 * hu);
+        this.bars.fillStyle(ready >= 1 ? 0x7f98a6 : 0x4a565e, 1).fillRect(hm, y + 45.5 * hu, barW * ready, 3 * hu);
       }
-      const step = Math.min(21, 126 / me.flaskCap);
-      for (let i = 0; i < me.flaskCap; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](m + (8 + i * step) * u, y + 62 * u, u, i < me.flasks);
-      this.drinkKey.setFontSize(Math.round(12 * u)).setPosition(m + (6 + me.flaskCap * step) * u, y + 60 * u).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
+      const step = Math.min(21, Math.min(126, barW / hu - 58) / me.flaskCap);
+      for (let i = 0; i < me.flaskCap; i++) this[CLASSES[me.classId].flask.prayer ? 'drawPrayer' : 'drawFlask'](hm + (8 + i * step) * hu, y + 62 * hu, hu, i < me.flasks);
+      this.drinkKey.setFontSize(Math.round(12 * hu)).setPosition(hm + (6 + me.flaskCap * step) * hu, y + 60 * hu).setText(this.world.controls.touch ? '' : hint(settings.bindings, 'drink', this.menu.layout));
     }
 
-    const { ability } = kitOf(me);
     this.world.controls.canAct = playing && ability !== null;
     this.abilityLabel.setVisible(playing && ability !== null && !this.world.controls.touch);
     if (ability) {
       const waits = me.abilityRest > 0;
       this.abilityLabel
-        .setFontSize(Math.round(12 * u))
-        .setPosition(m + barW, top0 + 77 * u)
+        .setFontSize(Math.round(12 * hu))
+        .setPosition(hm + barW, top0 + 77 * hu + separate)
         .setColor(waits || me.stamina < ability.stamina ? '#8d836f' : '#f0e2bf')
         .setText(`${hint(settings.bindings, 'ability', this.menu.layout)}  ${ability.pad}${waits ? ` ${Math.ceil(me.abilityRest)}` : ''}`);
     }
     this.mindPhials(state, me, playing);
-    const learning = this.drawLearning(m, top0, barW, u, playing);
-    this.drawErrand(m, top0 + (learning ? 128 : 96) * u, u, playing);
+    const learning = this.drawLearning(hm, top0 + separate, barW, hu, playing);
+    this.drawErrand(hm, top0 + separate + (learning ? 128 : 96) * hu, hu, playing, barW, u, powers.length);
+    const m = 14 * u;
     const left = state.enemies.filter((e) => e.action !== 'dead').length;
     this.foes.setVisible(playing).setFontSize(13 * u).setPosition(width - m, m - 2 * u).setText(`FOES  ${left}`);
     if (playing) this.chart.look(state);
-    const area = this.chart.drawCorner(state, this.world.session.positionOf(this.world.watchedPlayer() ?? me), width - m, m + 22 * u, u, playing, settings.mapSize);
+    const area = this.chart.drawCorner(state, this.world.session.positionOf(this.world.watchedPlayer() ?? me), width - m, m + 22 * u, u, playing, settings.mapSize, mapMaxWidth, Math.max(1, height - 128 * u));
     this.world.controls.mapArea = playing ? area : null;
     const { found, all } = explored(state, this.world.session.dungeon);
     this.roomsLabel
@@ -644,9 +674,10 @@ export class Hud {
       .setFontSize(Math.round(12 * u))
       .setPosition(width - m, area.y + area.h + 8 * u)
       .setText(`${this.world.controls.touch ? '' : `${hint(settings.bindings, 'map', this.menu.layout)}   `}Rooms ${found} of ${all}`);
-    // On a narrow screen, below what hangs in the corners rather than across it.
+    // On narrow screens, put the boss bar below the corners instead of across them.
+    const layout = bossBarLayout(width, height, u, this.world.controls.touch, leftEdge, area.x - 4 * u, this.errandFoot, this.roomsLabel.bottom);
     const corners = width < 640 * u ? Math.max(this.errandFoot, this.roomsLabel.bottom) + 24 * u : 0;
-    const barred = this.drawBoss(width, height, u, playing, corners);
+    const barred = this.drawBoss(width, u, playing, layout);
     const top = Math.max(height * 0.16, corners, barred + 34 * u);
     const open = playing && this.screen === 'none';
     this.heading.setVisible(open).setFontSize(Math.round(Math.min(30 * u, width * 0.065))).setPosition(width / 2, top);
@@ -661,7 +692,7 @@ export class Hud {
     for (const w of this.words) w.draw();
     if (entrance) {
       this.world.audio.entrance(entrance.key);
-      this.card.draw(entrance, width, height, u, prefersReducedMotion());
+      this.card.draw(entrance, width, height, u, prefersReducedMotion(), this.world.view.kingEntrance);
     }
     if (open && this.world.online) {
       this.partyView.raising(width, height, u);
@@ -671,13 +702,18 @@ export class Hud {
     for (const w of this.padLabels) w.draw();
     if (this.screen === 'map') {
       const touch = this.world.controls.touch;
-      this.chart.drawPage(state, LEVELS[this.world.session.level - 1].name, touch ? 'Tap to put the map away.' : `Click, or press ${hint(settings.bindings, 'map', this.menu.layout)}, to put the map away.`, u);
+      const { online, session } = this.world;
+      const heroName = nameOf(characterOf(progress.characters, who(me.classId)));
+      const playerName = (p: PlayerState) => online?.members.find(member => member.id === p.playerId)?.name
+        ?? (p.playerId === session.localId ? heroName : CLASSES[p.classId].name);
+      this.chart.drawPage(state, LEVELS[session.level - 1].name, touch ? 'Tap to put the map away.' : `Click, or press ${hint(settings.bindings, 'map', this.menu.layout)}, to put the map away.`, u, playerName);
     }
   }
 
   /** Says once of each flask walked over why it stays where it is. */
   private mindPhials(state: WorldState, me: PlayerState, playing: boolean): void {
-    if (!playing || me.action === 'dead' || me.flasks < me.flaskCap) return;
+    // A reward phial can appear under the opener; don't let its passive prompt hide the vault choice.
+    if (!playing || me.action === 'dead' || me.flasks < me.flaskCap || performance.now() < this.vaultNoticeUntil) return;
     const under = state.phials.find((o) => (o.for === undefined || o.for === me.id) && Math.hypot(o.x - me.x, o.y - me.y) < 0.65);
     if (!under || under.id === this.passed) return;
     this.passed = under.id;
@@ -758,7 +794,7 @@ export class Hud {
   }
 
   /** The key so far, what the chests have given, and what is in reach to open. */
-  private drawErrand(x: number, y: number, u: number, visible: boolean): void {
+  private drawErrand(x: number, y: number, u: number, visible: boolean, wide: number, baseUnit: number, powerCount: number): void {
     const { state, dungeon } = this.world.session;
     const me = this.world.me();
     const g = this.bars;
@@ -786,21 +822,23 @@ export class Hud {
       .setVisible(visible && me.curse !== null)
       .setFontSize(Math.round(12 * u))
       .setPosition(x, foot - 2 * u)
+      .setWrap(wide)
       .setText(me.curse ? `${CURSES[me.curse.id].name}, ${me.curse.rooms} to clear` : '');
-    if (me.curse) foot += 18 * u;
+    if (me.curse) foot += this.curse.height + 4 * u;
     // A stone for each power. What they do is in the pause menu.
-    const powers = me.boons.filter((id) => BOONS[id].kind === 'power');
-    if (visible && powers.length) {
-      powers.forEach((id, i) => this.drawGem(x + (8 + (i % 8) * 17) * u, foot + (8 + Math.floor(i / 8) * 18) * u, 6.5 * u, familiesOf(id).map((f) => FAMILY_COLORS[f])));
-      foot += Math.ceil(powers.length / 8) * 18 * u;
+    if (visible && powerCount) {
+      const step = Math.min(17, wide / (8 * u));
+      me.boons.filter(id => BOONS[id].kind === 'power').forEach((id, i) => this.drawGem(x + ((i % 8 + 0.5) * step) * u, foot + (8 + Math.floor(i / 8) * 18) * u, Math.min(6.5, step * 0.43) * u, familiesOf(id).map((f) => FAMILY_COLORS[f])));
+      foot += Math.ceil(powerCount / 8) * 18 * u;
     }
     // The stone, and a paladin's rite, matter only when there is someone to lose.
     const party = state.party > 1;
     const rite = party && me.classId === 'paladin' && me.perks.includes('rite');
     const lines = [...(state.stones ? ['Revival stone'] : []), ...(rite ? [me.riteRest > 0 ? `Rite in ${Math.floor(me.riteRest / 60)}:${String(Math.floor(me.riteRest % 60)).padStart(2, '0')}` : 'Rite ready'] : [])];
-    this.stoneLabel.setVisible(visible && lines.length > 0).setFontSize(Math.round(12 * u)).setPosition(x, foot - 4 * u).setText(lines.join('  ·  '));
-    if (visible && lines.length) foot += 18 * u;
+    this.stoneLabel.setVisible(visible && lines.length > 0).setFontSize(Math.round(12 * u)).setPosition(x, foot - 4 * u).setWrap(wide).setText(lines.join('  ·  '));
+    if (visible && lines.length) foot += this.stoneLabel.height + 4 * u;
     this.errandFoot = foot;
+    u = baseUnit; // The central world interaction hints do not scale with the corner.
 
     const fallen = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? fallenNear(state, me) : null;
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me) : null;
@@ -914,19 +952,13 @@ export class Hud {
   }
 
   /** Returns how far down the screen the bar reaches if it hangs at the top, or 0. */
-  private drawBoss(width: number, height: number, u: number, visible: boolean, corners: number): number {
-    const boss = this.world.boss();
+  private drawBoss(width: number, u: number, visible: boolean, { x, y, w, atTop }: ReturnType<typeof bossBarLayout>): number {
+    const boss = this.world.view.kingEntrance ? null : this.world.boss();
     this.bossName.setVisible(visible && boss !== null);
     if (!boss || !visible) {
       this.shownBossHp = 1;
       return 0;
     }
-    // Clear of the thumbs on a touch screen
-    const { touch } = this.world.controls;
-    // Across the top it has to fit between your own health and the map.
-    const w = touch && !corners ? Math.min(520 * u, width - 540 * u) : Math.min(520 * u, width * 0.72);
-    const x = (width - w) / 2;
-    const y = touch ? Math.max(corners, 30 * u) : height - 40 * u;
     const hp = boss.hp / boss.maxHp;
     this.shownBossHp = hp > this.shownBossHp ? hp : Math.max(hp, this.shownBossHp - 0.004);
     const g = this.bars;
@@ -937,7 +969,7 @@ export class Hud {
     g.fillStyle(boss.enraged ? 0xb52a14 : 0x8e1b12, 1).fillRect(x, y, w * hp, 10 * u);
     g.fillStyle(0x0c0908, 0.8).fillRect(x + w / 2 - u, y, 2 * u, 10 * u); // where he turns
     this.bossName.setText(boss.name).setFontSize(Math.round(16 * u)).setPosition(width / 2, y - 6 * u);
-    return touch ? y + 16 * u : 0;
+    return atTop ? y + 16 * u : 0;
   }
 
   /** One prayer left to a paladin: a small gilt cross. */

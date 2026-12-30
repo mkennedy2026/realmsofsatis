@@ -1,5 +1,16 @@
+/** Some documents disallow the Gamepad API, even when the method exists. */
+export function standardPad(): Gamepad | undefined {
+  try { return Array.from(navigator.getGamepads?.() ?? []).find((pad): pad is Gamepad => pad?.mapping === 'standard'); }
+  catch { return undefined; }
+}
+
 type MenuPress = 'previous' | 'next' | 'accept' | 'back';
 type Pad = { axes: readonly number[]; buttons: readonly { pressed: boolean }[] };
+
+/** An attached but idle controller should not disable mouse look. */
+export function padInUse(pad?: Pad): boolean {
+  return !!pad && (pad.buttons.some((button) => button.pressed) || pad.axes.some((axis) => Math.abs(axis) > 0.6));
+}
 
 /** Standard gamepad: D-pad or left stick to move the same focus the arrows do. */
 export class MenuPad {

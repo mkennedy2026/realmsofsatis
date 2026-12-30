@@ -1,6 +1,7 @@
 /** What is used, bought, struck or stood on: relics, wares, the altar and the spring, the parts of the puzzles, the trades of the camp, and ground that burns, freezes or heals. */
 import * as THREE from 'three';
 import { trace } from '../../sim/beam';
+import type { CollisionMap } from '../../sim/collision';
 import { type BoonId, GIFT_IDS } from '../../sim/data/boons';
 import { type Dungeon, type PuzzleSpot, inSecret } from '../../sim/dungeon/types';
 import { spikeUp } from '../../sim/puzzles/floors';
@@ -253,7 +254,7 @@ export class Pieces {
     this.tineIron?.dispose();
   }
 
-  update(state: WorldState, seconds: number, dt: number, view: View, viewerId: number, marks: Marks, over: Marks): void {
+  update(state: WorldState, seconds: number, dt: number, view: View, viewerId: number, marks: Marks, over: Marks, shoulder?: CollisionMap): void {
     this.lights = [];
     this.flames = [];
     const there = new Set(state.things.map((t) => t.id));
@@ -263,9 +264,10 @@ export class Pieces {
       const v = this.views.get(t.id) ?? this.make(t);
       v.shake = Math.max(0, v.shake - dt);
       v.group.visible = (open || !(this.secret[t.id] ??= inSecret(this.d, t.x, t.y))) && near(view, t.x, t.y, 4);
-      if (v.group.visible) this.show(v, t, state, seconds, dt, viewerId, marks, over);
+      if (v.group.visible) this.show(v, t, state, seconds, dt, viewerId, marks, over, !!shoulder);
     }
-    this.beams(state, seconds, view, over);
+    // The overhead pass deliberately ignores geometry; the shoulder view must not.
+    this.beams(state, seconds, view, shoulder ? marks : over, shoulder);
     this.chalk(state, view, marks);
     this.showFloors(state, seconds, dt, view, marks);
     this.patches(state, seconds, dt, view, marks);
@@ -280,7 +282,7 @@ export class Pieces {
     if (watts > 0) this.lights.push(spark(x, h + 0.25, y, [1, 0.5, 0.18], watts, 5));
   }
 
-  private show(v: Shown, t: Thing, state: WorldState, seconds: number, dt: number, viewerId: number, marks: Marks, over: Marks): void {
+  private show(v: Shown, t: Thing, state: WorldState, seconds: number, dt: number, viewerId: number, marks: Marks, over: Marks, shoulder: boolean): void {
     const { x, y } = t;
     const had = t.used.includes(viewerId);
     const breath = 0.5 + 0.5 * Math.sin(seconds * 2.2 + t.id);
@@ -398,12 +400,13 @@ export class Pieces {
         break;
       }
       case 'lens':
+        // Keep the depth-tested sprite at the lens, not an unshadowed point light through rock.
         shadow(0.45);
-        this.glow(x, 1.05, y, [1, 0.93, 0.7], 0.7, 8);
+        this.glow(x, 1.05, y, [1, 0.93, 0.7], 0.7, shoulder ? 0 : 8);
         break;
       case 'eye':
         shadow(0.45);
-        if (now?.solved) this.glow(x, 1.05, y, [1, 0.85, 0.5], 1.6, 30);
+        if (now?.solved) this.glow(x, 1.05, y, [1, 0.85, 0.5], 1.6, shoulder ? 0 : 30);
         break;
       case 'lever': {
         shadow(0.5, 0.35);
@@ -477,7 +480,7 @@ export class Pieces {
   }
 
   /** The light from each lens, off one mirror and another. */
-  private beams(state: WorldState, seconds: number, view: View, over: Marks): void {
+  private beams(state: WorldState, seconds: number, view: View, pass: Marks, map?: CollisionMap): void {
     for (const spot of this.d.puzzles) {
       if (spot.kind !== 'beam' || !near(view, spot.x, spot.y, 16)) continue;
       const beam = trace(state.things.filter((t) => t.of === spot.id));
@@ -489,11 +492,27 @@ export class Pieces {
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1];
         const b = points[i];
-        const long = Math.hypot(b.x - a.x, b.y - a.y);
-        const facing = Math.atan2(b.y - a.y, b.x - a.x);
-        over.shining(true).streak(a.x, a.y, facing, long, 0.075, [1, 0.88, 0.55], shimmer * 0.55, 1.05);
-        over.streak(a.x, a.y, facing, long, 0.026, [1, 0.98, 0.9], shimmer, 1.05);
-        over.gleam(b.x, 1.05, b.y, 0.22, 0.22, [1, 0.9, 0.6], 0.6);
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const clipped = map && !map.lineOfSight(a.x, a.y, b.x, b.y);
+        let fraction = 1;
+        if (clipped) {
+          // A stray ray can extend more than a tile. Stop it at the first wall
+          // so it can't emerge on the other side, even with depth testing on.
+          let lo = 0, hi = 1;
+          for (let cut = 0; cut < 8; cut++) {
+            const mid = (lo + hi) / 2;
+            if (map.lineOfSight(a.x, a.y, a.x + dx * mid, a.y + dy * mid)) lo = mid;
+            else hi = mid;
+          }
+          fraction = lo;
+        }
+        const long = fraction * Math.hypot(dx, dy);
+        if (long < 0.01) break;
+        const facing = Math.atan2(dy, dx);
+        pass.shining(true).streak(a.x, a.y, facing, long, 0.075, [1, 0.88, 0.55], shimmer * 0.55, 1.05);
+        pass.streak(a.x, a.y, facing, long, 0.026, [1, 0.98, 0.9], shimmer, 1.05);
+        if (clipped) break;
+        pass.gleam(b.x, 1.05, b.y, 0.22, 0.22, [1, 0.9, 0.6], 0.6);
       }
     }
   }
