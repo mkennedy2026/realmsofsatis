@@ -6,6 +6,12 @@ Five classes, one drowned keep in a black pine wood, and everything in it trying
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 [ROADMAP.md](ROADMAP.md) for the way to online co-op.
 
+## Heroes
+
+A roster holds persistent characters, each with a class, appearance, experience and progression.
+Choose one hero for a run; class-specific tier choices and equipped abilities shape its build.
+In hosted play, hero progress and loadouts are saved by hero identity.
+
 ## Play
 
 | Action | Keys |
