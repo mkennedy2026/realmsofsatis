@@ -88,9 +88,10 @@ def grip(rig, side):
     hand = rig.M['hand' + side]
     axis = rig.M['weapon' if side == 'R' else 'off'].to_3x3().col[2]
     origin = hand.translation.copy()
+    origin_shift = .020 if getattr(rig, 'hero', '') == 'paladin' else .014
     if side == 'L':
-        # The shipped heater has no handle. Seat the knuckles on its wooden back.
-        origin += rig.M['off'].to_3x3().col[0] * .014
+        # The Paladin's crossed shield has a more deeply recessed back.
+        origin += rig.M['off'].to_3x3().col[0] * origin_shift
     return hand.inverted() @ kit.basis(origin, axis, hand.to_3x3().col[2])
 
 
@@ -203,11 +204,15 @@ def bake_body(name, source, revision, size):
             continue
         if o.name.startswith('tailored'):
             skip = o.name in loose
+        # The arrow and quiver trim is grouped separately from the studio props.
+        if name == 'archer' and o.name.startswith('fillet.') and 2249 <= int(o.name[7:]) <= 2272:
+            continue
         if not skip:
             objects.append(o)
     for o in scene.objects:
         o.hide_render = True
     rig = kit.Rig('bake')
+    rig.hero = name
     for key, value in meta['rig'].items():
         setattr(rig, key, value)
     rig.pose(**{**meta['base'], **meta['clips']['idle'][0]})
