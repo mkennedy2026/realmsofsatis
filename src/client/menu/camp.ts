@@ -6,8 +6,8 @@
 import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
-import { holdOn, pointsAt, rankOf, spentIn } from '../../sim/build';
-import { BRANCHES, SIX, SKILLS, skillNote, skillsFor, type SkillId } from '../../sim/data/skills';
+import { pointsAt } from '../../sim/build';
+import { SKILLS, skillNote } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
 import { characterOf, nameOf, xpOf, type Training } from '../../meta/characters';
@@ -17,6 +17,7 @@ import { familiesOf } from '../config';
 import { keeping, progress, who } from '../progress';
 import { settings } from '../settings';
 import { icon, loadoutPicker, portrait } from './bag';
+import { campTree } from './campTree';
 import { el } from './el';
 import { gives, kindOf } from './pack';
 
@@ -149,37 +150,64 @@ export function pointsLeft(classId: ClassId): number {
 
 const points = (n: number): string => `${n} ${n === 1 ? 'point' : 'points'}`;
 
-/** Three branches side by side, each from the top down in the order it opens. */
+/** Show each tier as one decision, with its alternatives grouped together. */
 function skillsPage(on: CampActions): HTMLElement[] {
   const { classId } = settings;
-  const { name } = CLASSES[classId];
-  const { xp, learned, ability } = characterOf(progress.characters, who(classId));
-  const free = pointsLeft(classId);
-  const line = (id: SkillId): HTMLElement[] => {
-    const { ranks, needs, branch, ability: able } = SKILLS[id];
-    const rank = rankOf(learned, id);
-    const had = able && rank ? [ability === id ? el('span', { class: 'tick' }, 'On your ability button') : el('button', { type: 'button', class: 'buy plain', 'data-key': `use-${id}`, click: () => on.train({ act: 'choose', id }, `${SKILLS[id].name} is on your ability button.`) }, 'Put on the button')] : [];
-    const why = holdOn(classId, xp, learned, id);
-    if (why === 'full') return had.length ? had : [el('span', { class: 'tick' }, 'Learned')];
-    if (why === 'branch') return [el('p', { class: 'short' }, `Opens after ${points(needs - spentIn(learned, classId, branch))} more here`)];
-    if (why === 'points') return rank ? [el('span', { class: 'tick' }, 'Learned once')] : [];
-    return [el('button', { type: 'button', class: 'buy', 'data-key': `learn-${id}`, 'aria-label': `Learn ${SKILLS[id].name}`, click: () => on.train({ act: 'learn', id }, `You have learned ${SKILLS[id].name}.`) }, ranks > 1 && rank ? 'Learn again' : 'Learn')];
+  const hero = characterOf(progress.characters, who(classId));
+  const { name, level, free, refund, active, paths } = campTree(hero);
+  type Tier = (typeof paths)[number]['tiers'][number];
+  const card = ({ id, state, action }: Tier['choices'][number]) => {
+    const { name: called, ability } = SKILLS[id];
+    const key = { 'data-key': `skill-${id}` };
+    const badge = id === active ? 'Equipped' : state === 'selected' ? 'Selected' : state === 'excluded' ? 'Excluded' : '';
+    const label = action === 'choose' ? 'Equip' : 'Learn';
+    const button = action ? el('button', {
+      ...key, type: 'button', class: `buy${action === 'choose' ? ' plain' : ''}`, 'aria-label': `${label} ${called}`,
+      click: () => on.train({ act: action, id }, action === 'choose' ? `${called} is on your ability button.` : `You learned ${called}.`),
+    }, label) : null;
+    return el('li', { class: `skill-choice ${state}${ability ? ' able' : ''}`, ...(!action && state === 'selected' ? { ...key, tabindex: '-1' } : {}) },
+      el('div', { class: 'skill-name' }, el('strong', {}, called), ...(badge ? [el('span', { class: 'skill-badge' }, badge)] : [])),
+      el('p', {}, skillNote(id)),
+      ...(ability ? [el('small', { class: 'ability-cost' }, `${ability.stamina} stamina · ${ability.rest}s cooldown`)] : []),
+      ...(button ? [button] : []),
+    );
   };
-  const card = (id: SkillId) => {
-    const { name: called, ranks, ability: able } = SKILLS[id];
-    const rank = rankOf(learned, id);
-    const pips = el('span', { class: 'pips', role: 'img', 'aria-label': `${rank} of ${ranks} learned` }, ...Array.from({ length: ranks }, (_, i) => el('i', i < rank ? { class: 'on' } : {})));
-    const state = rank ? 'had' : holdOn(classId, xp, learned, id) === 'branch' ? 'shut' : '';
-    return el('li', { class: `${state}${able ? ' able' : ''}` }, el('div', { class: 'top' }, el('strong', {}, called), pips), ...(able ? [el('span', { class: 'kin' }, `Ability. ${able.stamina ? `${able.stamina} stamina` : 'Costs no stamina'}, ready again in ${able.rest} seconds`)] : []), el('p', {}, skillNote(id, rank)), ...line(id));
+  const tier = ({ index, choices }: Tier) => {
+    const kind = index === 2 ? 'Ability' : index === 4 ? 'Capstone' : choices.length > 1 ? 'Pick one' : 'Passive';
+    const state = choices[0].state;
+    const rule = state === 'locked' ? `Pick in tier ${index} first` : state === 'no-points' ? 'No points left' : '';
+    return el('li', { class: 'skill-tier', 'data-tier': String(index) },
+      el('div', { class: 'tier-head' }, el('h4', {}, `Tier ${index + 1} · ${kind}`), ...(rule ? [el('span', {}, rule)] : [])),
+      el('ul', { class: 'tier-choices' }, ...choices.map(card)),
+    );
   };
-  const all = skillsFor(classId);
-  const branch = (title: string, i: number) => el('section', { class: 'branch' }, el('h3', {}, title), el('p', { class: 'spent' }, `${points(spentIn(learned, classId, i))} spent`), el('ul', {}, ...all.slice(i * SIX, (i + 1) * SIX).sort((a, b) => SKILLS[a].needs - SKILLS[b].needs).map(card)));
-  const reset = el('button', { type: 'button', class: 'buy plain', 'data-key': 'forget', click: () => on.train({ act: 'reset' }, `The ${name.toLowerCase()} has forgotten every skill, and has the points back.`) }, `Forget them all and take back ${points(learned.length)}`);
+  const headings = paths.map(({ title }, i) => el('h3', { id: `skill-path-${i}`, tabindex: '-1' }, title));
+  const jumps = el('nav', { class: 'path-jumps', 'aria-label': 'Jump to skill path' }, ...paths.map(({ title }, i) =>
+    el('button', { type: 'button', click: () => {
+      headings[i].focus({ preventScroll: true });
+      headings[i].scrollIntoView({ block: 'start' });
+    } }, title),
+  ));
+  const reset = refund ? [el('button', {
+    type: 'button', class: 'buy plain', 'data-key': 'forget', click: () => on.train({ act: 'reset' }, `${name} recovered ${points(refund)}.`),
+  }, `Refund all (${points(refund)})`)] : [];
   return [
-    el('p', { class: 'free' }, `${name}, level ${standing(xp).level}. `, el('strong', {}, free ? `${points(free)} to spend` : 'No points to spend')),
-    el('p', {}, 'Every level gives one point. You can take them all back whenever you are out of the dungeon, at no cost. To see another hero’s skills, pick them first.'),
-    el('div', { class: 'branches' }, ...BRANCHES[classId].map(branch)),
-    ...(learned.length ? [reset] : []),
+    el('div', { class: 'skill-summary' },
+      portrait(classId, settings.loadouts[classId]),
+      el('div', {}, el('h3', { ...(!refund ? { 'data-key': 'forget', tabindex: '-1' } : {}) }, name),
+        el('p', { class: 'skill-identity' }, `${CLASSES[classId].name} · Level ${level}`),
+        el('p', { class: 'skill-active' }, 'Active ability: ', el('strong', {}, active ? SKILLS[active].name : 'None')),
+      ),
+      el('div', { class: 'skill-budget' }, el('strong', {}, `${points(free)} to spend`), ...reset),
+    ),
+    el('p', { class: 'skill-rules' }, 'Earn 1 point every 2 levels, up to 10. Spend 1 per tier, in order within each path. Refund all picks for free at camp.'),
+    jumps,
+    el('div', { class: 'branches' }, ...paths.map(({ spent, tiers }, i) =>
+      el('section', { class: 'branch', 'aria-labelledby': headings[i].id },
+        el('header', {}, headings[i], el('span', { class: 'spent' }, `${spent} / ${tiers.length} spent`)),
+        el('ol', { class: 'skill-tiers' }, ...tiers.map(tier)),
+      ),
+    )),
   ];
 }
 

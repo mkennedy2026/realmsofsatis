@@ -1058,79 +1058,165 @@
 #menu.title .scroll > section.camp.skill {
   width: min(100%, 980px);
 }
-#menu .free strong {
-  color: #e8c878;
-}
-#menu .branches {
+#menu .skill-summary {
   display: grid;
-  gap: 22px 16px;
-  margin-top: 18px;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid rgb(224 184 98 / 0.42);
+  background: linear-gradient(110deg, #292015, #15110f 68%);
+  text-align: left;
 }
-#menu .branch h3 {
+#menu .skill-summary .face {
+  display: block;
+  width: 100%;
+  background-color: #14100d;
+  border: 1px solid rgb(224 184 98 / 0.32);
+}
+#menu .skill-summary h3,
+#menu .skill .branch h3 {
   margin: 0;
   color: var(--bone);
-  font: 600 19px/1.3 Cinzel, Georgia, serif;
+  font: 700 19px/1.3 Cinzel, Georgia, serif;
+  overflow-wrap: anywhere;
 }
-#menu .branch .spent {
-  margin: 0 0 8px;
-  font-size: 14px;
+#menu .skill-summary p {
+  margin: 2px 0 0;
+  font-size: 15px;
 }
-#menu .branch ul {
+#menu .skill-active strong,
+#menu .ability-cost {
+  color: var(--cold);
+}
+#menu .skill-budget {
+  display: grid;
+  justify-items: end;
+  color: var(--gold);
+}
+#menu .skill-rules {
+  margin: 12px auto 0;
+  max-width: 64ch;
+  font-size: 15px;
+}
+#menu .skill .branches {
+  display: grid;
+  gap: 22px 14px;
+  margin-top: 16px;
+  text-align: left;
+}
+#menu .skill .branch,
+#menu .skill-tiers,
+#menu .tier-choices {
   display: grid;
   gap: 8px;
+  min-width: 0;
+}
+#menu .skill-tiers,
+#menu .tier-choices {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-#menu .branch li {
-  padding: 10px 12px 12px;
-  border: 1px solid rgb(125 114 95 / 0.45);
-  background: rgb(18 14 12 / 0.8);
-  text-align: left;
-}
-#menu .branch li.able {
-  border-left: 3px solid #7f98a6;
-}
-#menu .branch li.had {
-  border-color: #a07c35;
-}
-#menu .branch li.shut {
-  background: rgb(18 14 12 / 0.45);
-}
-#menu .branch li.shut :is(strong, p) {
-  color: #978c77;
-}
-#menu .branch .top {
+#menu .skill .branch header,
+#menu .tier-head,
+#menu .skill-name {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 2px 8px;
 }
-#menu .branch strong {
+#menu .skill .branch header {
+  padding: 8px 0;
+  border-bottom: 2px solid rgb(224 184 98 / 0.6);
+}
+#menu .skill .branch h3 {
+  scroll-margin-top: 16px;
+}
+#menu .skill .spent,
+#menu .tier-head span,
+#menu .ability-cost {
+  font-size: 13px;
+}
+#menu .skill-tier {
+  padding: 8px;
+  border: 1px solid rgb(125 114 95 / 0.34);
+  background: #15110f;
+}
+#menu .tier-head {
+  margin: 0 0 6px;
+}
+#menu .tier-head h4 {
+  margin: 0;
+  color: var(--gold);
+  font: 700 13px/1.4 Cinzel, Georgia, serif;
+}
+#menu .skill-choice {
+  padding: 7px 9px;
+  border: 1px solid #554b3e;
+  border-inline-start-width: 3px;
+  background: #211b17;
+}
+#menu .skill-choice.able {
+  border-inline-start-color: #7096a5;
+}
+#menu .skill-choice.available {
+  background: #2b2217;
+  border-color: #8a7145;
+}
+#menu .skill-choice.selected {
+  border-color: #b28d43;
+  background: #362916;
+}
+#menu .skill-choice.excluded {
+  border-style: dashed;
+  background: #181410;
+}
+#menu .skill-choice strong {
   color: var(--bone);
-  font: 600 16px/1.3 Cinzel, Georgia, serif;
+  font: 700 15px/1.35 Cinzel, Georgia, serif;
 }
-#menu .branch li p {
+#menu .skill-choice.excluded strong {
+  color: var(--ash);
+}
+#menu .skill-choice p {
   margin: 2px 0 0;
   font-size: 15px;
-  line-height: 1.4;
+  line-height: 1.35;
 }
-#menu .branch li > .tick {
+#menu .skill-badge {
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  color: var(--gold);
+  font-size: 12px;
+}
+#menu .skill-choice.excluded .skill-badge {
+  color: var(--ash);
+}
+#menu .skill-choice.able.selected .skill-badge {
+  color: var(--cold);
+}
+#menu .skill-choice button.buy {
   display: block;
-  margin-top: 4px;
+  margin-top: 6px;
 }
-#menu .pips {
+#menu .path-jumps {
   display: flex;
-  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
 }
-#menu .pips i {
-  width: 11px;
-  height: 11px;
-  border: 1px solid #a07c35;
-  transform: rotate(45deg) scale(0.8);
+#menu .path-jumps button {
+  min-height: 44px;
+  padding: 4px 9px;
+  border: 1px solid #8a7145;
+  font-size: 14px;
 }
-#menu .pips i.on {
-  background: #d9a940;
+#menu .skill :is(.skill-choice, h3):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 #menu button.points {
   display: block;
@@ -1142,8 +1228,35 @@
   font-size: 15px;
 }
 @media (min-width: 760px) {
-  #menu .branches {
+  #menu .skill .branches {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+  #menu .skill .branch {
+    grid-template-rows: subgrid;
+    grid-row: span 6;
+  }
+  #menu .skill-tiers {
+    grid-template-rows: subgrid;
+    grid-row: span 5;
+  }
+  #menu .path-jumps {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  #menu .skill-summary {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  #menu .skill-budget {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  #menu .skill-budget button.buy {
+    margin: 0;
   }
 }
 
