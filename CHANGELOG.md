@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1 (2026-12-30)
+
+- The Capture mouse box is gone. If the game has not got the mouse, a small hint shows and a click anywhere takes it.
+
 ## 1.19.0 (2026-12-30)
 
 - Dongs Depths now defaults to third person for solo mouse-and-keyboard play, with roofed rooms, mouse look, camera-relative movement, and sliders for camera distance and look sensitivity. Arrows and bolts still travel at chest height. Dutches Dungeon, party and touch play still use the overhead view.

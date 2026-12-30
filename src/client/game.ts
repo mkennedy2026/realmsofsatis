@@ -78,7 +78,7 @@ export class Game {
         this.captureUnavailable = true;
         this.controls.swallow();
         this.syncMouseLook();
-      });
+      }, () => this.controls.swallow()); // the click that takes the mouse is not also a blow
       window.addEventListener('blur', () => { if (this.mouseLook?.locked) this.controls.onMenuKey('pause'); });
     }
     this.fit();

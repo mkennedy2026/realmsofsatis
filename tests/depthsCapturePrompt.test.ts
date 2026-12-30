@@ -21,7 +21,7 @@ function fixture() {
   return { onFallback, onLost, canvas };
 }
 
-it('shows a capture prompt after a failed recapture and offers overhead if the explicit retry is blocked', async () => {
+it('shows a hint after a failed recapture and goes overhead if a click on the game is refused too', async () => {
   const { onFallback, onLost, canvas } = fixture();
   const look = new MouseLook(canvas as unknown as HTMLCanvasElement, onLost, onFallback);
   look.sync(true);
@@ -31,8 +31,7 @@ it('shows a capture prompt after a failed recapture and offers overhead if the e
   expect(onFallback).not.toHaveBeenCalled();
   const [prompt] = canvas.parentElement.children as NodeStub[];
   expect(prompt.hidden).toBe(false);
-  const captureButton = prompt.children[2] as NodeStub;
-  captureButton.dispatchEvent(new Event('click'));
+  canvas.dispatchEvent(new Event('mousedown'));
   await Promise.resolve();
   expect(onFallback).toHaveBeenCalledTimes(1);
 });
@@ -59,14 +58,13 @@ it('keeps the capture prompt out of menus and cutscenes, and keeps an existing l
   const pause = vi.fn();
   const look = new MouseLook(canvas as unknown as HTMLCanvasElement, pause, vi.fn());
   const [prompt] = canvas.parentElement.children as NodeStub[];
-  const button = prompt.children[2] as NodeStub;
   expect(prompt.hidden).toBe(true);
   look.sync(true);
   expect(prompt.hidden).toBe(false);
   look.sync(false); // Power-pick menu.
   expect(prompt.hidden).toBe(true);
   look.sync(true);
-  button.dispatchEvent(new Event('click'));
+  canvas.dispatchEvent(new Event('mousedown'));
   expect(look.locked).toBe(true);
   expect(prompt.hidden).toBe(true);
   look.sync(true, true);

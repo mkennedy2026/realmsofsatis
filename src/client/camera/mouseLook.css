@@ -1,18 +1,12 @@
 .mouse-look-prompt[hidden], .shoulder-reticle[hidden] { display: none; }
 .mouse-look-prompt {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  max-width: min(360px, calc(100vw - 48px)); box-sizing: border-box;
-  padding: 18px 22px; background: #17120ef7; color: #e8dcc1;
-  border: 1px solid #aa8e5c; box-shadow: 0 12px 50px #0009; font: 15px Georgia, serif;
+  position: absolute; bottom: 18%; left: 50%; transform: translateX(-50%);
+  pointer-events: none; text-align: center; white-space: nowrap; color: #f3d5a0;
+  font: 15px Georgia, serif; text-shadow: 0 0 4px #000, 0 1px 3px #000;
 }
-.mouse-look-prompt strong { font: 700 15px Cinzel, Georgia, serif; color: #f3d5a0; }
-.mouse-look-prompt p { margin: 9px 0; line-height: 1.4; }
+.mouse-look-prompt strong { font: 700 15px Cinzel, Georgia, serif; }
+.mouse-look-prompt p { margin: 4px 0 0; }
 .mouse-look-prompt p:empty { display: none; }
-.mouse-look-prompt button {
-  background: #593a24; color: #fae7bb; border: 1px solid #b78c4f;
-  padding: 8px 13px; cursor: pointer; font: 600 13px system-ui, sans-serif;
-}
-.mouse-look-prompt button:focus-visible { outline: 2px solid #f5d08a; outline-offset: 2px; }
 .shoulder-reticle {
   position: absolute; pointer-events: none; transform: translate(-50%, -50%);
   width: 10px; height: 10px;
@@ -22,4 +16,3 @@
 .shoulder-reticle::after { left: 4.5px; top: 1px; bottom: 1px; width: 1px; }
 #menu .shoulder-settings { margin: 12px 0 0; }
 
-.mouse-look-prompt button + button { margin-left: 0.5rem; }

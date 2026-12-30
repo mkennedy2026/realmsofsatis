@@ -20,12 +20,15 @@ export class MouseLook {
   private readonly error = el('p', { role: 'alert' });
   private readonly dot = el('div', { class: 'shoulder-reticle', hidden: '', 'aria-hidden': 'true' });
 
-  constructor(private readonly canvas: HTMLCanvasElement, onLost: () => void, private readonly onFallback: () => void) {
-    const button = el('button', { type: 'button', click: () => this.capture(true) }, 'Capture mouse');
-    const overhead = el('button', { type: 'button', click: () => this.onFallback() }, 'Use overhead view');
-    const help = 'Move the mouse to look. Movement follows the camera. Ranged shots travel at chest height. Esc pauses.';
-    this.gate.append(el('strong', {}, 'Third-person controls'), el('p', {}, help), button, overhead, this.error);
+  constructor(private readonly canvas: HTMLCanvasElement, onLost: () => void, private readonly onFallback: () => void, onClick: () => void = () => {}) {
+    this.gate.append(el('strong', {}, 'Click to look around'), this.error);
     canvas.parentElement!.append(this.gate, this.dot);
+    // Browsers hand over the mouse only on a click or key press: any click on the game will do.
+    canvas.addEventListener('mousedown', () => {
+      if (!this.active || this.cinematic || this.locked) return;
+      onClick();
+      this.capture(true);
+    });
     document.addEventListener('pointerlockerror', () => this.failed(this.pending));
     document.addEventListener('pointerlockchange', () => {
       const lost = this.hadLock && !this.locked && !this.releasing;
@@ -59,7 +62,7 @@ export class MouseLook {
     if (!this.active || this.locked) return;
     // Browsers refuse for a moment after the lock is let go (Esc). That is no reason to give up on it.
     if (attempt.explicit && performance.now() - this.lostAt > RELOCK_WAIT) this.onFallback();
-    else this.error.textContent = 'The mouse was not captured. Click Capture mouse to try again.';
+    else this.error.textContent = 'The browser held on to the mouse. Click again.';
   }
 
   sync(active: boolean, cinematic = false): void {
