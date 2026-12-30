@@ -136,6 +136,29 @@ describe('a party on a host', () => {
     expect(guest.session.dungeon.seed).toBe(host.session.dungeon.seed);
   });
 
+  it('goes to the level the host picks between runs, and nowhere else', () => {
+    const t = new Table();
+    const host = t.seat('Ann', 0, true);
+    const guest = t.seat('Bo');
+    t.run(5);
+    guest.session.realm(2);
+    host.session.realm(3);
+    t.run(5);
+    expect([t.room.level, host.session.level]).toEqual([1, 1]);
+    host.session.realm(2);
+    t.run(5);
+    expect([t.room.level, host.session.level, guest.session.level]).toEqual([2, 2, 2]);
+    expect(host.session.started).toBe(false);
+    host.session.restart('knight');
+    t.run(5);
+    expect([guest.session.started, guest.session.level]).toEqual([true, 2]);
+    expect(guest.session.dungeon.seed).toBe(host.session.dungeon.seed);
+    // Not in the middle of a run.
+    host.session.realm(1);
+    t.run(5);
+    expect([t.room.level, host.session.started]).toEqual([2, true]);
+  });
+
   it('shows both the same places once everyone has stopped, over a slow line', () => {
     const { t, host, guest } = party(8);
     guest.input = { ...idle, moveY: -1 };

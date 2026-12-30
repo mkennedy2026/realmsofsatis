@@ -136,7 +136,7 @@ export class Room {
     private readonly version: string,
     private readonly hostKey: string,
     private readonly seed: () => number = () => (Math.random() * 0x7fffffff) | 0,
-    readonly level = 1,
+    public level = 1,
     private readonly book: Book = NO_BOOK,
   ) {
     this.build(false);
@@ -151,12 +151,12 @@ export class Room {
   }
 
   /** A new dungeon, with everyone connected standing at the start of it. */
-  private build(started: boolean): void {
+  private build(started: boolean, elsewhere = false): void {
     if (this.sim) this.pay();
     const { build, name } = LEVELS[this.level - 1];
     if (!build) throw new Error(`${name} has not been built yet`);
     // One that has only been seen from outside will still do.
-    if (!this.built || this.started) this.built = build(this.seed());
+    if (!this.built || this.started || elsewhere) this.built = build(this.seed());
     this.started = started;
     this.sim = new Simulation(this.built, this.seed(), this.difficulty, this.level);
     this.gone.clear();
@@ -327,6 +327,11 @@ export class Room {
       if (!seat.host || !Object.hasOwn(DIFFICULTIES, message.difficulty)) return;
       this.difficulty = message.difficulty;
       this.build(true);
+      this.party();
+    } else if (message.t === 'realm') {
+      if (!seat.host || this.started || message.level === this.level || !LEVELS.some((l) => l.build && l.number === message.level)) return;
+      this.level = message.level;
+      this.build(false, true);
       this.party();
     } else if (message.t === 'stop') {
       if (!seat.host || !this.started) return;

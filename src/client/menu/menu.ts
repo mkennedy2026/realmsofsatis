@@ -41,6 +41,8 @@ export interface MenuActions extends GearActions {
   restored(characters: Character[]): void;
   /** A hero has been retired. */
   dismissed(key: string): void;
+  /** The host has chosen another level for the party. */
+  realm(level: number): void;
   /** Coins have changed hands. */
   bought(): void;
   resume(): void;
@@ -326,8 +328,9 @@ export class Menu {
         const who = this.party.members.map((m) => `${m.name}, level ${m.level} ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
         page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
       }
-      if (!this.party) for (const realm of LEVELS) {
+      if (!this.party || (this.party.host && !this.party.started && !this.party.cut)) for (const realm of LEVELS) {
         if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => {
+          if (this.party) return this.on.realm(realm.number);
           const url = new URL(location.href);
           url.searchParams.set('realm', String(realm.number));
           location.assign(url.href);

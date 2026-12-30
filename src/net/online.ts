@@ -275,4 +275,9 @@ export class OnlineSession implements Session {
   stop(): void {
     this.line.send({ t: 'stop' });
   }
+
+  /** The host takes the party to another level; the word comes back as a new world. */
+  realm(level: number): void {
+    this.line.send({ t: 'realm', level });
+  }
 }

@@ -43,7 +43,9 @@ export type ToHost =
   | { t: 'enter' }
   /** The host's alone: begin a run, or call it off and go back to the title. */
   | { t: 'start'; difficulty: DifficultyId }
-  | { t: 'stop' };
+  | { t: 'stop' }
+  /** The host's alone, and only between runs: which level the party goes down to. */
+  | { t: 'realm'; level: number };
 
 export interface Member {
   id: PlayerId;

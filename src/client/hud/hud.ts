@@ -201,6 +201,7 @@ export class Hud {
         void (this.screen === 'camp' ? this.refit() : this.showClass());
       },
       dismissed: (key) => this.world.online?.dismiss(key),
+      realm: (level) => this.world.online?.realm(level),
       restored: (characters) => this.world.online?.restore(characters),
       resume: () => this.resume(),
       wear: (hero, wear, purchase) => this.changeGear(hero, { wear }, purchase),
