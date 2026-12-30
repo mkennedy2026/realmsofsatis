@@ -1,7 +1,7 @@
 /** All that can be seen of the world: a level, everyone in it, and what happens there. The rules know nothing of it. */
 import * as THREE from 'three';
 import { RISE_TIME } from '../../sim/ai';
-import { attackOf, attackPhase, hidden } from '../../sim/combat';
+import { attackOf, attackPhase, hidden, servantSize } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import { SKILLS, type AbilityKind } from '../../sim/data/skills';
@@ -155,10 +155,10 @@ export class WorldView {
       stage.scene.add(this.level.group);
     }
     await this.man(d);
-    this.fixtures = new Fixtures(d, this.kit, this.arms, this.effects.specks, this.iron);
+    this.fixtures = new Fixtures(d, this.kit, this.effects.specks, this.iron);
     this.fixtures.onWarn = (id, on, where) => this.onWarn(id, on, where);
     stage.scene.add(this.fixtures.group);
-    this.pieces = new Pieces(d, this.kit, this.arms, this.effects.specks, this.iron);
+    this.pieces = new Pieces(d, this.kit, this.effects.specks);
     stage.scene.add(this.pieces.group);
     this.added.length = 0;
     if (stands) return;
@@ -194,7 +194,6 @@ export class WorldView {
     this.bolts.clear();
     this.laid.clear();
     this.phials.clear();
-    this.fixtures.viewer = me.classId;
     this.fixtures.reset(state);
     this.pieces.reset();
     this.unveil(state);
@@ -283,7 +282,7 @@ export class WorldView {
       this.blade(e, figure);
       if (e.kind === 'enemy' && e.owner !== undefined) {
         // Your own dead stand in a violet ring, so they are never taken for the other sort.
-        marks.shining(true).ring(x, y, 0.42, 0.035, [0.55, 0.25, 0.95], 0.65);
+        marks.shining(true).ring(x, y, 0.42 * servantSize(e), 0.035, [0.55, 0.25, 0.95], 0.65);
         effects.watch(e);
         this.health(e, x, y, figure);
         continue;
@@ -320,8 +319,8 @@ export class WorldView {
       t.figure.still(null, seconds, off < 6 ? Math.atan2(me.y - t.y, me.x - t.x) : Math.PI / 2);
       marks.shining(false).gleam(t.x, 0.012, t.y + 0.04, 0.8, 0.76, [0, 0, 0], 0.62, false);
     }
-    this.fixtures.update(state, seconds, dt, shown, v, marks, over, me.id);
-    this.pieces.update(state, seconds, dt, v, me.classId, me.id, marks, over);
+    this.fixtures.update(state, seconds, dt, shown, v, marks, over);
+    this.pieces.update(state, seconds, dt, v, me.id, marks, over);
     this.bolts.update(state.bolts, m.boltAt, seconds, dt, marks);
     this.laid.update(state, seconds, dt, marks);
     this.phials.update(state, seconds, dt, v, marks, me.id);

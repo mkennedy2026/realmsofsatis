@@ -57,20 +57,15 @@ ward or a kick is ready again.
   drop behind you. They lift when everyone inside is dead. In the three, the rest of them come when
   the first are nearly done for.
 - **Exploring.** The map shows what you have seen, and marks chests nobody has opened. Every
-  room you find improves what the captain leaves behind, and finding them all is
-  always worth a legendary.
+  room you find adds to the coins the captain leaves behind.
 - **Traps.** Spikes rattle before they rise. Blades can be rolled under. Both hurt foes.
 - **Scrolls and notes.** Nine of them, with the story of the place and some advice. The
   pause menu keeps what you have read.
 - **Loadout.** On the title screen, choose a weapon and something for the other hand.
   Heavier things hit or guard harder, but you walk and dodge slower, spend more stamina
   and get it back later. Lighter things do the opposite.
-- **Spoils.** The dead sometimes leave a weapon or an offhand behind. No two are alike:
-  stats, weight and name are rolled for each. They come common, uncommon, rare and
-  legendary, and all but the common have one, two or three special traits. A shaft of
-  light marks the two best sorts. Captains always leave something good.
-- **Inventory.** It holds twelve things and stops the game while it is open. The numbers
-  beside a thing compare it with what is in your hands.
+- **Spoils.** What you set out with stays until the run ends, and nothing to hold or wear is found on the
+  way. Chests give powers, gifts, flasks and coins. The dead have a purse, and sometimes a flask.
 - **Water.** It slows you, and it may not be empty.
 
 ### What makes each run different
@@ -188,11 +183,10 @@ src/
     senses.ts     what foes can see and reach
     powers.ts     what each power does
     offers.ts     what is put in front of someone to choose from
-    loot.ts       chests, coins, the key and the doors it opens
+    loot.ts       chests, coins, what foes leave behind, the key and the doors it opens
     things.ts     altars, springs, the trader's wares, relics, the trades in the camp
     puzzles.ts    lamps, plates, bells and the spiked floor
     items.ts      making items, checking them, and what holding them does to a class
-    gear.ts       what foes leave behind, the bag, and changing what is in your hands
     traps.ts      spikes and swinging blades
     collision.ts  walls and furniture
     nav.ts        path finding

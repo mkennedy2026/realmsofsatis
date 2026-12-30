@@ -2,8 +2,8 @@
 import { isFloor, type Dungeon } from '../src/sim/dungeon/types';
 import { BASES, usable } from '../src/sim/data/arms';
 import { BOONS } from '../src/sim/data/boons';
-import { BAG } from '../src/sim/gear';
-import { cleanItem, kitOf } from '../src/sim/items';
+import { SUITS } from '../src/sim/data/worn';
+import { isPlain, kitOf } from '../src/sim/items';
 import { ENEMIES } from '../src/sim/data/enemies';
 import type { SimEvent } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
@@ -83,15 +83,11 @@ export function broken(sim: Simulation, events: readonly SimEvent[]): string | n
     if (p.action === 'skill' && !kitOf(p).skill) return `${at}: a ${p.classId} has no skill to use`;
     if (p.skillRest < 0 || p.skillRest > (kitOf(p).skill?.rest ?? 0)) return `${at}: ${p.playerId} rests for ${p.skillRest}`;
   }
-  const items = [...s.drops.map((d) => d.item), ...s.players.flatMap((p) => [p.gear.weapon, p.gear.offhand, ...p.bag])];
-  if (new Set(items.map((i) => i.id)).size !== items.length) return `${at}: the same thing is in two places`;
-  if (items.some((i) => i.id < 1 || i.id >= s.nextItem)) return `${at}: an item was never given a number`;
-  if (s.tick % 60 === 0) for (const i of items) if (!cleanItem(i)) return `${at}: no forge made ${JSON.stringify(i)}`;
-  for (const d of s.drops) if (!isFloor(sim.dungeon, Math.floor(d.x), Math.floor(d.y))) return `${at}: ${d.item.name} lies in a wall`;
   for (const p of s.players) {
-    if (p.bag.length > BAG) return `${at}: ${p.playerId} carries ${p.bag.length} things`;
+    if (SUITS[p.worn.suit].for !== p.classId || (p.worn.raise !== undefined) !== (p.classId === 'warlock')) return `${at}: a ${p.classId} wears ${JSON.stringify(p.worn)}`;
     for (const slot of ['weapon', 'offhand'] as const) {
       const { base } = p.gear[slot];
+      if (!isPlain(p.gear[slot])) return `${at}: ${p.playerId} has found ${p.gear[slot].name}`;
       if (BASES[base].slot !== slot || !usable(base, p.classId)) return `${at}: a ${p.classId} has a ${base} in the ${slot} hand`;
     }
     if (p.maxHp !== kitOf(p).maxHp + (p.boons.includes('heart') ? 20 : 0) - p.toll) return `${at}: ${p.playerId} should not have ${p.maxHp} health`;

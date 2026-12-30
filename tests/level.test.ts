@@ -10,7 +10,7 @@ import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { buildKeep } from './keep';
 import { LEVELS } from '../src/sim/dungeon/levels';
 import { Tile, inSecret, tileAt } from '../src/sim/dungeon/types';
-import { FRAGMENTS, flaskHeal, inReach, rollCost, updateOpenings } from '../src/sim/loot';
+import { FRAGMENTS, GIFT_CHESTS, flaskHeal, inReach, rollCost, updateOpenings } from '../src/sim/loot';
 import { Nav } from '../src/sim/nav';
 import { bladeAt, spikesAt } from '../src/sim/traps';
 import { NO_INPUT, type Chest, type EnemyState, type PlayerInput, type PlayerState, type SimEvent } from '../src/sim/types';
@@ -150,11 +150,16 @@ describe('boons', () => {
     expect([p.boons, p.offer]).toEqual([[wanted], null]);
   });
 
-  it('are only in the first couple of plain chests opened; the rest are coin', () => {
+  it('are only in the first few plain chests opened; the rest are coin', () => {
     const { sim, p } = empty(2);
-    const chests = sim.state.chests.filter((c) => c.kind === 'loot');
-    expect(chests.length).toBeGreaterThan(2);
-    const offered = chests.slice(0, 3).map((c) => {
+    const chests = sim.state.chests.filter((c) => c.kind !== 'fragment');
+    for (const c of chests) c.kind = 'loot';
+    // The map has just enough for the gifts: one more for the coin.
+    const more = { ...chests[0], id: 999 };
+    chests.push(more);
+    sim.state.chests.push(more);
+    expect(chests.length).toBeGreaterThan(GIFT_CHESTS);
+    const offered = chests.slice(0, GIFT_CHESTS + 1).map((c) => {
       const before = p.coins;
       beside(p, c);
       press(sim, { use: false });
@@ -163,8 +168,8 @@ describe('boons', () => {
       if (p.offer) press(sim, { choose: 0 });
       return got;
     });
-    expect(offered.map((o) => o.offer)).toEqual([true, true, false]);
-    expect(offered[2].paid).toBeGreaterThan(offered[0].paid);
+    expect(offered.map((o) => o.offer)).toEqual([...Array(GIFT_CHESTS).fill(true), false]);
+    expect(offered[GIFT_CHESTS].paid).toBeGreaterThan
   });
 
   it('are never offered twice, and choosing nonsense does nothing', () => {

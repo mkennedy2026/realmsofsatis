@@ -1,5 +1,5 @@
 /** What can be held: the plain make of every weapon, shield, focus and quiver, and what can be special about one. */
-import type { ClassId, EnemyTypeId, Rarity, Slot } from '../types';
+import type { ClassId, Rarity, Slot } from '../types';
 
 export type BaseId =
   | 'shortsword' | 'armingsword' | 'broadsword'
@@ -152,35 +152,4 @@ export const TRAITS: Record<TraitId, TraitDef> = {
 };
 export const TRAIT_IDS = Object.keys(TRAITS) as TraitId[];
 
-export interface SpoilsDef {
-  /** The chance that it leaves anything behind, 0..1. */
-  chance: number;
-  /** 0 is ordinary. Each point makes the better sorts likelier. */
-  luck: number;
-  count?: number;
-  /** Never worse than this. */
-  least?: Rarity;
-}
-/** What foes leave behind. */
-export const SPOILS: Record<EnemyTypeId, SpoilsDef> = {
-  skeleton: { chance: 0.24, luck: 0 },
-  bandit: { chance: 0.32, luck: 0.2 },
-  crossbow: { chance: 0.36, luck: 0.2 },
-  sailor: { chance: 0.32, luck: 0.3 },
-  armored: { chance: 0.75, luck: 1 },
-  mimic: { chance: 1, luck: 1.5, least: 'uncommon' },
-  warlord: { chance: 1, luck: 1, count: 2, least: 'uncommon' },
-  bonecaller: { chance: 1, luck: 1, count: 2, least: 'uncommon' },
-  twin: { chance: 1, luck: 1, least: 'uncommon' },
-  thief: { chance: 1, luck: 2, least: 'uncommon' },
-  dutchman: { chance: 1, luck: 1, count: 2, least: 'rare' },
-  deepminer: { chance: 0.32, luck: 0.3 },
-  magmahound: { chance: 0.24, luck: 0.3 },
-  crystalcrawler: { chance: 0.36, luck: 0.5 },
-  furnaceguard: { chance: 0.7, luck: 1 },
-  sentinelstone: { chance: 0.7, luck: 1 },
-  minerboss: { chance: 1, luck: 1.2, count: 2, least: 'uncommon' },
-  kingdong: { chance: 1, luck: 1.2, count: 2, least: 'rare' },
-};
-/** What is in a chest of arms. */
-export const CHEST_OF_ARMS: SpoilsDef = { chance: 1, luck: 1.2, count: 2, least: 'uncommon' };
+

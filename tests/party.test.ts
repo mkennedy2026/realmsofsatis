@@ -317,7 +317,7 @@ describe('what a hosted game teaches', () => {
     earn(80);
     guest.drop();
     t.run(5);
-    expect([xp('Ann'), xp('Bo')]).toEqual([0, 80]);
+    expect([xp('Ann'), xp('Bo')]).toEqual([80, 80]);
     earn(40);
     t.seat('Bo', 5);
     t.run(20);
@@ -408,10 +408,11 @@ describe('what a hosted game teaches', () => {
     t.run(200);
     guest.input = idle;
     expect(begun(t.room.state)).toBe(true);
+    const earned = t.room.state.xp;
     guest.session.train('knight', { act: 'learn', id: 'k_health' });
     guest.session.restore([{ classId: 'knight', xp: 9e6, learned: [], ability: null }]);
     t.run(30);
-    expect(book.of('Bo')).toEqual([{ classId: 'knight', xp: 900, learned: [], ability: null }]);
+    expect(book.of('Bo')).toEqual([{ classId: 'knight', xp: 900 + earned, learned: [], ability: null }]);
   });
 
   it('gives way to a save code only when that is asked for, and then only to what is sound', () => {

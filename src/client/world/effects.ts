@@ -265,12 +265,6 @@ export class Effects {
         specks.burst('dust', 8, ev.x, 0.5, ev.y);
         specks.burst('motes', 22, ev.x, 0.6, ev.y, undefined, 1.4);
         return this.flash(ev.x, 0.9, ev.y, GOLD, 90, 4.5, 0.7);
-      case 'spoils':
-      case 'discarded':
-        specks.burst('dust', 5, ev.x, 0.05, ev.y);
-        if (ev.type === 'spoils' && (ev.item.rarity === 'rare' || ev.item.rarity === 'legendary')) specks.burst('motes', 26, ev.x, 0.4, ev.y);
-        return;
-      case 'taken':
       case 'flask':
         return void specks.burst('motes', 8, ev.x, 0.15, ev.y);
       case 'mimic':

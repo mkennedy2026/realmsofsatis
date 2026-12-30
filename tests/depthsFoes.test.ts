@@ -1,7 +1,6 @@
 /** Those who dwell in Dongs Depths: that they are all known to the game, and that no two of them fight alike. */
 import { describe, expect, it } from 'vitest';
-import { SPOILS } from '../src/sim/data/arms';
-import { PURSE } from '../src/sim/data/coins';
+import { PURSE, SPOILS } from '../src/sim/data/coins';
 import { ENEMIES } from '../src/sim/data/enemies';
 import { strike, untouchable } from '../src/sim/combat';
 import { FOE_XP } from '../src/sim/data/xp';
@@ -20,7 +19,7 @@ describe('the seven of Dongs Depths', () => {
       expect(ENEMIES[id]?.id, id).toBe(id);
       expect(FOE_XP[id], id).toBeGreaterThan(0);
       expect(PURSE[id], id).toBeGreaterThan(0);
-      expect(SPOILS[id]?.chance, id).toBeGreaterThan(0);
+      expect(SPOILS[id], id).toBeGreaterThan(0);
     }
     expect(BOSSES.map((id) => ENEMIES[id].boss)).toEqual([true, true]);
     expect(REGULAR.some((id) => ENEMIES[id].boss)).toBe(false);

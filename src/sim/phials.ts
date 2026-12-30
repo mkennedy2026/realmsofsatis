@@ -8,7 +8,7 @@ const LANDS = 24;
 
 /** What anyone can carry, however few they set out with. */
 const POCKETS = 3;
-export const flasksFor = (carried: number, perks: readonly string[]): number => Math.max(POCKETS, carried) + (perks.includes('belt') ? 1 : 0) + (perks.includes('satchel') ? 1 : 0);
+export const flasksFor = (carried: number, perks: readonly string[]): number => Math.max(POCKETS, carried) + (perks.includes('belt') ? 1 : 0);
 
 export const roomForFlask = (p: PlayerState): boolean => p.flasks < p.flaskCap;
 

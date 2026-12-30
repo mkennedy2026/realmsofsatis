@@ -3,7 +3,9 @@
  * is the hero of its class, and is known by the class's name.
  */
 import { cleanBuild, holdOn, type Build } from '../sim/build';
-import { BASES, usable, type BaseId } from '../sim/data/arms';
+import { BASES, USUAL, usable, type BaseId } from '../sim/data/arms';
+import { RAISES, SUITS, rankAt, usualWorn, type Mark, type Mastery, type RaiseId, type SuitId, type Worn, type WornId } from '../sim/data/worn';
+import { has, type Profile } from './profile';
 import { CLASSES, CLASS_IDS } from '../sim/data/classes';
 import { SKILLS, type SkillId } from '../sim/data/skills';
 import type { ClassId, Slot } from '../sim/types';
@@ -33,6 +35,76 @@ export interface Character extends Build {
   look?: Look;
   /** What they go down with. */
   arms?: Record<Slot, BaseId>;
+  suit?: SuitId;
+  raise?: RaiseId;
+  mastery?: Partial<Record<WornId, Mastery>>;
+}
+
+export type Wear = { suit?: SuitId; raise?: RaiseId; weapon?: BaseId; offhand?: BaseId };
+
+export const useOf = (c: Character, id: WornId): number => {
+  const use = Object.hasOwn(c.mastery ?? {}, id) ? c.mastery?.[id]?.use : undefined;
+  return typeof use === 'number' && Number.isFinite(use) ? Math.max(0, Math.floor(use)) : 0;
+};
+
+const suitFor = (id: unknown, cl: ClassId): id is SuitId => typeof id === 'string' && Object.hasOwn(SUITS, id) && SUITS[id as SuitId].for === cl;
+const raiseFor = (id: unknown, cl: ClassId): id is RaiseId => cl === 'warlock' && typeof id === 'string' && Object.hasOwn(RAISES, id);
+const armFor = (id: unknown, cl: ClassId, slot: Slot): id is BaseId => typeof id === 'string' && Object.hasOwn(BASES, id) && BASES[id as BaseId].slot === slot && usable(id as BaseId, cl) && (cl !== 'warlock' || slot !== 'offhand' || id === 'grimoire');
+const gearForClass = (id: WornId, cl: ClassId): boolean => suitFor(id, cl) || raiseFor(id, cl) || armFor(id, cl, 'weapon') || armFor(id, cl, 'offhand');
+
+export const heldBy = (c: Character): Record<Slot, BaseId> => cleanArms(c.arms, c.classId) ?? USUAL[c.classId];
+const marksOf = (c: Character, id: WornId): Mark[] => {
+  const marks: Mark[] = [];
+  const saved = c.mastery?.[id]?.marks;
+  if (!Array.isArray(saved)) return marks;
+  for (let i = 0; i < rankAt(useOf(c, id)) - 1; i++) if (saved[i] === 0 || saved[i] === 1) marks[i] = saved[i];
+  return marks;
+};
+
+export function wornOf(c: Character): Worn {
+  const { classId } = c;
+  const usual = usualWorn(classId);
+  const suit = suitFor(c.suit, classId) ? c.suit : usual.suit;
+  const raise = raiseFor(c.raise, classId) ? c.raise : usual.raise;
+  const arms = heldBy(c);
+  const marks: Worn['marks'] = {};
+  for (const [slot, id] of Object.entries({ suit, ...arms, raise: raise ?? undefined })) {
+    if (!id || (slot === 'offhand' && raise)) continue;
+    const chosen = marksOf(c, id);
+    if (chosen.length) marks[slot as keyof Worn['marks']] = chosen;
+  }
+  return { suit, ...(raise ? { raise } : {}), marks };
+}
+
+/** Every requested slot must be owned and fit this hero, or nothing changes. */
+export function wear(all: Profile, who: string, choice: Wear): boolean {
+  const saved = all.characters.find((hero) => keyOf(hero) === who);
+  const c = saved ?? (isClass(who) && all.characters.length < MAX_HEROES && has(all, `class:${who}`) ? blank(who) : null);
+  if (!c || !choice || typeof choice !== 'object') return false;
+  const { classId } = c;
+  const { suit, raise, weapon, offhand } = choice;
+  if (suit === undefined && raise === undefined && weapon === undefined && offhand === undefined) return false;
+  if (suit !== undefined && (!suitFor(suit, classId) || !has(all, `suit:${suit}`))) return false;
+  if (raise !== undefined && (!raiseFor(raise, classId) || !has(all, `raise:${raise}`))) return false;
+  if (weapon !== undefined && (!armFor(weapon, classId, 'weapon') || !has(all, `arm:${weapon}`))) return false;
+  if (offhand !== undefined && (!armFor(offhand, classId, 'offhand') || !has(all, `arm:${offhand}`))) return false;
+  if (suit !== undefined) c.suit = suit;
+  if (raise !== undefined) c.raise = raise;
+  if (weapon !== undefined || offhand !== undefined) {
+    const held = heldBy(c);
+    c.arms = { weapon: weapon ?? held.weapon, offhand: offhand ?? held.offhand };
+  }
+  if (!saved) all.characters.push(c);
+  return true;
+}
+
+export function mark(all: Character[], who: string, id: WornId, rank: 2 | 3, pick: Mark): boolean {
+  const c = all.find((hero) => keyOf(hero) === who);
+  if (!c || !gearForClass(id, c.classId) || (rank !== 2 && rank !== 3) || (pick !== 0 && pick !== 1) || rankAt(useOf(c, id)) < rank) return false;
+  const marks = marksOf(c, id);
+  marks[rank - 2] = pick;
+  c.mastery![id] = { use: useOf(c, id), marks };
+  return true;
 }
 
 /** What a hero is known by. */
@@ -46,12 +118,34 @@ const blank = (classId: ClassId): Character => ({ classId, xp: 0, learned: [], a
 export const characterOf = (all: readonly Character[], who: string): Character => all.find((c) => keyOf(c) === who) ?? blank(isClass(who) ? who : 'knight');
 export const xpOf = (all: readonly Character[], who: string): number => characterOf(all, who).xp;
 
+/** The three things eligible for use credit, fixed at the start of the run. */
+export type RunWear = { suit: SuitId; weapon: BaseId; offhand?: BaseId; raise?: RaiseId };
+
+export function runWear(c: Character): RunWear {
+  const { suit, raise } = wornOf(c);
+  const { weapon, offhand } = heldBy(c);
+  return { suit, weapon, ...(raise ? { raise } : { offhand }) };
+}
+
+export function cleanRunWear(raw: unknown, cl: ClassId): RunWear | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { suit, weapon, offhand, raise } = raw as Partial<RunWear>;
+  if (!suitFor(suit, cl) || !armFor(weapon, cl, 'weapon')) return undefined;
+  if (cl === 'warlock') return raiseFor(raise, cl) ? { suit, weapon, raise } : undefined;
+  return armFor(offhand, cl, 'offhand') ? { suit, weapon, offhand } : undefined;
+}
+
 /** Adds to what a hero has learned. A class's old record is begun if there is none; a hero who is gone learns nothing. */
-export function teach(all: Character[], who: string, xp: number): void {
-  if (xp <= 0) return;
-  const one = all.find((c) => keyOf(c) === who);
-  if (one) one.xp += xp;
-  else if (isClass(who)) all.push({ ...blank(who), xp });
+export function teach(all: Character[], who: string, xp: number, worn?: RunWear): void {
+  if (!Number.isFinite(xp) || xp <= 0) return;
+  let one = all.find((c) => keyOf(c) === who);
+  if (!one && isClass(who) && all.length < MAX_HEROES) all.push(one = blank(who));
+  if (!one) return;
+  one.xp += xp;
+  const began = cleanRunWear(worn, one.classId);
+  if (!began) return; // Legacy runs did not remember their kit; don't guess from what is selected now.
+  const mastery = one.mastery ??= {};
+  for (const id of new Set(Object.values(began))) mastery[id] = { use: useOf(one, id) + xp, marks: marksOf(one, id) };
 }
 
 const cleanName = (v: unknown): string => (typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, NAME_LENGTH).trim() : '');
@@ -61,11 +155,9 @@ const cleanLook = (v: unknown): Look => {
 };
 function cleanArms(v: unknown, classId: ClassId): Record<Slot, BaseId> | null {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<Slot, unknown>;
-  const good = (slot: Slot) => {
-    const id = raw[slot] as BaseId;
-    return typeof id === 'string' && Object.hasOwn(BASES, id) && BASES[id].slot === slot && usable(id, classId);
-  };
-  return good('weapon') && good('offhand') ? { weapon: raw.weapon as BaseId, offhand: raw.offhand as BaseId } : null;
+  const weapon = armFor(raw.weapon, classId, 'weapon') ? raw.weapon : undefined;
+  const offhand = armFor(raw.offhand, classId, 'offhand') ? raw.offhand : undefined;
+  return weapon || offhand ? { weapon: weapon ?? USUAL[classId].weapon, offhand: offhand ?? USUAL[classId].offhand } : null;
 }
 
 /** A new hero, put in the next slot. Null if the slots are full or there is no name. */
@@ -117,11 +209,26 @@ export function cleanCharacters(raw: unknown, count: (v: unknown) => number): Ch
     const [classId, xp, id] = [c.classId as ClassId, count(c.xp), own(c)];
     const arms = cleanArms(c.arms, classId);
     const name = cleanName(c.name) || (id ? CLASSES[classId].name : '');
-    return { ...(id ? { id } : {}), classId, xp, ...cleanBuild(classId, xp, c), ...(name ? { name } : {}), ...(id || c.look ? { look: cleanLook(c.look) } : {}), ...(arms ? { arms } : {}) };
+    const suit = suitFor(c.suit, classId) ? c.suit : undefined;
+    const raise = raiseFor(c.raise, classId) ? c.raise : undefined;
+    const hero: Character = { ...(id ? { id } : {}), classId, xp, ...cleanBuild(classId, xp, c), ...(name ? { name } : {}), ...(id || c.look ? { look: cleanLook(c.look) } : {}), ...(arms ? { arms } : {}), ...(suit ? { suit } : {}), ...(raise ? { raise } : {}) };
+    if (typeof c.mastery === 'object' && c.mastery !== null) {
+      for (const [key, row] of Object.entries(c.mastery)) {
+        const id = key as WornId;
+        if (!gearForClass(id, classId) || typeof row !== 'object' || row === null) continue;
+        const use = Math.min(xp, count(row.use));
+        if (!use) continue;
+        (hero.mastery ??= {})[id] = { use, marks: row.marks };
+        hero.mastery![id]!.marks = marksOf(hero, id);
+      }
+    }
+    return hero;
   };
   const classic = CLASS_IDS.flatMap((classId) => {
     const [best] = list.filter((c) => !own(c) && c.classId === classId).sort((a, b) => count(b.xp) - count(a.xp));
-    return best && count(best.xp) > 0 ? [clean(best)] : [];
+    if (!best) return [];
+    const hero = clean(best);
+    return hero.xp || hero.name || hero.look || hero.arms || hero.suit || hero.raise ? [hero] : [];
   });
   const made = list.filter((c, i) => own(c) && list.findIndex((o) => own(o) === own(c)) === i).map(clean);
   return [...classic, ...made].slice(0, MAX_HEROES);

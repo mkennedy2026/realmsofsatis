@@ -8,26 +8,25 @@ import { STATIONS } from '../../sim/data/perks';
 import { LEVELS } from '../../sim/dungeon/levels';
 import { NOTES as WRITINGS } from '../../sim/data/notes';
 import { HINTS } from '../../sim/data/hints';
-import { BAG } from '../../sim/gear';
 import { kitOf } from '../../sim/items';
 import { FRAGMENTS, explored, inReach } from '../../sim/loot';
-import { tollOf, wareName } from '../../sim/things';
+import { begun, tollOf, wareName } from '../../sim/things';
 import type { EnemyTypeId, PlayerState, SimEvent, Ware, WorldState } from '../../sim/types';
 import { actionFor, hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
 import { coins, isSkilled, type Tab } from '../menu/camp';
 import { Menu, type MenuScreen } from '../menu/menu';
-import { Pack, glance, gives, kindOf } from '../menu/pack';
-import { FAMILY_COLORS, RARITY_COLORS, familiesOf } from '../config';
+import type { GearMark } from '../menu/gear';
+import { FAMILY_COLORS, familiesOf } from '../config';
 import { Chart } from './chart';
-import { Compare } from './compare';
 import { PartyView } from './party';
 import { fallenNear, means } from '../../sim/revive';
 import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
 import { wordsFor } from './realm';
 import { Pen, Words } from './pen';
-import { train } from '../../meta/characters';
-import { change, progress, rescued, watchProgress, who } from '../progress';
+import { mark, train, wear, type Wear } from '../../meta/characters';
+import { buy, has, type Unlock } from '../../meta/profile';
+import { askToKeep, change, progress, rescued, watchProgress, who } from '../progress';
 import { SIGNS } from '../signs';
 import { settings, saveSettings } from '../settings';
 import type { Game } from '../game';
@@ -60,8 +59,8 @@ const NOTES: Record<string, string> = {
   'The Weighing Room': 'Three plates, all to be held down at once. Push the blocks. If you leave they go back.',
   'The Spiked Floor': 'Stand at the edge and watch. The stones that hold are shown for a moment.',
   "The Trader's Den": 'He takes coins, and asks no questions.',
-  'The Relic Vault': 'A power is in here, and arms in the vault beside it. Open one and the other shuts for good.',
-  'The Arms Vault': 'Arms are in here, and a power in the vault beside it. Open one and the other shuts for good.',
+  'The Relic Vault': 'A power lies here. Open one vault and the other shuts for good.',
+  'The Arms Vault': 'Open one vault and the other shuts for good.',
   'The Blood Altar': 'It gives a power, and takes a fifth of your health until the run ends.',
   'The Spring': 'Clean water. One drink, and it mends everything.',
   'The Counting Room': 'A thief! Bring him down before he is away with the takings.',
@@ -83,7 +82,7 @@ const RAGES: Partial<Record<EnemyTypeId, string>> = {
 };
 
 /** What each trade in the camp is called. */
-const TRADES: Record<(typeof STATIONS)[number], string> = { class: 'Choose who goes in', arm: 'Choose your arms', power: 'Learn new powers', perk: 'Buy comforts' };
+const TRADES: Record<(typeof STATIONS)[number], string> = { class: 'Choose who goes in', arm: 'Choose your gear', power: 'Learn new powers', perk: 'Buy comforts' };
 
 /** The colour of what the use key would do. */
 const USE = '#e3d7bd';
@@ -107,7 +106,6 @@ export class Hud {
   private readonly partyView: PartyView;
   private tallyLabel!: Words;
   private stoneLabel!: Words;
-  private readonly compare: Compare;
   /** The rooms found so far, under the corner of the map. */
   private roomsLabel!: Words;
   /** All the words that are kept between frames, in the order they are written. */
@@ -140,8 +138,6 @@ export class Hud {
   private shownXp = 0;
   /** How far down the screen the key, the purse and the powers reach. */
   private errandFoot = 0;
-  /** Whether the window that compares things is up. */
-  private compared = false;
   private bossName!: Words;
   private readonly card: BossCard;
   /** The flask on the floor they were last told they have no room for. */
@@ -151,11 +147,7 @@ export class Hud {
   private curse!: Words;
   private useHint!: Words;
   private keyLabel!: Words;
-  private bagLabel!: Words;
-  /** Under the name of something on the floor: what it is, against what you hold. */
-  private dropNote!: Words;
-  /** Things picked up in this run. The first comes with a word on where it went. */
-  private taken = 0;
+  private useNote!: Words;
   /** Those among the foes who have been introduced. */
   private readonly met = new Set<number>();
 
@@ -174,7 +166,6 @@ export class Hud {
     this.chart = new Chart(this.bars, () => canvas, (size, color) => make(size, color, BODY));
     this.partyView = new PartyView(this.ctx, this.bars, world, BODY);
     this.card = new BossCard(this.ctx);
-    this.compare = new Compare(this.bars, (size, color, title) => make(size, color, title ? TITLE : BODY));
     this.tallyLabel = text(15, '#ffdf94', BODY).setOrigin(0.5, 0.5);
     this.stoneLabel = text(12, '#9fc4d8', BODY).setOrigin(0, 0);
     this.roomsLabel = text(12, '#a89d87', BODY).setOrigin(1, 0);
@@ -183,9 +174,8 @@ export class Hud {
     this.purse = text(13, '#d9b765', BODY).setOrigin(0, 0.5);
     this.curse = text(12, '#d9705c', BODY).setOrigin(0, 0);
     this.keyLabel = text(11, '#a89d87', BODY).setOrigin(0, 0.5);
-    this.bagLabel = text(12, '#a89d87', BODY).setOrigin(0, 0.5);
     this.useHint = text(15, USE, BODY).setOrigin(0.5);
-    this.dropNote = text(13, '#c5b9a1', BODY).setOrigin(0.5, 0).setAlign('center');
+    this.useNote = text(13, '#c5b9a1', BODY).setOrigin(0.5, 0).setAlign('center');
     this.health = text(12, '#cbbfa6');
     this.healthLabel = text(12, '#d99a8c', BODY).setOrigin(1, 0);
     this.stamina = text(12, '#cbbfa6');
@@ -196,7 +186,7 @@ export class Hud {
     this.xpLabel = text(12, '#c9b3da', BODY).setOrigin(1, 1);
     this.heading = text(30, '#e3d7bd').setOrigin(0.5).setAlpha(0);
     this.note = text(15, '#b9ad97', BODY).setOrigin(0.5).setAlpha(0).setItalic().setAlign('center');
-    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'BAG', 'ABILITY'].map((s) => make(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
+    this.padLabels = ['STRIKE', 'SHIELD', 'ROLL', 'DRINK', 'OPEN', 'ABILITY'].map((s) => make(11, '#d8ccb2').setOrigin(0.5).setText(s).setVisible(false));
 
     this.menu = new Menu({
       play: () => void this.play(),
@@ -213,11 +203,8 @@ export class Hud {
       dismissed: (key) => this.world.online?.dismiss(key),
       restored: (characters) => this.world.online?.restore(characters),
       resume: () => this.resume(),
-      bag: () => this.openBag(),
-      packed: (orders) => {
-        this.resume();
-        this.world.controls.orders.push(...orders);
-      },
+      wear: (hero, wear, purchase) => this.changeGear(hero, { wear }, purchase),
+      mark: (hero, mark) => this.changeGear(hero, { mark }),
       leave: () => void this.leave(),
       volume: (v) => this.world.setVolume(v),
       fov: (v) => this.world.setFov(v),
@@ -241,7 +228,6 @@ export class Hud {
     this.world.controls.onWatch = (way) => this.world.watchNext(way);
     this.world.controls.onMenuKey = (action) => {
       if (action === 'pause') this.pause();
-      else if (action === 'bag') this.openBag();
       else if (action === 'map') this.openMap();
       else if (action === 'mute') this.announce('', this.world.toggleSound() ? 'Sound on' : 'Sound off');
     };
@@ -307,7 +293,6 @@ export class Hud {
     this.shownLevel = 0;
     this.chart.begin(this.world.session.dungeon);
     this.passed = -1;
-    this.taken = 0;
     this.met.clear();
     this.world.audio.forgetEntrances();
   }
@@ -323,6 +308,24 @@ export class Hud {
     // The host has to hear of it too.
     if (this.world.online) this.world.refit();
     this.world.show();
+  }
+
+  /** Send hosted changes to the host; its record redraws the current page through party(). */
+  private changeGear(hero: string, choice: { wear: Wear } | { mark: GearMark }, purchase?: Unlock): void {
+    const { online, session, cut } = this.world;
+    if (cut) return this.menu.say('The host is gone. Reconnect to change gear.');
+    if (this.world.started && session.state.phase === 'playing' && begun(session.state)) return this.menu.say('Gear is fixed until the run ends.');
+    // Buying uses the existing account shop. The save precedes the gear order on the same connection.
+    if (purchase && !has(progress, purchase)) {
+      if (!change((p) => buy(p, purchase))) return this.menu.say('You cannot buy that now.');
+      askToKeep();
+      this.world.audio.play('coins');
+    }
+    if (online) return online.gear({ hero, ...choice });
+    const ok = change((p) => 'wear' in choice ? wear(p, hero, choice.wear) : mark(p.characters, hero, choice.mark.id, choice.mark.rank, choice.mark.pick));
+    if (!ok) return this.menu.say('You cannot change that now.');
+    this.menu.say('');
+    if (this.screen === 'camp') void this.refit();
   }
 
   /** The same in the camp, where the game has begun but nobody has gone in. */
@@ -360,14 +363,6 @@ export class Hud {
     if (this.screen !== 'none') return;
     this.world.paused = true;
     this.show('pause');
-  }
-
-  private openBag(): void {
-    const me = this.world.me();
-    if ((this.screen !== 'none' && this.screen !== 'pause') || me.action === 'dead' || this.world.session.state.phase !== 'playing') return;
-    this.world.paused = true;
-    this.menu.pack = new Pack(me.classId, me);
-    this.show('bag');
   }
 
   private openMap(): void {
@@ -435,11 +430,9 @@ export class Hud {
       this.show('camp', STATIONS[ev.mark]);
     } else if (ev.type === 'boon' && mine) {
       this.announce('', `${BOONS[ev.id].name}. ${boonNote(ev.id, isSkilled(me.classId))}`);
-    } else if (ev.type === 'taken' && mine) {
-      this.announce('', `${ev.item.name}. ${kindOf(ev.item)}${gives(ev.item)}.${this.whereItWent()}`);
     } else if (ev.type === 'bought' && mine) {
       const { ware } = ev;
-      this.announce('', ware.kind === 'item' ? `${ware.item.name} is in your bag.${this.whereItWent()}` : ware.kind === 'boon' ? `${BOONS[ware.id].name}. ${boonNote(ware.id, isSkilled(me.classId))}` : `One more ${CLASSES[me.classId].flask.prayer ? 'prayer' : 'flask'}.`);
+      this.announce('', ware.kind === 'boon' ? `${BOONS[ware.id].name}. ${boonNote(ware.id, isSkilled(me.classId))}` : `One more ${CLASSES[me.classId].flask.prayer ? 'prayer' : 'flask'}.`);
     } else if (ev.type === 'cursed' && mine) {
       this.announce(CURSES[ev.id].name, `You are cursed: ${CURSES[ev.id].note}. It lifts once you have cleared ${CURSED_FOR} rooms.`);
     } else if (ev.type === 'lifted' && mine) {
@@ -494,18 +487,11 @@ export class Hud {
     }
   }
 
-  /** Said with the first thing that goes into the bag. */
-  private whereItWent(): string {
-    if (this.taken++) return '';
-    return this.world.controls.touch ? ' Look in your bag to use it.' : ` Press ${hint(settings.bindings, 'bag', this.menu.layout)} to look at it, or to use it.`;
-  }
-
   /** Why something would not be opened, bought or used. */
   private refusal(why: Extract<SimEvent, { type: 'denied' }>['why'], me: PlayerState): string {
     const { state, dungeon } = this.world.session;
     const near = inReach(state, dungeon, me);
     switch (why) {
-      case 'bag': return `Your bag is full. Drop something first${this.world.controls.touch ? '' : ` (${hint(settings.bindings, 'bag', this.menu.layout)})`}.`;
       case 'foes': return 'It will not open while anything in this room still moves.';
       case 'fragments': return `The lock has three sockets. You have ${state.fragments} of ${FRAGMENTS} fragments.`;
       case 'sealed': return 'It is sealed. Something in this room will open it.';
@@ -517,6 +503,7 @@ export class Hud {
       case 'begun': return 'Too late for that now.';
       case 'stone': return 'You need a revival stone.';
       case 'flasks': return `You can carry no more than ${me.flaskCap}.`;
+      default: return 'That cannot be used now.';
     }
   }
 
@@ -575,6 +562,7 @@ export class Hud {
   }
 
   update(): void {
+    this.menu.readPad();
     const { width, height } = this.canvas;
     this.ctx.clearRect(0, 0, width, height);
     const u = this.world.unit();
@@ -783,12 +771,7 @@ export class Hud {
     }
     const { controls } = this.world;
     const below = y + (key ? 32 : 0) * u;
-    this.bagLabel
-      .setVisible(visible)
-      .setFontSize(Math.round(12 * u))
-      .setPosition(x, below + 8 * u)
-      .setText(`${controls.touch ? '' : `${hint(settings.bindings, 'bag', this.menu.layout)}   `}Bag ${me.bag.length} of ${BAG}`);
-    let foot = below + 26 * u;
+    let foot = below + 8 * u;
     this.purse.setVisible(visible).setFontSize(Math.round(13 * u)).setPosition(x + 17 * u, foot).setText(String(me.coins));
     if (visible) this.drawCoin(x + 7 * u, foot, 5.5 * u);
     foot += 14 * u;
@@ -814,29 +797,25 @@ export class Hud {
 
     const fallen = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? fallenNear(state, me) : null;
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me) : null;
-    const offered = !usable ? null : 'drop' in usable ? { item: usable.drop.item } : 'thing' in usable && usable.thing.kind === 'ware' && usable.thing.ware!.kind === 'item' ? { item: usable.thing.ware!.item, price: usable.thing.ware!.price } : null;
-    this.compared = offered ? this.compare.draw(me, offered.item, offered.price, x, this.errandFoot + 8 * u, u) : false;
-    controls.canUse = usable !== null || fallen !== null;
     // Someone lying here who can be raised comes before anything else in reach. While they are being raised the bar says it all.
     const name = fallen && this.world.online?.members.find((o) => o.id === fallen.playerId)?.name;
     const how = fallen && means(me, state);
     const prompt: Prompt | null = fallen && (how || !usable)
       ? me.raising ? null : { text: how ? `Hold to bring back ${name}` : `${name} has fallen`, more: how === 'rite' ? 'Your rite. It will be three minutes before you can again.' : how === 'stone' ? 'It takes the revival stone.' : 'You need a revival stone.', pad: 'RAISE' }
       : usable && this.promptFor(usable, me);
+    controls.canUse = prompt !== null || fallen !== null;
     this.padLabels[4].setText(prompt?.pad ?? (fallen ? 'RAISE' : ''));
     const { width, height } = this.canvas;
     // On a touch screen the button says what to do, and only what has more to say needs naming.
     const { use } = touchButtons(width, height, u);
     const onButton = controls.touch && use.x === width / 2;
-    this.dropNote
+    this.useNote
       .setVisible(prompt?.more !== undefined)
       .setFontSize(Math.round(14 * u))
-      .setWrap(Math.min(width - (controls.touch && !onButton ? 480 : 24) * u, 560 * u))
+      .setWrap(Math.min(width - 24 * u, 560 * u))
       .setText(prompt?.more ?? '');
-    // The window at the side says it all already.
-    if (this.compared) this.dropNote.setVisible(false);
-    const hintY = onButton ? use.y - use.r - 22 * u - this.dropNote.height : height * 0.68;
-    this.dropNote.setPosition(width / 2, hintY + 13 * u);
+    const hintY = onButton ? use.y - use.r - 22 * u - this.useNote.height : height * 0.68;
+    this.useNote.setPosition(width / 2, hintY + 13 * u);
     const keyed = controls.touch ? '' : `${hint(settings.bindings, 'use', this.menu.layout)}   `;
     this.useHint
       .setVisible(prompt !== null && (!controls.touch || prompt.more !== undefined))
@@ -863,19 +842,19 @@ export class Hud {
     this.drawOrder(width, u, visible && this.screen === 'none');
   }
 
-  private promptFor(it: NonNullable<ReturnType<typeof inReach>>, me: PlayerState): Prompt {
-    if ('drop' in it) return { text: it.drop.item.name, more: glance(me.classId, me.gear, it.drop.item), pad: 'TAKE', color: RARITY_COLORS[it.drop.item.rarity] };
+  private promptFor(it: NonNullable<ReturnType<typeof inReach>>, me: PlayerState): Prompt | null {
     if ('gate' in it) return { text: 'Unlock the door', pad: 'OPEN' };
     if ('note' in it) return { text: `Read ${WRITINGS[it.note.id].look === 'scroll' ? 'the scroll' : 'the note'}`, pad: 'READ' };
     if ('chest' in it) {
       const { kind, curse, roomId } = it.chest;
-      if (kind === 'cursed') return { text: 'Open the cursed chest', more: `Good arms, a power and ${CURSED_COINS} coins. In return ${CURSES[curse!].note}, until you have cleared ${CURSED_FOR} rooms.`, pad: 'OPEN', color: 0xd9705c };
+      if (kind === 'cursed') return { text: 'Open the cursed chest', more: `A power and ${CURSED_COINS} coins. In return ${CURSES[curse!].note}, until you have cleared ${CURSED_FOR} rooms.`, pad: 'OPEN', color: 0xd9705c };
       const vault = this.world.session.dungeon.forks.some((pair) => pair.includes(roomId)) && !this.world.session.state.rooms[roomId].shut;
       return { text: 'Open the chest', pad: 'OPEN', ...(vault ? { more: 'The other vault will shut for good.' } : {}) };
     }
+    if (!('thing' in it)) return null;
     const { thing } = it;
     if (thing.kind === 'revival') return { text: 'Take the revival stone', more: 'It will bring back one who has fallen.', pad: 'TAKE', color: 0x9fc4d8 };
-    if (thing.kind === 'ware') return { text: `${wareName(thing.ware!)}, ${coins(thing.ware!.price)}`, more: this.wareNote(thing.ware!, me), pad: 'BUY', color: thing.ware!.kind === 'item' ? RARITY_COLORS[thing.ware!.item.rarity] : undefined };
+    if (thing.kind === 'ware') return { text: `${wareName(thing.ware!)}, ${coins(thing.ware!.price)}`, more: this.wareNote(thing.ware!, me), pad: 'BUY' };
     if (thing.kind === 'altar') return { text: `Give ${tollOf(me)} of your ${me.maxHp} health for a power`, more: 'You will not get it back until the run ends.', pad: 'GIVE', color: 0xd9705c };
     if (thing.kind === 'fountain') return { text: 'Drink from the spring', more: 'It mends everything, once.', pad: 'DRINK' };
     if (thing.kind === 'tablet') return { text: 'Read the tablet', pad: 'READ' };
@@ -889,7 +868,6 @@ export class Hud {
   }
 
   private wareNote(ware: Ware, me: PlayerState): string {
-    if (ware.kind === 'item') return glance(me.classId, me.gear, ware.item);
     return ware.kind === 'boon' ? boonNote(ware.id, isSkilled(me.classId)) : CLASSES[me.classId].flask.prayer ? 'One more prayer.' : 'One more flask to drink from.';
   }
 
@@ -978,10 +956,10 @@ export class Hud {
     const tired = skill !== undefined && this.world.me().skillRest > 0;
     const me = this.world.me();
     const { ability } = kitOf(me);
-    (['attack', 'block', 'dodge', 'drink', 'use', 'bag', 'ability'] as const).forEach((name, i) => {
+    (['attack', 'block', 'dodge', 'drink', 'use', 'ability'] as const).forEach((name, i) => {
       if ((name === 'use' && !controls.canUse) || (name === 'ability' && !ability)) return void this.padLabels[i].setVisible(false);
       const b = buttons[name];
-      const on = name !== 'bag' && controls.fingers[name] !== null;
+      const on = controls.fingers[name] !== null;
       g.fillStyle(i === 0 ? 0x5c140f : 0x2b2620, on ? 0.85 : 0.5).fillCircle(b.x, b.y, b.r);
       g.lineStyle(2 * u, 0x9a8c70, 0.8).strokeCircle(b.x, b.y, b.r);
       this.padLabels[i].setFontSize(11 * u).setPosition(b.x, b.y).setAlpha(name === 'block' && tired ? 0.35 : 1);
@@ -991,7 +969,7 @@ export class Hud {
         // The rim fills as it comes back.
         if (waits) g.lineStyle(4 * u, 0x7f98a6, 0.9).strokeShare(b.x, b.y, b.r, 1 - me.abilityRest / rest);
         this.padLabels[i].setText(waits ? String(Math.ceil(me.abilityRest)) : pad).setAlpha(!waits && me.stamina < ability!.stamina ? 0.45 : 1);
-      } else if (name !== 'use' && name !== 'bag') this.padLabels[i].setText(moves[name].pad);
+      } else if (name !== 'use') this.padLabels[i].setText(moves[name].pad);
     });
     const stick = controls.stick;
     const ox = stick?.ox ?? 82 * u;

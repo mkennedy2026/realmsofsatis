@@ -20,6 +20,7 @@ vi.mock('../src/client/menu/menu', () => ({
     show() {}
     wait() {}
     say() {}
+    readPad() {}
   },
 }));
 

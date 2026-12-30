@@ -7,6 +7,7 @@ import { setAction, stagger } from './actor';
 import { knows } from './build';
 import { harm, hidden } from './combat';
 import { ENEMIES } from './data/enemies';
+import { kitOf } from './items';
 import { dist } from './math';
 import { mend, shadowBurst, type PowerContext } from './powers';
 import type { EnemyState, PlayerState, WorldState } from './types';
@@ -97,7 +98,7 @@ export function runPassives(ctx: PowerContext): void {
       const by = player(ev.by);
       if (by) onKill(by, foe);
       const master = player(servants.find((e) => e.id === ev.by)?.owner ?? -1);
-      if (master && knows(master, 'w_tithe')) mend(master, TITHE, events);
+      if (master) mend(master, (knows(master, 'w_tithe') ? TITHE : 0) + kitOf(master).leech, events);
     } else if (ev.type === 'hit') {
       const p = player(ev.sourceId);
       const foe = enemies.find((e) => e.id === ev.targetId);

@@ -47,9 +47,9 @@ describe('flasks on the floor', () => {
 
 describe('what can be carried', () => {
   it('is three at first, or as many as one sets out with, and one more for each thing bought at the camp', () => {
-    expect([flasksFor(2, []), flasksFor(3, []), flasksFor(5, []), flasksFor(3, ['belt']), flasksFor(3, ['belt', 'satchel'])]).toEqual([3, 3, 5, 4, 5]);
+    expect([flasksFor(2, []), flasksFor(3, []), flasksFor(5, []), flasksFor(3, ['belt'])]).toEqual([3, 3, 5, 4]);
     expect(arena().me.flaskCap).toBe(Math.max(3, CLASSES.knight.flask.count));
-    expect(arena({ perks: ['belt', 'satchel'] }).me.flaskCap).toBe(arena().me.flaskCap + 2);
+    expect(arena({ perks: ['belt', 'satchel'] }).me.flaskCap, 'the satchel is no longer sold').toBe(arena().me.flaskCap + 1);
   });
 });
 

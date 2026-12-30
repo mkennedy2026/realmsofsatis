@@ -8,7 +8,7 @@ import { RISE_TIME } from '../sim/ai';
 import { CLASS_IDS } from '../sim/data/classes';
 import { ENEMIES } from '../sim/data/enemies';
 import { standing, type Standing } from '../sim/data/xp';
-import { isPlain, kitOf } from '../sim/items';
+import { kitOf } from '../sim/items';
 import { begun } from '../sim/things';
 import type { ClassId, EnemyState, Gear, PlayerState, SimEvent } from '../sim/types';
 import { type Mood, Sound } from './audio/sound';
@@ -380,7 +380,7 @@ export class Game {
     const { state } = this.session;
     const me = this.me();
     this.view.react(ev, state, me);
-    if (ev.type !== 'taken' || ev.actorId === me.id) this.audio.handle(ev, state, me.id);
+    this.audio.handle(ev, state, me.id);
     if (ev.type === 'rise') {
       const who = state.enemies.find((e) => e.id === ev.actorId);
       if (who && dropsIn(who, this.view.fixtures.inWater(ev))) setTimeout(() => this.audio.play('stepHeavy', ev, 1.6), RISE_TIME * 980);
@@ -391,7 +391,7 @@ export class Game {
       this.out = false;
       const learned = this.lesson();
       const came = change((p) => finish(p, me.coins, ev.type === 'victory', this.learned()));
-      this.home = { ...came, learned, things: [me.gear.weapon, me.gear.offhand, ...me.bag].filter((i) => !isPlain(i)), before: progress.kept };
+      this.home = { ...came, learned };
     }
     this.hud.onSim(ev);
   }

@@ -1,19 +1,17 @@
 /** The parts of the level that move or change: chests, gates, the hatch, traps, things on the floor, cannonballs and the anchor. */
 import * as THREE from 'three';
 import { anchorAt, attackOf } from '../../sim/combat';
-import { RARITY_IDS } from '../../sim/data/arms';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
 import { bladeAt, machineryOf, spikesAt } from '../../sim/traps';
-import type { Chest, ClassId, Drop, Entity, WorldState } from '../../sim/types';
-import { RARITY_COLORS } from '../config';
+import type { Chest, Entity, WorldState } from '../../sim/types';
 import { type Arms, present } from './cast';
 import type { View } from './crowd';
 import { DepthsMachines } from './depthsMachines';
 import { spark } from './effects';
 import type { Figure } from './figure';
 import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
-import { type Marks, tone } from './marks';
+import type { Marks } from './marks';
 import type { Specks } from './specks';
 import type { Spark } from './stage';
 
@@ -31,8 +29,6 @@ const LID = 0.5;
 /** Seconds before landing at which a cannonball comes into view, and from how high. */
 const BALL_SEEN = 0.4;
 const BALL_HIGH = 10;
-/** Seconds something flung on the floor is in the air. */
-const TOSS = 0.42;
 const COLD = [0.35, 0.72, 0.75] as const;
 const PALE = [1, 0.9, 0.68] as const;
 
@@ -70,13 +66,6 @@ interface Crumble {
   /** Seconds since it came down, or -1. */
   since: number;
 }
-interface Lying {
-  mesh: THREE.Object3D;
-  worth: number;
-  x: number;
-  y: number;
-  age: number;
-}
 interface Ripple {
   x: number;
   y: number;
@@ -93,26 +82,9 @@ export function piece(kit: Kit, sheet: Sheet, part: string, material: THREE.Mate
   return mesh;
 }
 
-/** Something held, laid flat on the floor with its middle over the origin. */
-export function lay(arms: Arms, base: string, classId: ClassId, material: THREE.Material): THREE.Object3D {
-  const part = base === 'heater' && classId === 'paladin' ? 'crossed' : base;
-  const { lo, size } = arms.model.parts[part];
-  const mesh = new THREE.Mesh(arms.model.geometry(part), material);
-  mesh.castShadow = mesh.receiveShadow = true;
-  // As it was made, its length runs along z. Whichever side it is thinnest on goes down.
-  const flat = size[0] < size[1];
-  mesh.position.set(...(flat ? [lo[1] + size[1] / 2, -lo[0], -(lo[2] + size[2] / 2)] : [-(lo[0] + size[0] / 2), -lo[1], -(lo[2] + size[2] / 2)]) as [number, number, number]);
-  if (flat) mesh.rotation.z = Math.PI / 2;
-  const group = new THREE.Group();
-  group.add(mesh);
-  return group;
-}
-
 export class Fixtures {
   /** Spikes and machinery rattle before they strike. */
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
-  /** The class of whoever is looking. */
-  viewer: ClassId = 'knight';
   readonly group = new THREE.Group();
   private readonly chests = new Map<number, Box>();
   private readonly gates = new Map<number, { mesh: THREE.Mesh; since: number }>();
@@ -123,8 +95,6 @@ export class Fixtures {
   private readonly spikes: { trap: number; mesh: THREE.InstancedMesh; up: number }[] = [];
   private readonly blades = new Map<number, THREE.Mesh>();
   private readonly machines?: DepthsMachines;
-  private readonly drops = new Map<number, Lying>();
-  private readonly iron: THREE.MeshStandardMaterial;
   /** The Depths' own spike iron. */
   private readonly worksIron?: THREE.MeshStandardMaterial;
   private readonly tineIron?: THREE.MeshStandardMaterial;
@@ -140,12 +110,10 @@ export class Fixtures {
   constructor(
     private readonly d: Dungeon,
     private readonly kit: Kit,
-    private readonly arms: Arms,
     private readonly specks: Specks,
     private readonly forged: () => THREE.MeshStandardMaterial,
   ) {
     const { group } = this;
-    this.iron = forged();
     const machines = machineryOf(d);
     if (machines.length) this.machines = new DepthsMachines(group, kit, machines);
     for (const b of d.barriers) {
@@ -328,8 +296,6 @@ export class Fixtures {
       c.dye.dispose();
     }
     this.chests.clear();
-    for (const l of this.drops.values()) l.mesh.removeFromParent();
-    this.drops.clear();
     this.ripples.length = 0;
     this.wakes.clear();
     for (const a of this.anchors.values()) a.removeFromParent();
@@ -428,47 +394,6 @@ export class Fixtures {
       n.mesh.visible = (!n.secret || secret) && near(v, n.x, n.y);
       if (n.mesh.visible && !state.read.includes(n.id)) marks.shining(true).gleam(n.x, 0.03, n.y, 0.62, 0.55, PALE, 0.34 + 0.16 * Math.sin(seconds * 2 + n.x), false);
     }
-  }
-
-  private showDrops(state: WorldState, seconds: number, dt: number, v: View, marks: Marks, over: Marks, viewer?: number): void {
-      const drops = state.drops.filter(d => d.for === undefined || d.for === viewer);
-      const there = new Set(drops.map((d) => d.item.id));
-    for (const [id, l] of this.drops) {
-      if (there.has(id)) continue;
-      l.mesh.removeFromParent();
-      this.drops.delete(id);
-    }
-    for (const d of drops) {
-      const l = this.drops.get(d.item.id) ?? this.lay(d);
-      l.age += dt;
-      l.mesh.visible = near(v, l.x, l.y);
-      if (!l.mesh.visible) continue;
-      // It is flung up, and lands.
-      const t = clamp01(l.age / TOSS);
-      const up = t < 1 ? Math.abs(Math.cos(t * t * Math.PI * 1.5)) * (1 - t) * 0.9 : 0;
-      l.mesh.position.y = 0.012 + up;
-      l.mesh.children[0].parent!.rotation.x = (1 - t) * 5;
-      const c = tone(RARITY_COLORS[d.item.rarity]);
-      const breath = Math.sin(seconds * 2 + d.item.id);
-      marks.shining(false).gleam(l.x, 0.01, l.y, 0.55, 0.55, [0, 0, 0], 0.5 * t, false);
-      marks.shining(true).gleam(l.x, 0.016, l.y, 0.62 + l.worth * 0.14, 0.62 + l.worth * 0.14, c, (0.34 + l.worth * 0.13 + 0.1 * breath) * t, false);
-      if (l.worth >= 2) over.shining(true).gleam(l.x, 0.5 + l.worth * 0.32, l.y, 0.16, 0.8 + l.worth * 0.4, c, (0.34 + 0.1 * breath) * t);
-    }
-  }
-
-  private lay({ item, x: mx, y: my }: Drop): Lying {
-    // Two in one place lie side by side.
-    const x = mx + (((item.id * 7) % 5) * 5 - 10) / 56;
-    const y = my + (((item.id * 11) % 5) * 3 - 6) / 56;
-    const mesh = lay(this.arms, item.base, this.viewer, this.iron);
-    mesh.position.set(x, 0, y);
-    mesh.rotation.y = ((item.id * 2.4) % 6.28) - 3.14;
-    mesh.rotation.order = 'YXZ';
-    mesh.scale.setScalar(1.12);
-    this.group.add(mesh);
-    const made = { mesh, worth: RARITY_IDS.indexOf(item.rarity), x, y, age: 0 };
-    this.drops.set(item.id, made);
-    return made;
   }
 
   private showTraps(state: WorldState, seconds: number, v: View, marks: Marks): void {
@@ -627,7 +552,7 @@ export class Fixtures {
     return this.d.tiles[Math.floor(e.y) * this.d.width + Math.floor(e.x)] === Tile.Water;
   }
 
-  update(state: WorldState, seconds: number, dt: number, shown: readonly Shown[], v: View, marks: Marks, over: Marks, viewer?: number): void {
+  update(state: WorldState, seconds: number, dt: number, shown: readonly Shown[], v: View, marks: Marks, over: Marks): void {
     this.lights = [];
     const secret = this.d.barriers.some((b) => b.kind === 'cracked' && state.opened.includes(b.id));
     this.moveBars(state, dt);
@@ -641,7 +566,6 @@ export class Fixtures {
     for (const c of this.crumbles) this.crumble(c, dt);
     this.showChests(state, seconds, dt, v, marks);
     this.showNotes(state, seconds, v, marks, secret);
-    this.showDrops(state, seconds, dt, v, marks, over, viewer);
     this.showTraps(state, seconds, v, marks);
     this.machines?.update(state.tick, v, marks, this.lights, this.d.traps.length, this.onWarn);
     if (this.hatch && this.d.exit) {

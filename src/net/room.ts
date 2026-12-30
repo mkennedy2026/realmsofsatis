@@ -2,7 +2,8 @@
  * The host's side of a game: one Simulation, and whoever is connected to it. It knows nothing
  * of sockets, so that it can be run and tested anywhere.
  */
-import { characterOf, forget, keyOf, train, xpOf, type Character } from '../meta/characters';
+import { characterOf, cleanCharacters, forget, keyOf, mark, runWear, train, wear, wornOf, xpOf, type Character, type RunWear } from '../meta/characters';
+import { boonsOf, count, fitted, fresh, gearFor, perksOf, type Profile } from '../meta/profile';
 import { DIFFICULTIES, type DifficultyId } from '../sim/data/difficulty';
 import { CLASS_IDS } from '../sim/data/classes';
 import { standing } from '../sim/data/xp';
@@ -20,7 +21,8 @@ export type Send = (message: ToPlayer) => void;
 export interface Book {
   of(token: string): Character[];
   /** Puts down more experience for a hero. */
-  teach(token: string, who: string, xp: number): void;
+  teach(token: string, who: string, xp: number, worn?: RunWear): void;
+  profile?(token: string): Profile | undefined;
   /** Keeps these in place of what there was. */
   set(token: string, characters: unknown): void;
 }
@@ -41,6 +43,7 @@ interface Seat {
   loadout: Loadout;
   /** The hero who stands in the dungeon, and is paid for what is done there. */
   who: string;
+  worn?: RunWear;
   /** Has pressed the way in, so who they are is settled for this run. */
   entered: boolean;
   /** How much experience the run had given when they went in, and when they were last paid. */
@@ -72,8 +75,7 @@ function cleanLoadout(raw: Loadout): Loadout {
   return {
     classId: CLASS_IDS.includes(raw.classId) ? raw.classId : 'knight',
     hero: typeof raw.hero === 'string' ? raw.hero.slice(0, 16) : undefined,
-    brought: typeof raw.brought === 'object' && raw.brought ? raw.brought : undefined,
-    unlocked: { known: Array.isArray(known) ? known : undefined, perks: Array.isArray(perks) ? perks : undefined },
+    unlocked: { known: Array.isArray(known) ? known : undefined, perks: Array.isArray(perks) ? perks.filter((p) => p !== 'strongbox' && p !== 'satchel') : undefined },
   };
 }
 
@@ -118,7 +120,7 @@ class Told {
 export class Room {
   private readonly seats = new Map<Send, Seat>();
   /** Those who dropped out of this run, as they were when they did. */
-  private readonly gone = new Map<string, { player: PlayerState; who: string }>();
+  private readonly gone = new Map<string, { player: PlayerState; who: string; worn?: RunWear; since: number; counted: number }>();
   private built!: Dungeon;
   private sim!: Simulation;
   private difficulty: DifficultyId = 'knight';
@@ -159,8 +161,8 @@ export class Room {
     this.sim = new Simulation(this.built, this.seed(), this.difficulty, this.level);
     this.gone.clear();
     for (const seat of this.seats.values()) {
-      const unlocked = this.earned(seat);
-      this.sim.addPlayer(seat.id, seat.loadout.classId, seat.loadout.brought, unlocked);
+      const { brought, unlocked } = this.kit(seat);
+      this.sim.addPlayer(seat.id, seat.loadout.classId, brought, unlocked);
       seat.entered = started;
       seat.since = seat.counted = 0;
       seat.queue.length = 0;
@@ -175,15 +177,20 @@ export class Room {
     }
   }
 
-  /** What they have unlocked, by their own word, and what they have learned, by the book. */
-  private earned(seat: Seat): Unlocked {
+  /** Always build gear, use credit, and skills from the host's record, never from the loadout message. */
+  private kit(seat: Seat): { brought: ReturnType<typeof gearFor>; unlocked: Unlocked } {
     const all = this.book.of(seat.token);
     // A hero's class is for good, whatever the browser says of it.
     const hero = all.find((c) => keyOf(c) === seat.loadout.hero);
     if (hero) seat.loadout.classId = hero.classId;
     seat.who = hero ? keyOf(hero) : seat.loadout.classId;
-    const { xp, learned, ability } = characterOf(all, seat.who);
-    return { ...seat.loadout.unlocked, xp, skills: { learned, ability } };
+    const account = this.book.profile?.(seat.token);
+    const profile = account ?? fresh();
+    const c = fitted(profile, characterOf(all, seat.who));
+    const { xp, learned, ability } = c;
+    seat.worn = runWear(c);
+    const unlocks = account ? { known: boonsOf(account), perks: perksOf(account) } : seat.loadout.unlocked;
+    return { brought: gearFor(profile, c.classId, c.arms!), unlocked: { ...unlocks, xp, skills: { learned, ability }, worn: wornOf(c) } };
   }
 
   private playerOf(seat: Seat): PlayerState | undefined {
@@ -205,7 +212,7 @@ export class Room {
     for (const seat of only ? [only] : this.seats.values()) {
       const me = this.playerOf(seat);
       if (!seat.entered || !me || xp <= seat.counted) continue;
-      this.book.teach(seat.token, seat.who, xp - seat.counted);
+      this.book.teach(seat.token, seat.who, xp - seat.counted, seat.worn);
       seat.counted = xp;
       this.record(seat);
       paid = true;
@@ -220,7 +227,7 @@ export class Room {
 
   /** Who someone is can be changed until they have gone in. */
   private settled(seat: Seat): boolean {
-    return seat.entered && begun(this.sim.state);
+    return seat.entered && (begun(this.sim.state) || this.sim.state.xp > seat.since);
   }
 
   /** What they have learned can be changed then as well, and once the run is over, for the next one. */
@@ -230,8 +237,8 @@ export class Room {
 
   private refit(seat: Seat): void {
     if (this.settled(seat) || !this.playerOf(seat)) return;
-    const unlocked = this.earned(seat);
-    this.sim.replacePlayer(seat.id, seat.loadout.classId, seat.loadout.brought, unlocked);
+    const { brought, unlocked } = this.kit(seat);
+    this.sim.replacePlayer(seat.id, seat.loadout.classId, brought, unlocked);
   }
 
   private world(seat: Seat, fresh: boolean): void {
@@ -272,6 +279,20 @@ export class Room {
         this.refit(seat);
       }
       this.record(seat);
+    } else if (message.t === 'gear') {
+      if (this.mayTrain(seat)) {
+        const characters = structuredClone(this.book.of(seat.token));
+        const profile = { ...(this.book.profile?.(seat.token) ?? fresh()), characters };
+        const who = message.hero ?? seat.who;
+        const changedWear = message.wear !== undefined && wear(profile, who, message.wear);
+        const choice = message.mark;
+        const changedMark = choice && mark(characters, who, choice.id, choice.rank, choice.pick);
+        if (changedWear || changedMark) {
+          this.book.set(seat.token, characters);
+          this.refit(seat);
+        }
+      }
+      this.record(seat);
     } else if (message.t === 'dismiss') {
       const all = structuredClone(this.book.of(seat.token));
       if (this.mayTrain(seat) && forget(all, message.hero)) {
@@ -282,7 +303,16 @@ export class Room {
       this.record(seat);
     } else if (message.t === 'restore') {
       if (this.mayTrain(seat)) {
-        this.book.set(seat.token, message.characters);
+        // An explicit code can restore old XP and skills. Gear mastery is still only earned here.
+        const before = this.book.of(seat.token);
+        const profile = this.book.profile?.(seat.token) ?? fresh();
+        const next = cleanCharacters(message.characters, count).map((c): Character => {
+          const saved = before.find((old) => keyOf(old) === keyOf(c) && old.classId === c.classId);
+          const { arms, suit, raise, mastery } = saved ?? {};
+          const use = Math.max(0, ...Object.values(mastery ?? {}).map((m) => m.use));
+          return { ...c, xp: Math.max(c.xp, use), arms: arms ?? (c.arms ? fitted(profile, c).arms : undefined), suit, raise, mastery };
+        });
+        this.book.set(seat.token, next);
         this.refit(seat);
         this.party();
       }
@@ -320,10 +350,13 @@ export class Room {
       this.gone.delete(token);
       this.sim.state.players.push({ ...before.player, playerId: seat.id });
       seat.who = before.who;
+      seat.worn = before.worn;
+      // Preserve what this seat learned before leaving, excluding what happened while absent.
+      seat.since = before.since + seat.counted - before.counted;
       seat.entered = true;
     } else {
-      const unlocked = this.earned(seat);
-      this.sim.addPlayer(seat.id, seat.loadout.classId, seat.loadout.brought, unlocked);
+      const { brought, unlocked } = this.kit(seat);
+      this.sim.addPlayer(seat.id, seat.loadout.classId, brought, unlocked);
     }
     send({ t: 'welcome', id: seat.id, host });
     this.world(seat, !before);
@@ -339,7 +372,7 @@ export class Room {
     this.pay(seat);
     this.seats.delete(from);
     const me = this.sim.state.players.find((p) => p.playerId === seat.id);
-    if (me && this.started) this.gone.set(seat.token, { player: me, who: seat.who });
+    if (me && this.started && seat.entered) this.gone.set(seat.token, { player: me, who: seat.who, worn: seat.worn, since: seat.since, counted: seat.counted });
     this.sim.removePlayer(seat.id);
     // With nobody left, the next to arrive finds it as new.
     if (!this.seats.size) this.build(false);
@@ -379,7 +412,8 @@ export class Room {
     }
     const events = this.sim.step(inputs);
     this.pending.push(...events);
-    if (events.some((ev) => ev.type === 'roomCleared' || ev.type === 'solved' || ev.type === 'victory' || ev.type === 'defeat')) this.pay();
+    // Checkpoint every XP award so a host crash cannot lose an incomplete room's mastery.
+    this.pay();
     if (++this.ticks % EVERY) return;
     const change: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(this.sim.state)) {

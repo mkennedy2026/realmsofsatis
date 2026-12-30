@@ -95,6 +95,9 @@ const VENT: AttackDef = { windup: 0.9, active: 0.2, recovery: 1.5, damage: 0, sh
 /** What a bolt does to a foe when a parry sends it back. */
 export const RETURNED_BOLT: AttackDef = { windup: 0, active: 0, recovery: 0, damage: 45, reach: 0, arc: 0, knockback: 5, poise: 60, blockCost: 0 };
 
+/** What a wraith throws. It does as much as a skeleton's sword, before anything is made of either. */
+export const WRAITH_BOLT: AttackDef = { windup: 0.5, active: 0.08, recovery: 0.45, damage: 10, reach: 8, arc: 4 * deg, knockback: 2, poise: 0, blockCost: 0, ranged: 11 };
+
 const HAMMER_SWEEP: AttackDef = { windup: 0.72, active: 0.18, recovery: 0.72, damage: 30, reach: 2.35, arc: 200 * deg, knockback: 8, poise: 0, blockCost: 50, heavy: true };
 const HAMMER_SLAM: AttackDef = { windup: 1, active: 0.12, recovery: 1.15, damage: 42, shape: 'slam', ahead: 2, reach: 1.75, arc: 0, knockback: 10, poise: 0, blockCost: 200, heavy: true, noParry: true };
 const HAMMER_CHARGE: AttackDef = { windup: 0.85, active: 0.95, recovery: 0.9, damage: 32, shape: 'charge', speed: 9.5, reach: 0.25, arc: 0, knockback: 11, poise: 0, blockCost: 70, heavy: true, noParry: true };

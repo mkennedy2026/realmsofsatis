@@ -1,11 +1,12 @@
 /** The warlock and the dead they bind. */
 import { describe, expect, it } from 'vitest';
 import { CLASSES, CLASS_IDS } from '../src/sim/data/classes';
-import { MOST } from '../src/sim/servants';
+import { RAISES } from '../src/sim/data/worn';
 import { NO_INPUT, type ClassId, type EnemyState, type EnemyTypeId, type PlayerInput, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { buildKeep } from './keep';
 
+const MOST = RAISES.skeletons.most;
 const d = buildKeep();
 const SPOT = { x: 28, y: 55.4 };
 

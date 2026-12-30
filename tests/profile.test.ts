@@ -1,6 +1,6 @@
 /** What is kept between runs: earning it, spending it, losing nothing, and carrying it somewhere else in a code. */
 import { describe, expect, it } from 'vitest';
-import { ARMS_FOR_SALE, POWERS_FOR_SALE, ROLL, boonsOf, buy, carry, classesOf, cleanProfile, finish, fresh, fromCode, gearFor, has, keep, perksOf, priceOf, refusal, setOut, settle, toCode, unlockName, wants, type Profile, type Unlock } from '../src/meta/profile';
+import { ARMS_FOR_SALE, POWERS_FOR_SALE, RAISES_FOR_SALE, ROLL, SUITS_FOR_SALE, boonsOf, buy, carry, classesOf, cleanProfile, finish, fresh, fromCode, gearFor, has, perksOf, priceOf, refusal, setOut, settle, toCode, unlockName, wants, type Profile, type Unlock } from '../src/meta/profile';
 import { BASE_IDS, USUAL } from '../src/sim/data/arms';
 import { BOONS, GIFT_IDS, POWER_IDS } from '../src/sim/data/boons';
 import { CLASS_IDS } from '../src/sim/data/classes';
@@ -27,16 +27,17 @@ describe('what can be unlocked', () => {
       // What is no longer sold keeps its place.
       ...(Object.keys(PERKS) as PerkId[]).map((id): Unlock => `perk:${id}`),
     ];
+    wanted.push(...SUITS_FOR_SALE.map((id): Unlock => `suit:${id}`), ...RAISES_FOR_SALE.map((id): Unlock => `raise:${id}`));
     expect(new Set(ROLL).size).toBe(ROLL.length);
     expect([...ROLL].sort()).toEqual(wanted.sort());
     // Old codes are read by position. Add to the end of the roll, and then to this number.
-    expect(ROLL.length).toBe(54);
-    expect([ROLL[0], ROLL[17], ROLL[43]]).toEqual(['class:archer', 'power:backdraft', 'perk:strongbox']);
+    expect(ROLL.length).toBe(66);
+    expect([ROLL[0], ROLL[17], ROLL[43], ROLL[53], ROLL[54]]).toEqual(['class:archer', 'power:backdraft', 'perk:strongbox', 'perk:satchel', 'suit:scoutmail']);
     for (const u of ROLL) {
       expect(priceOf(u), u).toBeGreaterThan(0);
       expect(unlockName(u).length, u).toBeGreaterThan(2);
     }
-    expect(ARMS_FOR_SALE).toHaveLength(18);
+    expect(ARMS_FOR_SALE).toHaveLength(16);
   });
 
   it('leaves enough for a first run: a class, its arms, every gift and powers of all four families', () => {
@@ -75,7 +76,7 @@ describe('what can be unlocked', () => {
 
   it('can all be had in the end, and then every power is known', () => {
     const p = all();
-    expect(p.owned).toHaveLength(ROLL.length - 1); // all but the token, which is no longer sold
+    expect(p.owned).toHaveLength(ROLL.length - 5); // Five retired unlocks retain their code positions.
     expect(classesOf(p)).toEqual(CLASS_IDS);
     expect(boonsOf(p)).toHaveLength(POWER_IDS.length + GIFT_IDS.length);
   });
@@ -93,17 +94,14 @@ describe('a run', () => {
 
   it('loses nothing if the page is closed in the middle of it', () => {
     const p = all();
-    const thing = item(4);
-    keep(p, thing);
     const before = p.coins;
-    setOut(p, true);
-    expect([p.kept, p.run?.brought?.name]).toEqual([null, thing.name]);
-    carry(p, 77);
-    const later = cleanProfile(JSON.parse(JSON.stringify(p)));
+    // An old run could still have the legacy strongbox item on it instead of in the profile.
+    const later = cleanProfile({ ...p, run: { classId: 'knight', coins: 77, xp: 40, brought: item(4) } });
     expect(settle(later)).toBe(77);
-    expect([later.coins, later.kept?.name, later.run]).toEqual([before + 77, thing.name, null]);
+    expect([later.coins, later.kept, later.run]).toEqual([before + 77 + 150, null, null]);
+    expect(later.characters[0].xp).toBe(40);
     expect(settle(later)).toBe(0);
-    expect(later.coins).toBe(before + 77);
+    expect(later.coins).toBe(before + 77 + 150);
   });
 
   it('setting out again settles the one before', () => {
@@ -123,18 +121,9 @@ describe('a run', () => {
     expect(gearFor(p, 'mage', wanted, false).weapon.base).toBe('staff');
   });
 
-  it('takes what is in the strongbox only if there is one, and only for whoever can use it', () => {
-    const p = fresh();
-    keep(p, item(4));
-    expect(p.kept).toBeNull();
-    p.owned.push('perk:strongbox');
-    const thing = item(4);
-    keep(p, thing);
-    const usual = USUAL.knight;
-    const slot = Object.values(gearFor(p, 'knight', usual, true)).find((i) => i.name === thing.name);
-    expect(slot?.rarity).toBe('legendary');
-    expect(Object.values(gearFor(p, 'archer', USUAL.archer, true)).every((i) => i.rarity === 'common')).toBe(true);
-    expect(Object.values(gearFor(p, 'knight', usual, false)).every((i) => i.rarity === 'common')).toBe(true);
+  it('only takes plain gear, even if an old loadout would have carried a strongbox item', () => {
+    const p = { ...fresh(), kept: item(4) };
+    expect(Object.values(gearFor(p, 'knight', USUAL.knight, true)).every((i) => i.rarity === 'common')).toBe(true);
   });
 });
 
@@ -148,7 +137,7 @@ describe('a save code', () => {
       p.owned = ROLL.filter((u, k) => u !== 'perk:token' && (i * 31 + k * k * 7) % 5 < 2);
       if (i % 3 === 0) p.kept = { ...item(i + 1), id: 0 };
       const code = toCode(p);
-      expect(fromCode(code)).toEqual(p);
+      expect(fromCode(code)).toEqual(cleanProfile(p));
       expect(code).toMatch(/^SATIS1-[\w-]+\.[0-9a-z]{7}$/);
     }
     expect(toCode(fresh()).length).toBeLessThan(50);
@@ -156,7 +145,7 @@ describe('a save code', () => {
   });
 
   it('puts up with being wrapped and padded, but not with being wrong', () => {
-    const code = toCode({ ...rich(321), kept: item(9) });
+    const code = toCode(rich(321));
     expect(fromCode(`  ${code.slice(0, 20)}\n${code.slice(20)} \r\n`)?.coins).toBe(321);
     for (const bad of ['', 'SATIS1-', 'hello', code.slice(0, -1), code.slice(1), code.replace('SATIS1', 'SATIS2'), `${code}.x`, code.slice(0, 15) + code.slice(16)]) expect(fromCode(bad), bad).toBeNull();
     for (let i = 7; i < code.length; i++) {

@@ -1,8 +1,8 @@
 import { it, expect, vi } from 'vitest';
-import { Fixtures } from '../src/client/world/fixtures';
 import { Phials } from '../src/client/world/phials';
 import type { Marks } from '../src/client/world/marks';
 import { Hud } from '../src/client/hud/hud';
+import { POWER_IDS } from '../src/sim/data/boons';
 import { arena } from './arena';
 
 it('shows personal coin gains only to their recipient, and shared gains to the party', () => {
@@ -30,13 +30,14 @@ it('neither shows nor warns about someone else’s reserved flask', () => {
   expect(phials.group.children).toHaveLength(0);
 });
 
-it('removes reserved drops when changing player and never draws another share', () => {
-  const mesh = {removeFromParent:vi.fn()};
-  const f = {drops:new Map([[3,{mesh}]]),lay:vi.fn()};
-  Reflect.get(Fixtures.prototype,'showDrops').call(f,{drops:[{item:{id:3},for:7}]},0,0,{}, {}, {}, 2);
-  expect(mesh.removeFromParent).toHaveBeenCalledOnce();
-  expect(f.lay).not.toHaveBeenCalled();
+it('keeps the merchant prompt for flasks and powers', () => {
+  const prompt = Reflect.get(Hud.prototype, 'promptFor');
+  const hud = { wareNote: () => 'A useful draught.' };
+  const ask = (ware: { kind: string; price: number; id?: string }) => prompt.call(hud, { thing: { kind: 'ware', ware } }, { classId: 'knight' });
+  expect(ask({ kind: 'flask', price: 10 })).toMatchObject({ text: expect.stringContaining('10 coins'), pad: 'BUY' });
+  expect(ask({ kind: 'boon', price: 20, id: POWER_IDS[0] })).toMatchObject({ text: expect.stringContaining('20 coins'), pad: 'BUY' });
 });
+
 it('restores an outstanding choice on reconnect without a replayed event',()=>{
   const h={world:{paused:false},show:vi.fn(),menu:{},screen:'none'};
   const me={action:'idle',offer:['first'],rerolls:2};

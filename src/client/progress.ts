@@ -1,21 +1,41 @@
 /** The player's own record of coins and unlocks, kept in this browser. What it means is in src/meta/profile.ts. */
-import { USUAL, choices, usable, type BaseId } from '../sim/data/arms';
+import type { BaseId } from '../sim/data/arms';
 import type { ClassId, Gear, Slot } from '../sim/types';
 import type { Unlocked } from '../sim/world';
-import { characterOf, cleanCharacters, keyOf, type Character } from '../meta/characters';
-import { boonsOf, count, cleanProfile, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
+import { characterOf, cleanCharacters, keyOf, wornOf, type Character } from '../meta/characters';
+import { boonsOf, count, cleanProfile, fitted, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
 import { saveSettings, settings } from './settings';
 
 const KEY = 'realms-of-satis-progress';
+const GEAR_BACKUP = `${KEY}-before-gear`;
 
 /** Where progress is kept when it belongs to an account on a host's computer and not to this browser. */
 let account: ((p: Profile) => void) | null = null;
 
-/** What the browser held before there were heroes is set aside once, in case it is ever wanted. */
+function beforeGear(saved: string): unknown {
+  try {
+    const previous = JSON.parse(saved) as Partial<Profile> | null;
+    return previous && typeof previous === 'object' && previous.gearVersion !== 1 ? previous : null;
+  } catch {
+    return null;
+  }
+}
+
+function backupGear(saved: string): void {
+  if (localStorage.getItem(GEAR_BACKUP) === null) localStorage.setItem(GEAR_BACKUP, saved);
+}
+
+/** Save the untouched browser record before migration can rewrite it. */
 function setAside(): void {
   try {
     const saved = localStorage.getItem(KEY);
-    if (saved && !saved.includes('"look"') && localStorage.getItem(`${KEY}-before-heroes`) === null) localStorage.setItem(`${KEY}-before-heroes`, saved);
+    if (!saved) return;
+    if (!saved.includes('"look"') && localStorage.getItem(`${KEY}-before-heroes`) === null) localStorage.setItem(`${KEY}-before-heroes`, saved);
+    const previous = beforeGear(saved);
+    if (previous) {
+      backupGear(saved);
+      localStorage.setItem(KEY, JSON.stringify(cleanProfile(previous)));
+    }
   } catch {
     // Nothing is kept here anyway.
   }
@@ -41,6 +61,8 @@ export let keeping = true;
 function write(): void {
   if (account) return account(progress);
   try {
+    const saved = localStorage.getItem(KEY);
+    if (saved && beforeGear(saved)) backupGear(saved);
     localStorage.setItem(KEY, JSON.stringify(progress));
     keeping = true;
   } catch {
@@ -51,6 +73,7 @@ function write(): void {
 /** Every change goes through here. It starts from what is saved, in case another tab has been at it. */
 export function change<T>(act: (p: Profile) => T): T {
   if (keeping) Object.assign(progress, read() ?? progress);
+  fitSettings();
   const result = act(progress);
   write();
   fitSettings();
@@ -81,9 +104,10 @@ function fitSettings(): void {
     changed = true;
   }
   for (const [classId, arms] of Object.entries(loadouts) as [ClassId, Record<Slot, BaseId>][]) {
+    const good = fitted(progress, { ...characterOf([], classId), arms }).arms!;
     for (const slot of ['weapon', 'offhand'] as const) {
-      if (has(progress, `arm:${arms[slot]}`) && choices(classId, slot).includes(arms[slot])) continue;
-      arms[slot] = USUAL[classId][slot];
+      if (good[slot] === arms[slot]) continue;
+      arms[slot] = good[slot];
       changed = true;
     }
   }
@@ -133,20 +157,24 @@ export function watchProgress(changed: () => void): void {
   window.addEventListener('storage', (e) => {
     if (account || e.key !== KEY) return;
     Object.assign(progress, read() ?? fresh());
+    fitSettings();
     changed();
   });
 }
 
-/** Whether what is in the strongbox would go down with this class. */
-export const bringing = (classId: ClassId): boolean => settings.brings && progress.kept !== null && usable(progress.kept.base, classId);
+const fittedHero = (classId: ClassId): Character => {
+  const c = characterOf(progress.characters, who(classId));
+  return fitted(progress, { ...c, arms: c.arms ?? settings.loadouts[classId] });
+};
 
-/** What someone of this class takes down with them. */
-export const startingGear = (classId: ClassId): Gear => gearFor(progress, classId, settings.loadouts[classId], bringing(classId));
+/** The plain arms of the selected hero. */
+export const startingGear = (classId: ClassId): Gear => gearFor(progress, classId, fittedHero(classId).arms!);
 
 /** What they have unlocked and learned that the game itself needs to know of. */
 export function unlocked(classId: ClassId = settings.classId): Unlocked {
-  const { xp, learned, ability } = characterOf(progress.characters, who(classId));
-  return { known: boonsOf(progress), perks: perksOf(progress), xp, skills: { learned, ability } };
+  const c = fittedHero(classId);
+  const { xp, learned, ability } = c;
+  return { known: boonsOf(progress), perks: perksOf(progress), xp, skills: { learned, ability }, worn: wornOf(c) };
 }
 
 /** The host has said what each class has learned. It is the host's to keep, so it is only taken note of here. */
@@ -155,12 +183,12 @@ export function taught(characters: unknown): void {
   fitSettings();
 }
 
-/** Sets out: whatever run came before is over, and what comes along has left the strongbox. */
+/** Sets out and snapshots the actual local kit. In a party the host alone journals experience and use. */
 export function depart(classId: ClassId): Gear {
   return change((p) => {
     settle(p);
     const gear = startingGear(classId);
-    setOut(p, bringing(classId), classId, who(classId));
+    setOut(p, false, account ? null : classId, account ? undefined : who(classId), { weapon: gear.weapon.base, offhand: gear.offhand.base });
     return gear;
   });
 }

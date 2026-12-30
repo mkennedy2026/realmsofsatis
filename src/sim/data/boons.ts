@@ -97,7 +97,7 @@ const LIST: BoonDef[] = [
   own('mage', 'embers', 'Three Embers', 'You throw three small embers at a time, in a fan.'),
   own('mage', 'parting', 'Parting Gift', 'You leave a blast behind where you stepped from.'),
   own('mage', 'hungry', 'Hungry Flame', 'Your embers and fireballs bend towards foes.'),
-  own('warlock', 'legion', 'Legion', 'You can hold a third servant.'),
+  own('warlock', 'legion', 'Legion', 'You can hold one more servant.'),
   own('warlock', 'gravebound', 'Grave Bond', 'Your servants have half again as much health, and hit harder.'),
   own('warlock', 'siphon', 'Siphon', 'Every shadow bolt that wounds gives you back 2 health.'),
   own('archer', 'ricochet', 'Ricochet', 'Your ordinary arrows go on from the first foe they hit to one more.'),

@@ -1,5 +1,6 @@
 /** What passes between the host program and the browsers playing on it. */
-import type { Character, Training } from '../meta/characters';
+import type { Character, Training, Wear } from '../meta/characters';
+import type { Mark, WornId } from '../sim/data/worn';
 import type { DifficultyId } from '../sim/data/difficulty';
 import type { ClassId, Gear, PlayerId, PlayerInput, SimEvent, WorldState } from '../sim/types';
 import type { Unlocked } from '../sim/world';
@@ -32,6 +33,7 @@ export type ToHost =
   | ({ t: 'loadout' } & Loadout)
   /** In the camp: something learned, or all of it forgotten. The host does it if it may be done, and answers with the record either way. */
   | { t: 'train'; classId: ClassId; hero?: string; order: Training }
+  | { t: 'gear'; hero?: string; wear?: Wear; mark?: { id: WornId; rank: 2 | 3; pick: Mark } }
   /** A hero is to be taken out of their slot, and what they learned with them. */
   | { t: 'dismiss'; hero: string }
   /** What a save code says each class has learned, to stand in place of what the host has. Only ever sent when the player has said so. */

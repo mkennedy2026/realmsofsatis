@@ -1,14 +1,13 @@
-/** One purse per kill, one gear roll per drop. Only lair bosses and chests share their rolls. */
+/** One purse per kill, and one flask if there is any. Only lair bosses and chests share what they give. */
 import { describe, expect, it } from 'vitest';
 import { CHEST_COINS, PURSE } from '../src/sim/data/coins';
 import { PUZZLE_XP } from '../src/sim/data/xp';
-import { BAG, enter, pickUp } from '../src/sim/gear';
-import { plain } from '../src/sim/items';
-import { GIFT_CHESTS, inReach } from '../src/sim/loot';
-import { NO_INPUT, type Item, type SimEvent } from '../src/sim/types';
+import { GIFT_CHESTS } from '../src/sim/loot';
 import { arena, only } from './arena';
 
-const roll = ({ id: _, ...rest }: Item) => rest;
+/** Luck with which an ordinary foe has its purse and nothing more, and with which an elite has a flask. */
+const NOTHING = 11;
+const FLASK = 7;
 
 it('shares a puzzle prize’s bonus flask, reserving overflow for the player at capacity', () => {
   const { sim, me, press, step } = arena({ role: 'puzzle', build: (b, room) => {
@@ -37,22 +36,19 @@ it('shares a puzzle prize’s bonus flask, reserving overflow for the player at 
   expect([me.flasks, ally.flasks, sim.state.phials.length]).toEqual([1, ally.flaskCap, 0]);
 });
 
-it.each(['bandit', 'deepminer'] as const)('leaves a single %s drop that a teammate can claim just once', (type) => {
-  const { sim, me, foes: [foe], press } = arena({ foes: [[type, 19.2, 13, { elite: 'stout' }]], still: true });
+it.each(['bandit', 'deepminer'] as const)('leaves a single flask from an elite %s that a teammate can claim just once', (type) => {
+  const { sim, me, foes: [foe], step, press } = arena({ foes: [[type, 19.2, 13, { elite: 'stout' }]], still: true });
   const ally = sim.addPlayer('p2');
+  me.flasks = ally.flasks = 0;
   foe.hp = 1;
-  const events = press({ attack: true, aim: 0 });
-  expect(only(events, 'spoils')).toHaveLength(1);
-  expect(sim.state.drops).toHaveLength(1);
-  const [drop] = sim.state.drops;
-  expect(drop.for).toBeUndefined();
-  Object.assign(ally, { x: drop.x, y: drop.y });
-  const taken = sim.step({ p2: { ...NO_INPUT, use: true } });
-  expect(ally.bag).toEqual([drop.item]);
-  expect(sim.state.drops).toEqual([]);
-  pickUp(me, drop, sim.state, taken);
-  expect(only(taken, 'taken')).toHaveLength(1);
-  expect(me.bag).toEqual([]);
+  sim.state.fortune = FLASK;
+  Object.assign(ally, { x: foe.x, y: foe.y + 0.5 });
+  const events = press({ attack: true, aim: 0 }, 0.3);
+  expect(only(events, 'death')).toHaveLength(1);
+  Object.assign(ally, { x: foe.x, y: foe.y });
+  events.push(...step(1));
+  expect(only(events, 'flask')).toMatchObject([{ actorId: ally.id }]);
+  expect([me.flasks, ally.flasks, sim.state.phials]).toEqual([0, 1, []]);
 });
 
 describe.each(['warlord', 'bonecaller', 'twin', 'minerboss'] as const)('the %s in a lair', (type) => {
@@ -74,30 +70,14 @@ describe.each(['warlord', 'bonecaller', 'twin', 'minerboss'] as const)('the %s i
     expect(only(events, 'coins')).toMatchObject([{ actorId: -1, amount: PURSE[type] }]);
   });
 
-  it('rolls once for everyone, reserving just the item that did not fit', () => {
+  it('gives each a flask, reserving just the one that did not fit', () => {
     const { sim, me, ally, fallen, kill } = lair();
-    const count = type === 'twin' ? 1 : 2;
-    const start = BAG - count + 1;
-    ally.bag = Array.from({ length: start }, () => enter(sim.state, plain('armingsword')));
+    for (const p of [me, fallen]) p.flasks = 0;
+    ally.flasks = ally.flaskCap;
     const events = kill();
-    expect(me.bag).toHaveLength(count);
-    expect(fallen.bag.map(roll)).toEqual(me.bag.map(roll));
-    expect(fallen.bag[0].rolls).not.toBe(me.bag[0].rolls);
-    expect(only(events, 'taken')).toHaveLength(3 * count - 1);
-    expect(only(events, 'denied')).toMatchObject([{ actorId: ally.id, why: 'bag' }]);
-    expect(sim.state.drops).toMatchObject([{ for: ally.id }]);
-    const [kept] = sim.state.drops;
-    expect([...ally.bag.slice(start), kept.item].map(roll)).toEqual(me.bag.map(roll));
-    Object.assign(me, { x: kept.x, y: kept.y });
-    expect(inReach(sim.state, sim.dungeon, me)).not.toHaveProperty('drop');
-    const denied: SimEvent[] = [];
-    pickUp(me, kept, sim.state, denied);
-    expect(only(denied, 'taken')).toEqual([]);
-    ally.bag.shift();
-    Object.assign(ally, { x: kept.x, y: kept.y });
-    sim.step({ p2: { ...NO_INPUT, use: true } });
-    expect(ally.bag.at(-1)).toEqual(kept.item);
-    expect(sim.state.drops).toEqual([]);
+    expect(only(events, 'flask').map((e) => e.actorId)).toEqual([me.id, fallen.id]);
+    expect([me.flasks, ally.flasks, fallen.flasks]).toEqual([1, ally.flaskCap, 1]);
+    expect(sim.state.phials).toMatchObject([{ for: ally.id }]);
   });
 });
 
@@ -117,6 +97,7 @@ describe('personal purses', () => {
     const { sim, me, foes: [foe], press } = arena({ classId: 'warlock', foes: [['bandit', 22, 13]], still: true });
     const ally = Object.assign(sim.addPlayer('p2'), { x: 22, y: 14 });
     foe.hp = 1;
+    sim.state.fortune = NOTHING;
     const events = press({ block: true, aim: 0 }, 5);
     expect(only(events, 'death')).toMatchObject([{ actorId: foe.id, by: sim.state.servants[0].id }]);
     expect([me.coins, ally.coins]).toEqual([PURSE.bandit, 0]);
@@ -127,6 +108,7 @@ describe('personal purses', () => {
     const near = Object.assign(sim.addPlayer('p2'), { x: 21, y: 13 });
     const fallen = Object.assign(sim.addPlayer('p3'), { x: 22, y: 13, hp: 0, action: 'dead' });
     foe.hp = 1;
+    sim.state.fortune = NOTHING;
     sim.state.shells.push({ id: sim.state.nextId++, x: foe.x, y: foe.y, r: 1, left: 0, total: 1, body: false });
     const events = step(0);
     expect(only(events, 'death')).toMatchObject([{ actorId: foe.id, by: -1 }]);

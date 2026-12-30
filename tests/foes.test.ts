@@ -2,10 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { RISE_TIME } from '../src/sim/ai';
 import { hidden } from '../src/sim/combat';
-import { ENEMIES } from '../src/sim/data/enemies';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import type { Dungeon } from '../src/sim/dungeon/types';
-import { leaveSpoils } from '../src/sim/gear';
 import { dist } from '../src/sim/math';
 import { NO_INPUT, type EnemyState, type EnemyTypeId, type PlayerInput, type SimEvent } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
@@ -285,28 +283,5 @@ describe('a room that locks', () => {
     }
     expect(again.state.rooms[1].locked).toBe(true);
     expect(me.y).toBeLessThan(20);
-  });
-});
-
-describe('what the captain leaves', () => {
-  it('is better the more of the level has been seen, and best of all when none of it was missed', () => {
-    const worth = { common: 0, uncommon: 1, rare: 2, legendary: 3 };
-    const from = (found: number) => {
-      let [total, legends, things] = [0, 0, 0];
-      for (let seed = 0; seed < 60; seed++) {
-        const sim = new Simulation(twoRooms([['dutchman', 20, 10]]), seed);
-        sim.addPlayer('p1', 'knight');
-        leaveSpoils(sim.state, sim.map, sim.state.enemies.find((e) => ENEMIES[e.type].boss)!, [], found);
-        for (const { item } of sim.state.drops) total += worth[item.rarity];
-        things += sim.state.drops.length;
-        legends += Number(sim.state.drops.some((d) => d.item.rarity === 'legendary'));
-      }
-      return { average: total / things, legends, things: things / 60 };
-    };
-    const [none, half, whole] = [from(0), from(0.5), from(1)];
-    expect(half.average).toBeGreaterThan(none.average);
-    expect(whole.average).toBeGreaterThan(half.average);
-    expect(whole.legends).toBe(60);
-    expect(whole.things).toBeGreaterThan(none.things);
   });
 });

@@ -3,11 +3,6 @@
   --ash: #c5b9a1;
   --iron: #7d725f;
   --blood: #b22a1e;
-  /* The same as RARITY_COLORS in config.ts. */
-  --common: #b9ad97;
-  --uncommon: #8aa873;
-  --rare: #7fa3c7;
-  --legendary: #d2964a;
   /* The same as FAMILY_COLORS in config.ts. Blood is above. */
   --fire: #d9743a;
   --cold: #8db9cc;
@@ -363,9 +358,6 @@
   #menu .columns {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
-  #menu .columns .loadout {
-    grid-row: span 2;
-  }
 }
 @media (min-width: 1140px) {
   #menu .columns {
@@ -374,231 +366,6 @@
   #menu .title .columns dl.keys {
     margin-top: 42px;
   }
-}
-/* Pictures of arms, all from one sheet: seven across. */
-#menu .icon {
-  display: block;
-  aspect-ratio: 1;
-  background: var(--arms) no-repeat;
-}
-#menu .unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-#menu .load {
-  font-size: 15px;
-}
-#menu .load strong {
-  color: var(--bone);
-}
-#menu .title .loadout fieldset {
-  margin-top: 14px;
-}
-#menu .three {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--iron);
-}
-#menu .three button {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  align-items: center;
-  gap: 5px;
-  min-height: 52px;
-  padding: 5px 4px;
-  font-size: 13px;
-  line-height: 1.2;
-  text-align: left;
-}
-/* The picture above the name wherever the two do not fit side by side. */
-@media (max-width: 480px), (min-width: 760px) and (max-width: 959px) {
-  #menu .three button {
-    grid-template-columns: 1fr;
-    align-content: start;
-    justify-items: center;
-    gap: 3px;
-    padding-bottom: 8px;
-    text-align: center;
-  }
-  #menu .three .icon {
-    width: 46px;
-  }
-}
-#menu .three button + button {
-  border-left: 1px solid var(--iron);
-}
-#menu .three button[aria-checked='true'] {
-  background: #5c140f;
-  color: #f4e9d0;
-}
-#menu .title .loadout .note {
-  margin-top: 5px;
-}
-#menu > section.bag {
-  width: min(100%, 860px);
-}
-#menu .bag .pair {
-  margin-top: 14px;
-  gap: 18px 30px;
-}
-#menu .bag .label {
-  margin: 14px 0 6px;
-  text-align: left;
-}
-#menu .bag .pair .label:first-child {
-  margin-top: 0;
-}
-#menu .bag .load {
-  text-align: left;
-}
-#menu .hands {
-  display: grid;
-  grid-template-columns: 118px 1fr;
-  gap: 8px;
-  align-items: stretch;
-}
-#menu .hands .face {
-  grid-row: span 2;
-  align-self: center;
-  filter: brightness(1.15);
-}
-#menu .cells {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
-}
-#menu .cell {
-  --tone: var(--common);
-  aspect-ratio: 1;
-  padding: 3px;
-  border: 1px solid color-mix(in srgb, var(--tone) 62%, #0c0908);
-  background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--tone) 24%, transparent), transparent 74%), rgb(18 14 12 / 0.86);
-}
-#menu :is(.cell, h3).uncommon {
-  --tone: var(--uncommon);
-}
-#menu :is(.cell, h3).rare {
-  --tone: var(--rare);
-}
-#menu :is(.cell, h3).legendary {
-  --tone: var(--legendary);
-}
-#menu .cell.none {
-  border-color: rgb(125 114 95 / 0.28);
-  background: rgb(18 14 12 / 0.5);
-}
-#menu .cell:hover:not(.none) {
-  border-color: var(--tone);
-}
-#menu .cell[aria-pressed='true'] {
-  border-color: var(--bone);
-  box-shadow: 0 0 0 1px var(--bone);
-}
-#menu .hands .cell {
-  display: grid;
-  grid-template-columns: 58px 1fr;
-  align-items: center;
-  gap: 12px;
-  aspect-ratio: auto;
-  padding: 4px 12px 4px 6px;
-  text-align: left;
-}
-#menu .hands small {
-  display: block;
-  color: var(--ash);
-  font: 14px/1.3 Georgia, serif;
-}
-#menu .hands b {
-  color: var(--tone);
-  font-size: 17px;
-  font-weight: 600;
-}
-#menu .item {
-  padding: 16px 18px 18px;
-  border: 1px solid rgb(125 114 95 / 0.5);
-  background: rgb(18 14 12 / 0.8);
-  text-align: left;
-}
-#menu .item header {
-  display: grid;
-  grid-template-columns: 76px 1fr;
-  align-items: center;
-  gap: 14px;
-}
-#menu .item h3 {
-  --tone: var(--common);
-  margin: 0;
-  color: var(--tone);
-  font: 700 21px/1.25 Cinzel, Georgia, serif;
-  text-wrap: balance;
-}
-#menu .item header p {
-  margin: 2px 0 0;
-  font-size: 15px;
-}
-#menu .item .note {
-  min-height: 0;
-}
-#menu .item ul {
-  margin: 10px 0 0;
-  padding: 0 0 0 18px;
-  color: var(--bone);
-  font-size: 15px;
-}
-#menu .item table {
-  margin-top: 12px;
-  font-size: 15px;
-  line-height: 1.35;
-}
-#menu .item caption {
-  padding-bottom: 4px;
-  color: var(--ash);
-  font-style: italic;
-  text-align: left;
-}
-#menu .item :is(th, td) {
-  width: auto;
-  padding: 1px 0 1px 10px;
-}
-#menu .item th {
-  padding-left: 0;
-}
-#menu .item td {
-  color: var(--bone);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-#menu .item td:last-child {
-  width: 5em;
-}
-#menu .item td.better {
-  color: #9dbb7f;
-}
-#menu .item td.worse {
-  color: #dd7f69;
-}
-#menu .item .acts {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  margin-top: 14px;
-}
-#menu .item .acts button {
-  min-height: 46px;
-  padding: 6px 20px;
-  border: 1px solid var(--iron);
-  color: var(--bone);
-  font-size: 16px;
-}
-#menu .item .acts .go {
-  border-color: #a4483a;
-  background: #5c140f;
-}
-#menu .item .acts button:is(:hover, :focus-visible) {
-  border-color: var(--bone);
 }
 /* The title screen scrolls above a bar that does not. */
 #menu.title {
@@ -731,9 +498,6 @@
   }
   #menu:is(.defeat, .victory) .list button {
     padding-inline: 12px;
-  }
-  #menu fieldset.keep .note {
-    min-height: 1.5em;
   }
 }
 /* The camp: what coins buy, wherever it is sold. */
@@ -915,76 +679,10 @@
 #menu .classes button.eyed {
   border-color: #a07c35;
 }
-#menu :is(.classes, .three) small {
+#menu .classes small {
   display: block;
   color: #c39a4c;
   font: 14px/1.25 Georgia, serif;
-}
-#menu .three button.locked {
-  color: #8b816d;
-}
-#menu .three button.locked .icon {
-  filter: brightness(0.45) saturate(0.4);
-}
-#menu .three button.eyed {
-  background: #2c220f;
-  color: var(--ash);
-}
-#menu .three button.eyed .icon {
-  filter: none;
-}
-/* What is in the strongbox, and whether it comes too. */
-#menu .kept {
-  --tone: var(--common);
-  display: grid;
-  grid-template-columns: 22px 52px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 62px;
-  margin-top: 14px;
-  padding: 6px 12px;
-  border: 1px solid var(--iron);
-  background: rgb(18 14 12 / 0.7);
-  text-align: left;
-}
-#menu .kept input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: #a8332a;
-}
-#menu .kept small {
-  display: block;
-  font-size: 14px;
-  line-height: 1.35;
-}
-#menu .kept b {
-  color: var(--tone);
-  font: 600 16px/1.3 Cinzel, Georgia, serif;
-}
-#menu .kept b.uncommon {
-  --tone: var(--uncommon);
-}
-#menu .kept b.rare {
-  --tone: var(--rare);
-}
-#menu .kept b.legendary {
-  --tone: var(--legendary);
-}
-#menu fieldset.keep .cells {
-  grid-template-columns: repeat(auto-fit, minmax(58px, 72px));
-  justify-content: center;
-}
-/* On phones a full bag takes two rows, or one with the phone on its side, so that the buttons under it stay in sight. */
-@media (max-width: 480px) {
-  #menu fieldset.keep .cells {
-    grid-template-columns: repeat(6, minmax(0, 52px));
-  }
-}
-@media (max-height: 480px) {
-  #menu fieldset.keep .cells {
-    grid-template-columns: repeat(auto-fit, 44px);
-  }
 }
 #menu .camp.save .label {
   margin-top: 20px;
@@ -1314,21 +1012,131 @@
   width: min(100%, 780px);
 }
 #menu .sheet {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 18px;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 24px;
+  margin-top: 12px;
 }
-/* The sheet shares its width with a portrait even on desktop. */
-#menu .sheet .three button {
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-  align-content: start;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-#menu .sheet > div > .face {
+#menu .sheet > .face {
   display: block;
-  width: min(100%, 220px);
-  margin: 0 auto 10px;
+  width: min(100%, 110px);
+}
+#menu .title-gear {
+  margin-top: 18px;
+}
+#menu > section.run-character {
+  width: min(100%, 780px);
+}
+#menu .gear-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  text-align: left;
+}
+#menu .gear-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid rgb(125 114 95 / 0.55);
+  background: rgb(14 10 9 / 0.76);
+  overflow-wrap: break-word;
+}
+#menu .gear-column h3,
+#menu .gear-card h4 {
+  margin: 0;
+  color: var(--bone);
+  font: 700 15px/1.35 Cinzel, Georgia, serif;
+}
+#menu .gear-column h3 {
+  padding: 3px 3px 2px;
+  color: var(--gold);
+}
+#menu .gear-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid rgb(125 114 95 / 0.55);
+  background: rgb(34 26 21 / 0.8);
+}
+#menu :is(.gear-card.worn, .gear-mark[aria-pressed='true']) {
+  border-color: #ad8551;
+  background: #30241a;
+}
+#menu .gear-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+#menu .gear-card .gear-rank {
+  margin-top: auto;
+}
+#menu .gear-rank .gauge {
+  height: 5px;
+  margin: 2px 0 0;
+}
+#menu .gear-state {
+  color: var(--gold);
+  font: 600 13px/1.3 Cinzel, Georgia, serif;
+}
+#menu .gear-card > .gear-state {
+  display: grid;
+  justify-items: start;
+  align-items: center;
+  min-height: 44px;
+}
+#menu button.gear-wear {
+  align-self: start;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+#menu .gear-tier {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+}
+#menu .gear-tier .label {
+  margin: 0;
+  font-size: 12px;
+}
+#menu .gear-mark {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid rgb(125 114 95 / 0.4);
+  background: #1c1613;
+  font: 14px/1.35 Georgia, serif;
+  text-align: left;
+}
+#menu button.gear-mark {
+  min-height: 44px;
+}
+#menu .gear-mark small {
+  font-size: 13px;
+}
+#menu .gear-chosen-marks,
+#menu .run-skills {
+  padding-left: 20px;
+  text-align: left;
+  font-size: 14px;
+}
+#menu .run-character .label {
+  margin-top: 20px;
+}
+@media (min-width: 601px) {
+  #menu .gear-column:has(.gear-marks) .gear-card {
+    min-height: 160px;
+  }
+}
+@media (max-width: 600px) {
+  #menu .gear-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

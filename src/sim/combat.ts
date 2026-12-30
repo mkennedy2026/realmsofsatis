@@ -2,8 +2,9 @@
 import { knock, setAction, stagger } from './actor';
 import type { PowerId } from './data/boons';
 import type { AttackDef, SkillDef } from './data/classes';
-import { ENEMIES } from './data/enemies';
+import { ENEMIES, WRAITH_BOLT } from './data/enemies';
 import type { SkillId } from './data/skills';
+import { RAISES } from './data/worn';
 import { knows } from './build';
 import { kitOf } from './items';
 import { TAU, angleDiff, dist } from './math';
@@ -21,10 +22,15 @@ const OPENED = 1.5;
 
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
+/** How big one of the bound dead is, against a skeleton. No giant is too big for a door. */
+export const servantSize = (e: Pick<EnemyState, 'raise' | 'champion'>): number => Math.min(1.95, RAISES[e.raise ?? 'skeletons'].size * (e.champion ? 1.55 : 1));
+
 export function attackOf(e: Entity): AttackDef {
   if (e.kind === 'enemy') {
-    const def = ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack;
-    return e.champion ? { ...def, reach: def.reach * 1.35, poise: Math.max(30, def.poise) } : def;
+    const def = e.raise && RAISES[e.raise].bolts ? WRAITH_BOLT : (ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack);
+    const size = servantSize(e);
+    // A longer arm goes with a bigger body.
+    return size > 1 ? { ...def, reach: def.reach * (1 + (size - 1) * 0.64), poise: e.champion ? Math.max(30, def.poise) : def.poise } : def;
   }
   const def = kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'];
   if (e.heavy) return e.boons.includes('whirl') || knows(e, 'k_whirlwind') ? { ...def, arc: TAU } : def;

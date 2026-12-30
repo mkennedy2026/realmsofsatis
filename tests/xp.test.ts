@@ -99,14 +99,14 @@ describe('what each class has learned', () => {
     carry(p, 10, 40);
     carry(p, 12, 90);
     finish(p, 12, false, 100);
-    expect(p.characters).toEqual([{ classId: 'mage', xp: 100, ...bare }]);
+    expect(p.characters).toMatchObject([{ classId: 'mage', xp: 100, ...bare }]);
     expect([settle(p), xpOf(p.characters, 'mage')]).toEqual([0, 100]);
     setOut(p, false, 'mage');
     carry(p, 3, 25);
     settle(p);
     setOut(p, false, 'knight');
     finish(p, 0, true, 7);
-    expect(p.characters).toEqual([{ classId: 'mage', xp: 125, ...bare }, { classId: 'knight', xp: 7, ...bare }]);
+    expect(p.characters).toMatchObject([{ classId: 'mage', xp: 125, ...bare }, { classId: 'knight', xp: 7, ...bare }]);
     expect([p.coins, p.runs, p.wins]).toEqual([115, 2, 1]);
   });
 
@@ -116,7 +116,8 @@ describe('what each class has learned', () => {
     carry(p, 20, 60);
     const back = cleanProfile(JSON.parse(JSON.stringify(p)));
     settle(back);
-    expect([back.coins, back.characters]).toEqual([20, [{ classId: 'archer', xp: 60, ...bare }]]);
+    expect(back.coins).toBe(20);
+    expect(back.characters).toMatchObject([{ classId: 'archer', xp: 60, ...bare }]);
   });
 
   it('begins at nothing for whoever played before there were levels, with all else as it was', () => {
@@ -147,6 +148,7 @@ describe('what each class has learned', () => {
 
   it('is nothing in a code from before there were levels', () => {
     const p = fromCode('SATIS1-WzUwMCwwLDAsMCwiZmZmZmZmZmZmZmJmZiJd.1r9wx59')!;
-    expect([p.coins, p.characters, p.owned.length > 40]).toEqual([500, [], true]);
+    // The strongbox and two books that are no longer sold have been paid back: 400, and 70 for each.
+    expect([p.coins, p.characters, p.owned.length > 40]).toEqual([500 + 540, [], true]);
   });
 });

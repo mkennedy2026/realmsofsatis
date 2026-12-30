@@ -3,19 +3,18 @@
  * out bugs that only show up over a whole game, and to judge difficulty.
  */
 import { attackOf, attackPhase, hidden } from '../src/sim/combat';
-import { BASES, usable } from '../src/sim/data/arms';
 import { ENEMIES } from '../src/sim/data/enemies';
-import { BAG } from '../src/sim/gear';
-import { kitOf, statOf } from '../src/sim/items';
+import { kitOf } from '../src/sim/items';
 import { distanceTo, FRAGMENTS } from '../src/sim/loot';
+import { fits } from '../src/sim/offers';
 import { GIRTH, usable as forMe } from '../src/sim/things';
 import { readyTime } from '../src/sim/player';
-import { MOST } from '../src/sim/servants';
+import { mostFor } from '../src/sim/servants';
 import { Nav } from '../src/sim/nav';
 import { spikesAt } from '../src/sim/traps';
 import { angleDiff, dist } from '../src/sim/math';
 import { inRoom } from '../src/sim/senses';
-import { NO_INPUT, type Chest, type EnemyState, type Item, type PlayerInput } from '../src/sim/types';
+import { NO_INPUT, type Chest, type EnemyState, type PlayerInput } from '../src/sim/types';
 import type { Simulation } from '../src/sim/world';
 import { makeSolver } from './solver';
 
@@ -27,22 +26,14 @@ export interface Skill {
   parry?: boolean;
   drink?: boolean;
   heavy?: boolean;
-  /** Picks up what foes leave and puts on what is better. */
-  loot?: boolean;
   /** Looks into every room before facing the boss, instead of only for the key. */
   explore?: boolean;
   /** Opens cursed chests too. */
   bold?: boolean;
 }
 
-/** A rough idea of how good something is, to compare two for the same hand. */
-function merit(item: Item): number {
-  const stats = (['might', 'pace', 'guard', 'timing', 'ward', 'cold', 'recall'] as const).reduce((product, s) => product * statOf(item, s), 1);
-  return stats * (1 + 0.05 * item.traits.length) * (1 - 0.01 * (item.weight - BASES[item.base].weight));
-}
-
 export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
-  const { late = 0, roll = true, drink = true, heavy = true, loot = true, explore = false, bold = true } = skill;
+  const { late = 0, roll = true, drink = true, heavy = true, explore = false, bold = true } = skill;
   const nav = new Nav(sim.map);
   /** When each foe's current attack was first seen, for slow reactions. */
   const noticed = new Map<number, number>();
@@ -71,8 +62,6 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     const foes = state.enemies.filter((e) => e.action !== 'dead' && !hidden(e));
     if (me.action === 'dead') return input;
     if (me.offer) input.choose = offers++ % me.offer.length;
-    const better = loot && me.bag.find((i) => usable(i.base, me.classId) && merit(i) > merit(me.gear[BASES[i.base].slot]) * 1.02);
-    if (better) input.order = { act: 'equip', item: better.id };
     const gapTo = (e: { x: number; y: number }) => dist(me.x, me.y, e.x, e.y);
     const go = (angle: number) => {
       input.moveX = Math.cos(angle);
@@ -251,15 +240,10 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
         travel(phial.x, phial.y);
         return input;
       }
-      const find = loot && me.bag.length < BAG && state.drops.filter((d) => gapTo(d) < 9 && (tried.get(d.item.id) ?? 0) < 600).sort((a, b) => gapTo(a) - gapTo(b))[0];
-      if (find) {
-        tried.set(find.item.id, (tried.get(find.item.id) ?? 0) + 1);
-        return use(find.x, find.y, 0.5);
-      }
       // Whatever is there for the taking: a power, a drink from the spring, something it can afford.
       const here = sim.dungeon.rooms.find((r) => me.x >= r.x0 && me.x <= r.x1 + 1 && me.y >= r.y0 && me.y <= r.y1 + 1);
       const thing = state.things.find((t) => forMe(t, me, state) && (tried.get(-t.id) ?? 0) < 900 && t.roomId > 0 &&
-        ((t.kind === 'relic' && (explore || gapTo(t) < 14)) || (t.kind === 'fountain' && explore && me.hp < me.maxHp * 0.6) || (t.kind === 'altar' && explore && me.maxHp - me.toll > 90 && me.toll === 0) || (t.kind === 'ware' && !(t.ware!.kind === 'boon' && me.boons.includes(t.ware!.id)) && (explore || here?.id === t.roomId) && t.ware!.price <= me.coins && (t.ware!.kind !== 'item' || me.bag.length < BAG))));
+        ((t.kind === 'relic' && (explore || gapTo(t) < 14)) || (t.kind === 'fountain' && explore && me.hp < me.maxHp * 0.6) || (t.kind === 'altar' && explore && me.maxHp - me.toll > 90 && me.toll === 0) || (t.kind === 'ware' && !(t.ware!.kind === 'boon' && !fits(t.ware!.id, me)) && !(t.ware!.kind === 'flask' && me.flasks >= me.flaskCap) && (explore || here?.id === t.roomId) && t.ware!.price <= me.coins)));
       if (thing) {
         tried.set(-thing.id, (tried.get(-thing.id) ?? 0) + 1);
         return use(thing.x, thing.y, 1 + (GIRTH[thing.kind] ?? 0));
@@ -314,7 +298,7 @@ export function makeBot(sim: Simulation, playerId: string, skill: Skill = {}) {
     // With a bow or a staff: hold off, keep shooting, and throw back whoever gets too close.
     if (cls.attack.ranged) {
       // A warlock wants company before anything else.
-      if (cls.skill!.weapon === 'raise' && me.skillRest <= 0 && me.stamina > cls.skill!.stamina && me.action !== 'attack' && state.servants.filter((e) => e.owner === me.id && e.action !== 'dead').length < MOST) {
+      if (cls.skill!.weapon === 'raise' && me.skillRest <= 0 && me.stamina > cls.skill!.stamina && me.action !== 'attack' && state.servants.filter((e) => e.owner === me.id && e.action !== 'dead').length < mostFor(me)) {
         input.block = !me.blockHeld;
         return input;
       }

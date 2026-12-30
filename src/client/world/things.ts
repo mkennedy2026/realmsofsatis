@@ -2,16 +2,14 @@
 import * as THREE from 'three';
 import { trace } from '../../sim/beam';
 import { type BoonId, GIFT_IDS } from '../../sim/data/boons';
-import type { ClassId } from '../../sim/types';
 import { type Dungeon, type PuzzleSpot, inSecret } from '../../sim/dungeon/types';
 import { spikeUp } from '../../sim/puzzles/floors';
 import { begun } from '../../sim/things';
 import type { Thing, Ware, WorldState } from '../../sim/types';
-import { FAMILY_COLORS, RARITY_COLORS, familiesOf } from '../config';
-import type { Arms } from './cast';
+import { FAMILY_COLORS, familiesOf } from '../config';
 import type { View } from './crowd';
 import { spark } from './effects';
-import { lay, piece } from './fixtures';
+import { piece } from './fixtures';
 import type { Flame } from './flames';
 import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
 import { type Marks, type Tone, tone } from './marks';
@@ -63,7 +61,6 @@ export class Pieces {
   private readonly views = new Map<number, Shown>();
   private readonly floors: Floor[] = [];
   private readonly bitten = new Map<string, number>();
-  private readonly iron: THREE.MeshStandardMaterial;
   private worksIron?: THREE.MeshStandardMaterial;
   private tineIron?: THREE.MeshStandardMaterial;
   private readonly gem = new THREE.OctahedronGeometry(0.13, 0);
@@ -73,11 +70,8 @@ export class Pieces {
   constructor(
     private readonly d: Dungeon,
     private readonly kit: Kit,
-    private readonly arms: Arms,
     private readonly specks: Specks,
-    forged: () => THREE.MeshStandardMaterial,
   ) {
-    this.iron = forged();
     for (const spot of d.puzzles) {
       if (!spot.grid) continue;
       const { x0, y0, x1, y1, path } = spot.grid;
@@ -207,7 +201,7 @@ export class Pieces {
   }
 
   /** What is on a merchant's box, laid out afresh whenever it changes. */
-  private setOut(v: Shown, t: Thing, viewer: ClassId): void {
+  private setOut(v: Shown, t: Thing): void {
     v.goods?.removeFromParent();
     v.goods = null;
     v.selling = t.ware;
@@ -216,10 +210,6 @@ export class Pieces {
     if (ware.kind === 'flask') {
       v.goods = piece(this.kit, 'relics', 'flask');
       v.goods.scale.setScalar(1.25);
-    } else if (ware.kind === 'item') {
-      v.goods = lay(this.arms, ware.item.base, viewer, this.iron);
-      v.goods.scale.setScalar(0.72);
-      v.goods.rotation.y = 0.5;
     } else v.goods = new THREE.Mesh(this.gem, this.gemOf(ware.id));
     v.goods.position.y = ware.kind === 'boon' ? 0.76 : 0.55;
     v.group.add(v.goods);
@@ -259,12 +249,11 @@ export class Pieces {
     this.group.removeFromParent();
     this.gem.dispose();
     for (const m of this.gems.values()) m.dispose();
-    this.iron.dispose();
     this.worksIron?.dispose();
     this.tineIron?.dispose();
   }
 
-  update(state: WorldState, seconds: number, dt: number, view: View, viewer: ClassId, viewerId: number, marks: Marks, over: Marks): void {
+  update(state: WorldState, seconds: number, dt: number, view: View, viewerId: number, marks: Marks, over: Marks): void {
     this.lights = [];
     this.flames = [];
     const there = new Set(state.things.map((t) => t.id));
@@ -274,7 +263,7 @@ export class Pieces {
       const v = this.views.get(t.id) ?? this.make(t);
       v.shake = Math.max(0, v.shake - dt);
       v.group.visible = (open || !(this.secret[t.id] ??= inSecret(this.d, t.x, t.y))) && near(view, t.x, t.y, 4);
-      if (v.group.visible) this.show(v, t, state, seconds, dt, viewer, viewerId, marks, over);
+      if (v.group.visible) this.show(v, t, state, seconds, dt, viewerId, marks, over);
     }
     this.beams(state, seconds, view, over);
     this.chalk(state, view, marks);
@@ -291,7 +280,7 @@ export class Pieces {
     if (watts > 0) this.lights.push(spark(x, h + 0.25, y, [1, 0.5, 0.18], watts, 5));
   }
 
-  private show(v: Shown, t: Thing, state: WorldState, seconds: number, dt: number, viewer: ClassId, viewerId: number, marks: Marks, over: Marks): void {
+  private show(v: Shown, t: Thing, state: WorldState, seconds: number, dt: number, viewerId: number, marks: Marks, over: Marks): void {
     const { x, y } = t;
     const had = t.used.includes(viewerId);
     const breath = 0.5 + 0.5 * Math.sin(seconds * 2.2 + t.id);
@@ -320,14 +309,14 @@ export class Pieces {
         break;
       }
       case 'ware':
-        if (v.selling !== t.ware || (!v.goods && t.ware)) this.setOut(v, t, viewer);
+        if (v.selling !== t.ware || (!v.goods && t.ware)) this.setOut(v, t);
         shadow(0.6, 0.45);
         if (!t.ware || !v.goods) break;
         if (t.ware.kind === 'boon') {
           v.goods.rotation.y = seconds * 1.3 + t.id;
           v.goods.position.y = 0.78 + Math.sin(seconds * 2 + t.id) * 0.035;
           this.glow(x, 0.78, y, [...tone(this.gemColor(t.ware.id))], 0.8, 4);
-        } else if (t.ware.kind === 'item') marks.shining(true).gleam(x, 0.57, y, 0.55, 0.4, tone(RARITY_COLORS[t.ware.item.rarity]), 0.4 + 0.1 * breath, false);
+        }
         break;
       case 'altar':
         shadow(1.1, 0.8);

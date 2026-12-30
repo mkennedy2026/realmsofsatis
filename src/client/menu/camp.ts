@@ -3,40 +3,37 @@
  * that carries all of it elsewhere. The same pages open from the title screen and from the
  * trades in the camp outside the dungeon.
  */
-import { BASES, type BaseId } from '../../sim/data/arms';
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
 import { pointsAt } from '../../sim/build';
 import { SKILLS, skillNote } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
-import { characterOf, nameOf, xpOf, type Training } from '../../meta/characters';
+import { characterOf, heldBy, nameOf, xpOf, type Training } from '../../meta/characters';
 import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
-import type { ClassId, Item, Slot } from '../../sim/types';
+import type { ClassId } from '../../sim/types';
 import { familiesOf } from '../config';
-import { keeping, progress, who } from '../progress';
+import { activeHero, keeping, progress, who } from '../progress';
 import { settings } from '../settings';
-import { icon, loadoutPicker, portrait } from './bag';
+import { portrait } from './portrait';
+import { gearPanel, type GearActions } from './gear';
 import { campTree } from './campTree';
 import { el } from './el';
-import { gives, kindOf } from './pack';
 
 export const TABS = ['class', 'skill', 'arm', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { class: 'Classes', skill: 'Skills', arm: 'Arms', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+const TAB_NAMES: Record<Tab, string> = { class: 'Classes', skill: 'Skills', arm: 'Gear', power: 'Powers', perk: 'Comforts', save: 'Save code' };
 
 export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
 
-export interface CampActions {
+export interface CampActions extends GearActions {
   /** Turn to another page. */
   tab(tab: Tab): void;
   /** Look at something that is still locked. */
   eye(what: Unlock | null): void;
   buy(what: Unlock): void;
-  /** Go down as this class, or with this in hand. */
+  /** Go down as this class. */
   choose(classId: ClassId): void;
-  hold(slot: Slot, id: BaseId): void;
-  bring(on: boolean): void;
   /** Learn something, put it on the button, or forget it all. line: what to say of it. */
   train(order: Training, line: string): void;
   copy(from: HTMLTextAreaElement): void;
@@ -80,28 +77,6 @@ export function classPicker(state: CampState, on: CampActions): HTMLElement {
   }
   const shown = eyed ?? settings.classId;
   return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[shown].note), ...(eyed ? [offerLine(`class:${eyed}`, on)] : []));
-}
-
-/** What to hold when you go down, and whether what is in the strongbox comes too. */
-export function armsPicker(state: CampState, on: CampActions): HTMLElement {
-  const { classId } = settings;
-  const eyed = state.eyed && unlockKind(state.eyed) === 'arm' ? (state.eyed.slice(4) as BaseId) : null;
-  const box = loadoutPicker(classId, settings.loadouts[classId], {
-    pick: (slot, id) => (has(progress, `arm:${id}`) ? on.hold(slot, id) : on.eye(`arm:${id}`)),
-    price: (id) => (has(progress, `arm:${id}`) ? 0 : priceOf(`arm:${id}`)),
-    eyed,
-    offer: (id) => offerLine(`arm:${id}`, on),
-  });
-  const { kept } = progress;
-  if (kept) {
-    const can = BASES[kept.base].for.includes(classId);
-    const input: HTMLInputElement = el('input', { type: 'checkbox', 'data-key': 'bring', ...(can ? {} : { disabled: '' }) });
-    input.addEventListener('change', () => on.bring(input.checked));
-    input.checked = can && settings.brings;
-    const words = el('span', { class: 'words' }, el('small', {}, can ? 'From your strongbox' : `In your strongbox. The ${CLASSES[classId].name.toLowerCase()} cannot use it.`), el('b', { class: kept.rarity }, kept.name), el('small', {}, `${kindOf(kept)}${gives(kept)}${can ? '. Take it with you' : ''}`));
-    box.append(el('label', { class: 'kept' }, input, icon(kept.base, classId), words));
-  }
-  return box;
 }
 
 const familyClass = (id: BoonId): string => familiesOf(id).join(' ');
@@ -193,7 +168,7 @@ function skillsPage(on: CampActions): HTMLElement[] {
   }, `Refund all (${points(refund)})`)] : [];
   return [
     el('div', { class: 'skill-summary' },
-      portrait(classId, settings.loadouts[classId]),
+      portrait(classId, heldBy(hero)),
       el('div', {}, el('h3', { ...(!refund ? { 'data-key': 'forget', tabindex: '-1' } : {}) }, name),
         el('p', { class: 'skill-identity' }, `${CLASSES[classId].name} · Level ${level}`),
         el('p', { class: 'skill-active' }, 'Active ability: ', el('strong', {}, active ? SKILLS[active].name : 'None')),
@@ -227,7 +202,7 @@ function perksPage(on: CampActions): HTMLElement[] {
 
 const holds = (p: Profile): string => {
   const levels = p.characters.map((c) => `${c.name ? `${nameOf(c)}, ` : ''}a level ${standing(c.xp).level} ${CLASSES[c.classId].name}`);
-  const all = [coins(p.coins), `${p.owned.length} of ${ROLL.length} unlocks`, ...levels, ...(p.kept ? [`${p.kept.name} in the strongbox`] : [])];
+  const all = [coins(p.coins), `${p.owned.length} of ${ROLL.length} unlocks`, ...levels];
   return `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 };
 
@@ -256,8 +231,9 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
 
 export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
   const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
-  const body = tab === 'class' ? [el('p', {}, 'Classes are unlocked here. A hero’s class is for good: picking one goes to your hero of it.'), classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? [el('p', {}, `For the ${CLASSES[settings.classId].name.toLowerCase()}. To see another hero’s arms, pick them first.`), armsPicker(state, on)] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
-  return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
+  const hero = activeHero();
+  const body = tab === 'class' ? [el('p', {}, 'Classes are unlocked here. A hero’s class is for good: picking one goes to your hero of it.'), classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [el('p', {}, `Gear for ${nameOf(hero)}.`), gearPanel(hero, progress, on)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
 }
 
 /** What has been bought, in a line. */
@@ -282,10 +258,4 @@ export function learnedPage(name: string, { xp, from, now }: { xp: number; from:
   const words = level > from ? `Your ${name} rose from level ${from} to level ${level}.` : `Your ${name} is level ${level}.`;
   const gauge = el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level', 'aria-valuemin': '0', 'aria-valuemax': String(next || 1), 'aria-valuenow': String(next ? into : 1) }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` }));
   return el('div', { class: 'learned' }, el('p', {}, el('strong', {}, `+${xp} XP`), ` ${words}`), gauge, el('p', { class: 'note' }, next ? `${into} of ${next} XP to level ${level + 1}` : 'This is the highest level there is.'));
-}
-
-/** One thing to put in the strongbox, out of all that was carried out. */
-export function keepPage(items: readonly Item[], picked: Item | null, before: Item | null, classId: ClassId, pick: (item: Item) => void): HTMLElement {
-  const cells = el('div', { class: 'cells' }, ...items.map((i) => el('button', { type: 'button', class: `cell ${i.rarity}`, title: `${i.name}, ${kindOf(i)}${gives(i)}`, 'aria-pressed': String(i === picked), 'aria-label': `${i.name}, ${kindOf(i)}${gives(i)}`, 'data-key': `keep${i.id}`, click: () => pick(i) }, icon(i.base, classId))));
-  return el('fieldset', { class: 'keep' }, el('p', { class: 'label' }, 'Strongbox: keep one thing for next time'), cells, el('p', { class: 'note' }, picked ? `${picked.name}. ${kindOf(picked)}${gives(picked)}.${before ? ` It takes the place of ${before.name}.` : ''}` : before ? `${before.name} is in there now. Pick something else to take its place.` : 'Pick one, or leave it all behind.'));
 }

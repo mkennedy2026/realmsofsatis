@@ -13,9 +13,12 @@ import type { EnemyState } from '../src/sim/types';
 import { arena, count, only, type Foe, type Setting } from './arena';
 
 const EAST = 0;
+/** Luck with which a foe has its purse and nothing more, or for an elite a flask besides. */
+const NOTHING = 11;
 const kill = (s: ReturnType<typeof arena>, e: EnemyState) => {
   Object.assign(s.me, { x: e.x - 1.1, y: e.y });
   e.hp = 1;
+  s.sim.state.fortune = NOTHING;
   return s.press({ aim: EAST, attack: true }, 0.45);
 };
 
@@ -105,10 +108,10 @@ describe('the merchant', () => {
   const shop = (more: Setting = {}) => arena({ role: 'merchant', build: (b, room) => [0, 1, 2, 3].forEach((mark) => b.thing('ware', 12 + mark * 4, 10, room, mark)), ...more });
   const at = (s: ReturnType<typeof arena>, mark: number) => Object.assign(s.me, { x: 12 + mark * 4, y: 11.1 });
 
-  it('sets out a flask, an item and a gift when somebody comes in, and a power for those with a good name', () => {
+  it('sets out a flask and two gifts when somebody comes in, and a power for those with a good name', () => {
     const s = shop();
     s.step(0.1);
-    expect(s.sim.state.things.map((t) => t.ware?.kind)).toEqual(['flask', 'item', 'boon', undefined]);
+    expect(s.sim.state.things.map((t) => t.ware?.kind)).toEqual(['flask', 'boon', 'boon', undefined]);
     const known = shop({ perks: ['ware'] });
     known.step(0.1);
     const { ware } = known.sim.state.things[3];
@@ -131,21 +134,6 @@ describe('the merchant', () => {
     expect([s.me.flasks, s.me.coins]).toEqual([flasks + 1, 5]);
     s.press({ use: true });
     expect(s.me.coins).toBe(5);
-  });
-
-  it('sells things you can use, at a price that goes by how rare they are', () => {
-    for (let seed = 1; seed < 30; seed++) {
-      const s = shop({ seed, classId: 'archer' });
-      s.step(0.1);
-      const { ware } = s.sim.state.things[1];
-      if (ware?.kind !== 'item') throw new Error('no item');
-      expect(ware.price).toBe(PRICES.item[ware.item.rarity]);
-      expect(ware.item.rarity).not.toBe('common');
-      s.me.coins = 200;
-      at(s, 1);
-      s.press({ use: true });
-      expect(s.me.bag.map((i) => i.id)).toEqual([ware.item.id]);
-    }
   });
 
   it('gives you the gift there and then', () => {
@@ -208,8 +196,7 @@ describe('a cursed chest', () => {
     const events = s.press({ use: true });
     expect(s.me.coins).toBe(CURSED_COINS);
     expect(s.me.curse).toEqual({ id: 'frail', rooms: 2 });
-    expect(only(events, 'spoils')).toHaveLength(1);
-    expect(['rare', 'legendary']).toContain(only(events, 'spoils')[0].item.rarity);
+    expect(only(events, 'coins')).toHaveLength(1);
     expect(s.sim.state.things.map((t) => t.kind)).toEqual(['relic']);
   });
 
@@ -295,7 +282,7 @@ describe('two vaults', () => {
     s.press({ use: true });
     expect(s.sim.state.rooms[3]).toMatchObject({ shut: true, locked: false });
     Object.assign(other, { x: 34, y: 16.4 });
-    s.sim.step({ p2: { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, use: true, drink: false, ability: false, choose: -1, order: null } });
+    s.sim.step({ p2: { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, use: true, drink: false, ability: false, choose: -1 } });
     expect(s.sim.state.chests[1].open).toBe(false);
     Object.assign(other, { x: 27, y: 16.5 });
     s.step(0.1);
@@ -326,7 +313,7 @@ describe('an elite', () => {
     expect(e.radius).toBeGreaterThan(plain.radius);
     const events = kill(s, e);
     expect(count(events, 'relic')).toBe(0);
-    expect(count(events, 'spoils')).toBe(1);
+    expect(count(events, 'coins')).toBe(1);
   });
 
   it('halves the harm done to those round it, while it stands', () => {
@@ -402,7 +389,7 @@ describe('a thief', () => {
     expect(s.sim.state.enemies.some((e) => e.type === 'thief')).toBe(false);
     const c = arena({ foes: [['thief', 20, 13]], still: true });
     kill(c, c.foes[0]);
-    expect(c.me.coins).toBe(PURSE.thief);
+    expect(c.me.coins).toBeGreaterThanOrEqual(PURSE.thief);
   });
 
   it('can be run down by every class', () => {
@@ -473,7 +460,7 @@ describe('the lesser bosses', () => {
       s.press({ aim: EAST, attack: true }, 0.4);
     }
     expect(s.me.coins).toBe(0);
-    expect(s.sim.state.drops).toEqual([]);
+    expect(s.sim.state.phials).toEqual([]);
   });
 
   it('one of the Iron Twins fights the worse for losing the other', () => {

@@ -9,6 +9,7 @@ import type { NoteId } from './data/notes';
 import type { PerkId } from './data/perks';
 import type { DifficultyId } from './data/difficulty';
 import type { AbilityKind, SkillId } from './data/skills';
+import type { RaiseId, Worn } from './data/worn';
 import type { CurseId, EliteId } from './data/hazards';
 import type { Barrier, ThingKind } from './dungeon/types';
 
@@ -23,11 +24,11 @@ export type Slot = 'weapon' | 'offhand';
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'legendary';
 
 /**
- * One thing that can be held. It carries everything about itself and refers to nothing
- * in the game it was found in, so it can be kept, sold, or taken into another run.
+ * One thing that can be held. In a run it is always a plain one of its make; those that differ are from saves made
+ * when they could be found.
  */
 export interface Item {
-  /** Unique within a game. Given out afresh when it is brought into one. */
+  /** Of no use now. Old saves have one. */
   id: number;
   base: BaseId;
   rarity: Rarity;
@@ -39,22 +40,6 @@ export interface Item {
 }
 
 export type Gear = Record<Slot, Item>;
-
-/** Something lying on the floor for anyone to take. */
-export interface Drop {
-  item: Item;
-  x: number;
-  y: number;
-  /** Only this player can take their overflow share of a chest or lair boss. */
-  for?: number;
-}
-
-/** What to do with something in the bag. */
-export interface Order {
-  act: 'equip' | 'drop';
-  /** The item's id. */
-  item: number;
-}
 
 /** What one player wants to do during one tick. This is all a client ever sends. */
 export interface PlayerInput {
@@ -73,15 +58,15 @@ export interface PlayerInput {
   drink: boolean;
   /** Pressed. Uses the ability they have learned and chosen, if they have one. */
   ability: boolean;
-  /** Pressed. Opens the chest or door in front of you, or picks up what lies there. */
+  /** Pressed. Opens the chest or door in front of you, or takes what is there. */
   use: boolean;
   /** Which of the offered boons to take: 0, 1 or 2; 3 for none of them but others, if that is allowed; -1 for no answer yet. */
   choose: number;
-  /** Something to do with the bag, or null. Asking again for what is already done does nothing. */
-  order: Order | null;
+  /** Nothing is done with a bag any more. It is only allowed until the net and the controls stop sending it. */
+  order?: null;
 }
 
-export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
+export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1 };
 
 export type Action =
   | 'idle'
@@ -191,11 +176,10 @@ export interface PlayerState extends Actor {
   drunk: boolean;
   drinkHeld: boolean;
   useHeld: boolean;
-  /** What is in each hand, and in the bag. */
+  /** What is in each hand, until the run ends. */
   gear: Gear;
-  bag: Item[];
-  /** Asked for in the middle of something else; done as soon as the hands are free. */
-  orders: Order[];
+  /** Their suit, what they raise, and what ranks have added, fixed for the run. */
+  worn: Worn;
   /** What the chests have given, for this run. */
   boons: BoonId[];
   /** Boons to choose between, while a chest is being decided on. */
@@ -244,6 +228,8 @@ export interface EnemyState extends Actor {
   decoyLeft?: number;
   /** This Warlock servant is the one raised as a Champion. */
   champion?: true;
+  /** What sort of servant it is. It is a skeleton underneath, whichever. */
+  raise?: RaiseId;
   type: EnemyTypeId;
   roomId: number;
   homeX: number;
@@ -376,6 +362,8 @@ export interface Thing {
   mark: number;
   /** Players who have had what it gives. */
   used: number[];
+  /** It is there for the first of them only. */
+  once?: true;
   ware: Ware | null;
   /** A block: how long someone has been leaning on it. */
   push: number;
@@ -384,7 +372,7 @@ export interface Thing {
 }
 
 /** Something a merchant sells. */
-export type Ware = { price: number } & ({ kind: 'item'; item: Item } | { kind: 'boon'; id: BoonId } | { kind: 'flask' });
+export type Ware = { price: number } & ({ kind: 'boon'; id: BoonId } | { kind: 'flask' });
 
 export interface PuzzleState {
   solved: boolean;
@@ -462,7 +450,7 @@ export interface Chest {
   x: number;
   y: number;
   roomId: number;
-  /** loot: a gift. arms: something to hold. power: one of the powers. cursed: a good deal of everything, at a price. */
+  /** loot: a gift. arms: a power, or coins and a flask. power: one of the powers. cursed: a good deal of everything, at a price. */
   kind: 'fragment' | 'loot' | 'arms' | 'mimic' | 'power' | 'cursed';
   open: boolean;
   curse: CurseId | null;
@@ -513,13 +501,10 @@ export interface WorldState {
   things: Thing[];
   /** One for each puzzle of the map, in the same order. */
   puzzles: PuzzleState[];
-  /** What foes have left behind. */
-  drops: Drop[];
-  /** A full player's share of a chest flask is reserved just like overflow gear. */
+  /** Flasks on the floor. A full player's share of one from a chest is kept for them. */
   phials: { id: number; x: number; y: number; tick: number; for?: number }[];
   /** Seeds what they leave, apart from `rng` so that luck and tactics do not sway each other. */
   fortune: number;
-  nextItem: number;
   /** Ids of the barriers that no longer stand. */
   opened: number[];
   /** Which barrels and boxes have been broken, by their place among the map's props. */
@@ -603,7 +588,7 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'bag' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
   | { type: 'revived'; actorId: number; by: number }
   | { type: 'stone'; actorId: number }
   /** The recipient's player id, or -1 for a payment to the whole standing party. */
@@ -624,8 +609,6 @@ export type SimEvent =
   | { type: 'tablet'; actorId: number; puzzle: number }
   /** A thief has got away. */
   | { type: 'escaped'; actorId: number; x: number; y: number }
-  /** A foe or a chest left something, someone picked something up, put it on, or threw it down. */
-  | { type: 'spoils' | 'taken' | 'equipped' | 'discarded'; actorId: number; item: Item; x: number; y: number }
   | { type: 'barrierOpened'; id: number; kind: Barrier['kind']; x: number; y: number }
   | { type: 'note'; actorId: number; id: NoteId; fresh: boolean }
   | { type: 'wallHit'; x: number; y: number }

@@ -37,3 +37,12 @@ Approved source: C:/Users/sense/Downloads/Satis-Heroes-Pitch.html, section 3 and
   campTree, inventory (rewrite or retire), partyLootView tests, new tests/gearScreens.test.ts.
 
 ## Notes from workers (append here, one line each)
+- META: camp signatures in place: `wear(profile, heroKey, choice)`, `mark(profile.characters, heroKey, itemId, rank, pick)`, `wornOf(hero)`, `useOf(hero, itemId)`.
+- LEAD: the user wants a two-player hosted playtest at the end. Finish with a real two-browser hosted run (two accounts), then start the host from this worktree and send links plus two-player instructions on Telegram.
+- META: Local wear, XP snapshots and SATIS1 migration are green. SCREENS: hosted calls will be `online.gear({ hero: heroKey, wear: choice })` or `online.gear({ hero: heroKey, mark: { id, rank, pick } })`; wait for `record` rather than optimistic selection. SIM: please set `retired: true` on strongbox/satchel in `src/sim/data/perks.ts` (SIM-owned) to remove them from `PERK_IDS`.
+- LEAD: the friend is on another network. User agreed to a temporary cloudflared link: once the build is verified run `cloudflared tunnel --url http://localhost:PORT`, check the link loads and a second account can join through it, and send it. Close it after the playtest.
+- META: Hosted record gear, mastery, per-XP checkpointing, and accounts migration are implemented. SCREENS: add `ev.type === 'xp'` to the existing `carry(...)` condition in `game.ts` for local mid-room crash recovery; current callbacks already use `depart()`, `unlocked()`, and `finish()`.
+- SCREENS: shared three-column gear panel implemented and first focused test green; wiring menus, input and HUD next.
+- META: META suites green: 72 tests in gearSaves/profile/heroes/accounts/session/party/treeSaves. Host test verifies injected gear/marks/use cannot enter a run, and confirms per-XP persistence plus reconnect/close credit.
+- SCREENS: shared wardrobe wired into character and camp, pause character read-only from the run snapshot, obsolete bag/compare/strongbox surfaces removed; focused checks and phone layout verification under way.
+- SCREENS: 22 focused tests across gearScreens, inventory, campTree and partyLootView pass; tsc reports no SCREENS errors. Chrome check script: C:/Users/sense/AppData/Local/hermes/cache/scratch/gear-screens-check.mjs (optional GEAR_URL for joined solo build); first Chrome launch did not reach title while integration was under way.

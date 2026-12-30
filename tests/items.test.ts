@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BASES, BASE_IDS, RARITIES, RARITY_IDS, SPOILS, TRAITS, USUAL, VARIES, choices, usable } from '../src/sim/data/arms';
+import { BASES, BASE_IDS, RARITIES, RARITY_IDS, TRAITS, USUAL, VARIES, choices, usable } from '../src/sim/data/arms';
 import { CLASSES, CLASS_IDS } from '../src/sim/data/classes';
 import { FIRSTS, SECONDS } from '../src/sim/data/names';
+import { usualWorn, type Worn } from '../src/sim/data/worn';
+import type { SkillId } from '../src/sim/data/skills';
 import { buildKeep } from './keep';
-import { BAG } from '../src/sim/gear';
 import { cleanItem, forge, isPlain, kitOf, outfit, plain, rollItem, rollRarity } from '../src/sim/items';
-import { NO_INPUT, type ClassId, type Item, type PlayerInput, type PlayerState, type Rarity, type SimEvent, type Slot } from '../src/sim/types';
+import { NO_INPUT, type ClassId, type Item, type PlayerInput, type Rarity, type SimEvent, type Slot } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
 import { broken } from './invariants';
 
@@ -30,14 +31,12 @@ function game(classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown
     }
     return events;
   };
-  const give = (item: Item): Item => {
-    const mine = { ...item, id: sim.state.nextItem++ };
-    me.bag.push(mine);
-    return mine;
-  };
-  return { sim, me, run, give };
+  return { sim, me, run };
 }
 const of = <T extends SimEvent['type']>(events: SimEvent[], type: T) => events.filter((e): e is Extract<SimEvent, { type: T }> => e.type === type);
+
+/** A suit that leaves the numbers under test here alone. */
+const PLAINLY = Object.fromEntries(CLASS_IDS.map((id) => [id, { ...usualWorn(id), ...(id === 'mage' ? { suit: 'wayfarer' } : id === 'warlock' ? { suit: 'ironcowl' } : {}) }])) as Record<ClassId, Worn>;
 
 describe('what can be held', () => {
   it('gives every class three weapons and three things for the other hand, light, usual and heavy', () => {
@@ -52,10 +51,11 @@ describe('what can be held', () => {
     }
   });
 
-  it('leaves a class exactly as it was with the usual things in hand', () => {
+  it('leaves a class exactly as it was with the usual things in hand, but for what a mage or a warlock wears', () => {
     for (const id of CLASS_IDS) {
-      const { weight, load, guard, taken, leech, cruelty, ambush, bane, command, ...rest } = kitOf({ classId: id, gear: outfit(id) });
-      expect(rest).toEqual({ ...CLASSES[id], ability: null });
+      const { weight, load, guard, taken, leech, cruelty, ambush, bane, command, ...rest } = kitOf({ classId: id, gear: outfit(id), worn: PLAINLY[id] });
+      const { roll, maxHp } = CLASSES[id];
+      expect(rest).toEqual({ ...CLASSES[id], ability: null, ...(id === 'mage' ? { roll: { ...roll, speed: roll.speed * 1.2 } } : id === 'warlock' ? { maxHp: maxHp + 22 } : {}) });
       expect([load, guard, taken, leech, cruelty, ambush, bane, command]).toEqual([0, 1, 1, 0, 0, 0, 0, 1]);
       expect(weight).toBeGreaterThan(0);
     }
@@ -159,106 +159,43 @@ describe('something from outside the game', () => {
     for (const b of bad) expect(cleanItem(b), JSON.stringify(b)).toBeNull();
   });
 
-  it('is what a run begins with, or else the usual', () => {
+  it('is only ever the plain make of it in a run, or else the usual', () => {
     const great = forge('broadsword', 'legendary', dice(4));
     const { me } = game('knight', { weapon: great, offhand: plain('charm') });
-    expect(me.gear.weapon).toEqual({ ...great, id: me.gear.weapon.id });
+    expect(me.gear.weapon).toEqual(plain('broadsword'));
     expect(me.gear.offhand.base, 'a knight has no use for a charm').toBe('heater');
     expect(game('mage', { weapon: great }).me.gear.weapon.base).toBe('staff');
     expect(game('knight', { weapon: plain('buckler') }).me.gear.weapon.base, 'a shield is not a weapon').toBe('armingsword');
   });
 });
 
-describe('the bag', () => {
-  it('changes what is in hand, and the numbers with it', () => {
-    const { me, run, give } = game();
-    const was = me.gear.weapon;
-    const fine = give({ ...forge('broadsword', 'rare', dice(2)), traits: [{ id: 'vigour', value: 15 }, { id: 'wind', value: 12 }] });
-    const events = run(0.1, { order: { act: 'equip', item: fine.id } });
-    expect(events.flatMap((e) => (e.type === 'equipped' ? [e.item.id] : []))).toEqual([fine.id]);
-    expect(me.gear.weapon).toBe(fine);
-    expect(me.bag).toEqual([was]);
-    expect([me.maxHp, me.hp]).toEqual([135, 120]);
-    expect(me.maxStamina).toBe(112);
-    run(0.1, { order: { act: 'equip', item: was.id } });
-    expect([me.maxHp, me.hp, me.maxStamina]).toEqual([120, 120, 100]);
-    expect(me.gear.weapon).toBe(was);
-  });
-
-  it('waits for the end of a swing', () => {
-    const { me, run, give } = game();
-    const other = give(plain('shortsword'));
-    run(0.05, { attack: true });
-    expect(me.action).toBe('attack');
-    run(1 / 60, { order: { act: 'equip', item: other.id } });
-    expect(me.gear.weapon.base).toBe('armingsword');
-    expect(of(run(0.8), 'equipped')).toHaveLength(1);
-    expect(me.gear.weapon.base).toBe('shortsword');
-  });
-
-  it('will not hand over what someone does not have or cannot use', () => {
-    const { me, run, give } = game();
-    const staff = give(plain('staff'));
-    const gear = me.gear;
-    for (const item of [staff.id, 999, -1, me.gear.weapon.id]) expect(of(run(0.1, { order: { act: 'equip', item } }), 'equipped')).toEqual([]);
-    expect(me.gear).toEqual(gear);
-    expect(of(run(0.1, { order: { act: 'drop', item: me.gear.weapon.id } }), 'discarded'), 'nor throw away what is in hand').toEqual([]);
-  });
-
-  it('puts things down and picks them up again', () => {
-    const { sim, me, run, give } = game();
-    const thing = give(plain('buckler'));
-    run(0.1, { order: { act: 'drop', item: thing.id } });
-    expect([me.bag.length, sim.state.drops.length]).toEqual([0, 1]);
-    const events = run(0.1, { use: true });
-    expect(of(events, 'taken')).toHaveLength(1);
-    expect([me.bag[0], sim.state.drops.length]).toEqual([thing, 0]);
-  });
-
-  it('holds only so much', () => {
-    const { sim, me, run, give } = game();
-    for (let i = 0; i < BAG; i++) give(plain('buckler'));
-    sim.state.drops.push({ item: { ...plain('tower'), id: sim.state.nextItem++ }, x: me.x, y: me.y });
-    const events = run(0.1, { use: true });
-    expect(of(events, 'denied').map((e) => e.why)).toEqual(['bag']);
-    expect(sim.state.drops).toHaveLength(1);
-  });
-});
-
 describe('in a fight', () => {
   /** What one tap does to a skeleton that cannot move. */
-  const blow = (item: Item, change: (foe: Simulation['state']['enemies'][number]) => void = () => {}, type = 'skeleton') => {
+  const blow = (item: Item, change: (foe: Simulation['state']['enemies'][number]) => void = () => {}, type = 'skeleton', skills: SkillId[] = []) => {
     const { sim, me, run } = game('knight', { weapon: item });
+    me.skills = skills;
     const foe = sim.state.enemies.find((e) => e.type === type)!;
     sim.state.enemies = [foe];
     Object.assign(foe, { x: me.x, y: me.y - 1.1, facing: Math.PI / 2, cooldown: 99, maxHp: 500, hp: 500, homeX: me.x, homeY: me.y - 1.1 });
     change(foe);
     return of(run(1, (t) => ({ aim: -Math.PI / 2, attack: t < 0.03 })), 'hit')[0].damage;
   };
-  const sword = (traits: Item['traits'] = []): Item => ({ ...forge('armingsword', 'legendary', dice(1)), rolls: {}, traits });
 
   it('a better blade cuts deeper', () => {
     expect(blow(plain('armingsword'))).toBe(24);
     expect(blow(plain('broadsword'))).toBe(33);
     expect(blow(plain('shortsword'))).toBe(20);
-    expect(blow({ ...sword(), rolls: { might: 1.25 } })).toBe(30);
   });
 
-  it('the traits of a weapon do what they say', () => {
-    expect(blow(sword([{ id: 'ambush', value: 25 }]))).toBe(30);
-    expect(blow(sword([{ id: 'ambush', value: 25 }]), (e) => (e.hp = 400))).toBe(24);
+  it('cruelty, ambush and bane count against those they should, and no others', () => {
+    const sword = plain('armingsword');
     const reeling = (e: { action: string; staggerFor: number }) => Object.assign(e, { action: 'stagger', staggerFor: 5 });
-    expect(blow(sword([{ id: 'cruelty', value: 25 }]), reeling)).toBe(30);
-    expect(blow(sword([{ id: 'cruelty', value: 25 }]))).toBe(24);
-    expect(blow(sword([{ id: 'bane', value: 25 }]))).toBe(24);
-    expect(blow(sword([{ id: 'bane', value: 25 }]), reeling, 'armored')).toBe(30);
-
-    const { sim, me, run } = game('knight', { weapon: sword([{ id: 'leech', value: 7 }]) });
-    const foe = sim.state.enemies.find((e) => e.type === 'skeleton')!;
-    Object.assign(foe, { x: me.x, y: me.y - 1.1, hp: 1, cooldown: 99 });
-    me.hp = 50;
-    run(1, (t) => ({ aim: -Math.PI / 2, attack: t < 0.03 }));
-    expect(me.hp).toBe(57);
+    expect(blow(sword, undefined, 'skeleton', ['m_ambush'])).toBe(26);
+    expect(blow(sword, (e) => (e.hp = 400), 'skeleton', ['m_ambush'])).toBe(24);
+    expect(blow(sword, reeling, 'skeleton', ['k_cruel'])).toBe(26);
+    expect(blow(sword, undefined, 'skeleton', ['k_cruel'])).toBe(24);
+    expect(blow(sword, undefined, 'skeleton', ['p_bane'])).toBe(24);
+    expect(blow(sword, reeling, 'armored', ['p_bane'])).toBe(26);
   });
 
   it('a tower shield takes a blow more easily than a buckler, and the buckler parries for longer', () => {
@@ -299,49 +236,11 @@ describe('in a fight', () => {
   });
 });
 
-describe('spoils', () => {
-  it('are left where a foe falls, about as often as they should be, and never for a class that is not there', () => {
-    let left = 0;
-    let fell = 0;
-    for (let seed = 1; seed <= 60; seed++) {
-      const sim = new Simulation(level, seed * 101);
-      const me: PlayerState = sim.addPlayer('p', CLASS_IDS[seed % 4]);
-      const foes = sim.state.enemies.filter((e) => e.type === 'skeleton');
-      for (const e of foes) Object.assign(e, { hp: 1, x: me.x, y: me.y - 1, cooldown: 99 });
-      const events: SimEvent[] = [];
-      for (let t = 0; t < 240; t++) {
-        me.hp = me.maxHp;
-        me.stamina = me.maxStamina;
-        events.push(...sim.step({ p: { ...NO_INPUT, aim: -Math.PI / 2, attack: t % 20 < 2 } }));
-      }
-      fell += of(events, 'death').length;
-      left += of(events, 'spoils').length;
-      expect(sim.state.drops).toHaveLength(of(events, 'spoils').length);
-      for (const d of sim.state.drops) expect(usable(d.item.base, me.classId)).toBe(true);
-    }
-    expect(fell).toBeGreaterThan(200);
-    expect(left / fell).toBeGreaterThan(SPOILS.skeleton.chance - 0.09);
-    expect(left / fell).toBeLessThan(SPOILS.skeleton.chance + 0.09);
-  });
-
-  it('suit everyone in the party over time', () => {
+describe('a roll', () => {
+  it('suits everyone it is made for over time', () => {
     const d = dice(8);
     const users = new Set(Array.from({ length: 200 }, () => rollItem(['mage', 'archer'], 0, d).base));
     expect([...users].every((b) => usable(b, 'mage') || usable(b, 'archer'))).toBe(true);
     expect(users.size).toBe(12);
-  });
-
-  it('survive being saved and restored', () => {
-    const { sim, me, give } = game();
-    give(forge('tower', 'legendary', dice(6)));
-    sim.state.drops.push({ item: { ...forge('shortsword', 'rare', dice(7)), id: sim.state.nextItem++ }, x: me.x, y: me.y });
-    const other = new Simulation(level, 0);
-    other.restore(JSON.parse(JSON.stringify(sim.state)));
-    for (let t = 0; t < 60; t++) {
-      const input = { p: { ...NO_INPUT, use: t === 5, order: t === 9 ? ({ act: 'equip', item: me.bag[0].id } as const) : null } };
-      expect(other.step(input)).toEqual(sim.step(input));
-    }
-    expect(other.state).toEqual(sim.state);
-    expect(other.state.players[0].gear.offhand.rarity).toBe('legendary');
   });
 });

@@ -1,14 +1,14 @@
 /**
  * Accounts, kept in one file on the host's computer. A password is never written down, only a
  * salted scrypt of it. The coins and unlocks of an account are the browser's own word for them: this
- * is a game among friends, and the checking is only that they are well formed. Experience and skills
- * are not: the host puts those down itself, and what a browser says of them is passed over.
+ * is a game among friends, and the checking is only that they are well formed. For gear, the host
+ * validates the equipped choices against those unlocks and keeps marks and use itself, as with XP.
  */
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { MAX_HEROES, cleanCharacters, keyOf, teach, type Character } from '../src/meta/characters';
-import { cleanProfile, count, fresh, type Profile } from '../src/meta/profile';
+import { MAX_HEROES, cleanCharacters, keyOf, teach, type Character, type RunWear } from '../src/meta/characters';
+import { cleanProfile, count, fitted, fresh, settle, type Profile } from '../src/meta/profile';
 import type { Book } from '../src/net/room';
 import type { Refusal } from '../src/net/protocol';
 
@@ -27,17 +27,21 @@ const SHORTEST = 4;
 const hashed = (password: string, salt: string): Promise<Buffer> => new Promise((resolve, reject) => scrypt(password, salt, 32, (e, key) => (e ? reject(e) : resolve(key))));
 
 /**
- * The browser may name and dress its heroes and make new ones, which start with nothing. What they
+ * The browser may name its heroes, change their appearance and make new ones, which start with nothing. What they
  * have learned stays as the host has it, and none is taken away here: that has to be asked for.
  */
-function merged(kept: Character[], sent: Character[]): Character[] {
+function merged(kept: Character[], next: Profile): Character[] {
+  const sent = next.characters;
   const theirs = new Map(sent.map((c) => [keyOf(c), c]));
   const known = new Set(kept.map(keyOf));
   const dressed = kept.map((c) => {
     const s = theirs.get(keyOf(c));
-    return s && s.classId === c.classId ? { ...c, ...(s.name ? { name: s.name } : {}), ...(s.look ? { look: s.look } : {}), ...(s.arms ? { arms: s.arms } : {}) } : c;
+    return s && s.classId === c.classId ? { ...c, ...(s.name ? { name: s.name } : {}), ...(s.look ? { look: s.look } : {}), ...(!c.arms && s.arms ? { arms: fitted(next, s).arms } : {}) } : c;
   });
-  const made = sent.filter((c) => c.id && !known.has(c.id)).map((c) => ({ ...c, xp: 0, learned: [], ability: null }));
+  const made = sent.filter((c) => c.id && !known.has(c.id)).map((c): Character => ({
+    id: c.id, classId: c.classId, name: c.name, look: c.look,
+    ...(c.arms ? { arms: fitted(next, c).arms } : {}), xp: 0, learned: [], ability: null,
+  }));
   return [...dressed, ...made].slice(0, MAX_HEROES);
 }
 
@@ -55,7 +59,21 @@ export class Accounts implements Book {
     if (!text.includes('"learned"') && !existsSync(aside)) copyFileSync(file, aside);
     const before = file.replace(/(\.json)?$/, '-before-heroes.json');
     if (!text.includes('"look"') && !existsSync(before)) copyFileSync(file, before);
-    for (const a of JSON.parse(text) as Account[]) this.all.set(a.name.toLowerCase(), { ...a, profile: cleanProfile(a.profile) });
+    const accounts = JSON.parse(text) as Account[];
+    const migrate = accounts.some((a) => a.profile?.gearVersion !== 1);
+    const gear = file.replace(/(\.json)?$/, '-before-gear.json');
+    if (migrate && !existsSync(gear)) copyFileSync(file, gear);
+    let recovered = false;
+    for (const a of accounts) {
+      const profile = cleanProfile(a.profile);
+      // Only a run read from the host's own disk may contain XP. Browser saves journal the purse alone.
+      if (profile.run?.classId && profile.run.xp) {
+        settle(profile);
+        recovered = true;
+      }
+      this.all.set(a.name.toLowerCase(), { ...a, profile });
+    }
+    if (migrate || recovered) this.write();
   }
 
   private write(): void {
@@ -94,19 +112,23 @@ export class Accounts implements Book {
     const account = this.all.get(name.toLowerCase());
     if (!account || typeof profile !== 'object' || !profile) return;
     const next = cleanProfile(profile);
-    account.profile = { ...next, characters: merged(account.profile.characters, next.characters) };
-    if (account.profile.run) account.profile.run.xp = 0;
+    account.profile = { ...next, characters: merged(account.profile.characters, next) };
+    if (account.profile.run) account.profile.run = { coins: account.profile.run.coins, classId: null, xp: 0, brought: null };
     this.write();
   }
 
-  of(name: string): Character[] {
-    return this.all.get(name.toLowerCase())?.profile.characters ?? [];
+  profile(name: string): Profile | undefined {
+    return this.all.get(name.toLowerCase())?.profile;
   }
 
-  teach(name: string, who: string, xp: number): void {
+  of(name: string): Character[] {
+    return this.profile(name)?.characters ?? [];
+  }
+
+  teach(name: string, who: string, xp: number, worn?: RunWear): void {
     const account = this.all.get(name.toLowerCase());
     if (!account) return;
-    teach(account.profile.characters, who, xp);
+    teach(account.profile.characters, who, xp, worn);
     this.write();
   }
 

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
-import type { Arms } from '../src/client/world/cast';
 import { Fixtures } from '../src/client/world/fixtures';
 import type { Kit } from '../src/client/world/level';
 import { Marks } from '../src/client/world/marks';
@@ -23,7 +22,7 @@ function rig(machine: Partial<DepthsMachine>, exit?: { x: number; y: number }) {
     floors: { earth: { map: new THREE.Texture(), normalMap: new THREE.Texture() } } } as unknown as Kit;
   const plan = { ...d, realm: 'depths' as const, machinery: [m], exit: exit ?? null };
   const sim = new Simulation(plan);
-  const fixtures = new Fixtures(plan, kit, {} as Arms, new Specks(scene), () => stuff);
+  const fixtures = new Fixtures(plan, kit, new Specks(scene), () => stuff);
   scene.add(fixtures.group);
   const warnings: boolean[] = [];
   fixtures.onWarn = (_, on) => warnings.push(on);
@@ -280,7 +279,7 @@ it('works the passage spikes from the Depths bake, raising their tips before the
   const kit = { machines: { spikeworks: { model, make: () => new THREE.MeshStandardMaterial() } }, sheets: { ship: { geometry: () => new THREE.BoxGeometry() } }, stuff: { ship: stuff, hall: stuff } } as unknown as Kit;
   const plan = { ...d, realm: 'depths' as const, machinery: [], exit: null, traps: [{ kind: 'spikes' as const, id: 0, roomId: null, x0: 10, y0: 8, x1: 11, y1: 9, period: 4, phase: 0 }] };
   const scene = new THREE.Scene();
-  const fixtures = new Fixtures(plan, kit, {} as Arms, new Specks(scene), () => stuff);
+  const fixtures = new Fixtures(plan, kit, new Specks(scene), () => stuff);
   const pen = { beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} };
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen }) });
   const marks = new Marks(scene);
@@ -330,7 +329,7 @@ it('uses the same bake under the Depths puzzle floors', () => {
   const stuff = new THREE.MeshStandardMaterial();
   const kit = { machines: { spikeworks: { model, make } }, sheets: { ship: { geometry: () => new THREE.BoxGeometry() }, relics: { geometry: () => new THREE.BoxGeometry() } }, stuff: { ship: stuff, relics: stuff } } as unknown as Kit;
   const puzzles = [{ grid: { x0: 4, y0: 4, x1: 5, y1: 5, path: [] } }] as unknown as typeof d.puzzles;
-  const pieces = new Pieces({ ...d, realm: 'depths', puzzles }, kit, {} as Arms, new Specks(new THREE.Scene()), () => stuff);
+  const pieces = new Pieces({ ...d, realm: 'depths', puzzles }, kit, new Specks(new THREE.Scene()));
   for (const n of ['plate', 'spikes']) {
     const mesh = pieces.group.getObjectByName(n) as THREE.InstancedMesh;
     expect(mesh.geometry).toBe(model.geometry(n));

@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
-import { attackOf, attackPhase } from '../../sim/combat';
+import { attackOf, attackPhase, servantSize } from '../../sim/combat';
 import type { BaseId } from '../../sim/data/arms';
 import { CLASSES } from '../../sim/data/classes';
 import type { AbilityDef } from '../../sim/data/skills';
+import { RAISES, type RaiseId } from '../../sim/data/worn';
 import { kitOf } from '../../sim/items';
 import { readyTime } from '../../sim/player';
 import type { Entity, Gear, PlayerState, Slot } from '../../sim/types';
@@ -171,6 +172,8 @@ export class Figure {
   /** Turned by what it does, and not by where it looks. */
   private forced: number | null = null;
   private solid = 1;
+  /** Until wraiths have a figure of their own they are skeletons that can be seen through. */
+  private readonly wraith: boolean;
   private flash = 0;
   private fresh = true;
   private lastAction = '';
@@ -196,11 +199,12 @@ export class Figure {
   constructor(
     readonly cast: Cast,
     private readonly arms: Arms | null,
-    e: { facing: number; kind?: string; elite?: string | null; champion?: true },
+    e: { facing: number; kind?: string; elite?: string | null; champion?: true; raise?: RaiseId },
   ) {
     this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
-    this.grown = e.champion ? 1.55 : e.elite ? GROWN : 1;
+    this.wraith = !!e.raise && !!RAISES[e.raise].bolts;
+    this.grown = e.champion || e.raise ? servantSize(e) : e.elite ? GROWN : 1;
     this.gait = new Gait(cast.rig, cast.scale * this.grown, e.kind === 'player');
     this.tall = (cast.rig.hip_h + cast.rig.spine + cast.rig.neck[2] + 0.34) * cast.scale * this.grown;
     this.bones = cast.bones.map(() => {
@@ -249,7 +253,8 @@ export class Figure {
     if (e.elite) {
       const c = new THREE.Color(ELITE_COLORS[e.elite as keyof typeof ELITE_COLORS]);
       this.glaze.aura.value.copy(c).multiplyScalar(0.85);
-    } else if (cast.name === 'dutchman') this.glaze.aura.value.setRGB(0.045, 0.19, 0.185);
+    } else if (this.wraith) this.glaze.aura.value.setRGB(0.3, 0.13, 0.55);
+    else if (cast.name === 'dutchman') this.glaze.aura.value.setRGB(0.045, 0.19, 0.185);
     else if (e.kind === 'player') this.glaze.aura.value.setRGB(0.05, 0.055, 0.07);
     // Beaten iron has an edge at every dent: along each the light would be drawn like white wire.
     else if (BURNING.has(cast.name)) this.glaze.aura.value.setRGB(0.006, 0.007, 0.01);
@@ -893,7 +898,7 @@ export class Figure {
 
     const stepping = e.kind === 'player' && this.clip === 'step';
     this.solid = stepping ? 0.12 : e.action === 'vanish' && cast.name !== 'minerboss' ? clamp(1 - t / FADE_TIME, 0, 1) : Math.min(1, this.solid + dt * (e.kind === 'player' ? 9 : 5));
-    this.glaze.thin.value = 1 - this.solid;
+    this.glaze.thin.value = 1 - this.solid * (this.wraith ? 0.62 : 1);
     const wade = pos.wet && e.action !== 'dead' && e.action !== 'roll' ? WADE : pos.wet && e.action === 'dead' ? 0.05 : 0;
     this.deep += (wade - this.deep) * (this.fresh ? 1 : ease(12, dt));
     this.group.position.set(pos.x, this.lift - this.sunk - this.deep, pos.y);

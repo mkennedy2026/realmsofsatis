@@ -256,6 +256,10 @@ export class OnlineSession implements Session {
     this.line.send({ t: 'train', classId, hero, order });
   }
 
+  gear(choice: Omit<Extract<ToHost, { t: 'gear' }>, 't'>): void {
+    this.line.send({ t: 'gear', ...choice });
+  }
+
   dismiss(hero: string): void {
     this.line.send({ t: 'dismiss', hero });
   }

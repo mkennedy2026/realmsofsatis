@@ -1,8 +1,9 @@
-/** Chests, boons, notes, things on the floor, the key and the things it opens. */
+/** Chests, boons, notes, what foes leave behind, the key and the things it opens. Nothing here is ever a thing to hold or wear. */
 import type { CollisionMap } from './collision';
-import { CHEST_COINS, CURSED_COINS, ELITE_PURSE, PURSE } from './data/coins';
+import { ARMS_COINS, ARMS_POWER, CHEST_COINS, CURSED_COINS, ELITE_PURSE, EXPLORED, PURSE, SPOILS, SPOILS_COINS, SPOILS_FLASK, VAULT_COINS } from './data/coins';
+import { DIFFICULTIES } from './data/difficulty';
+import { ENEMIES } from './data/enemies';
 import { CURSED_FOR, CURSE_IDS } from './data/hazards';
-import { BAG, dropNear, lairBoss, lootChest, pickUp } from './gear';
 import { knows } from './build';
 import { leavePhial, sharePhial } from './phials';
 import { kitOf } from './items';
@@ -12,17 +13,17 @@ import { decide, owe, settle } from './offers';
 import { HANDLED, handle, soundNear } from './puzzles';
 import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
 import { isValve, pullValve } from './valves';
-import type { Chest, Drop, EnemyState, EnemyTypeId, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
+import type { Chest, EnemyState, EnemyTypeId, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
-/** Of the chests that hold no piece of the key, the share that are mimics, and the share of the rest that hold arms rather than a boon. */
+/** Of the chests that hold no piece of the key, the share that are mimics, and the share of the rest that hold a power or a flask rather than a gift. */
 const MIMICS = 0.25;
 const ARMS = 0.5;
 /** Of the same chests, the share that are cursed, once there are enough of them. */
 const CURSED = 0.2;
 /** How many plain chests in a level give a gift. */
-export const GIFT_CHESTS = 2;
+export const GIFT_CHESTS = 4;
 const CHEST_RADIUS = 0.42;
 /** How far your hand reaches past the thing's own edge. */
 const REACH = 1.15;
@@ -48,7 +49,7 @@ function shuffled<T>(list: readonly T[], rng: { rng: number }): T[] {
   return out;
 }
 
-/** Decides what stands where this time: three fragments in three different rooms, and then treasure, arms and mimics. */
+/** Decides what stands where this time: three fragments in three different rooms, and then treasure, powers and mimics. */
 export function placeChests(d: Dungeon, rng: { rng: number }): Chest[] {
   const chests: Chest[] = [];
   const put = (at: ChestSpot, kind: Chest['kind']) => chests.push({ id: chests.length, x: at.x, y: at.y, roomId: at.roomId, kind, open: false, curse: kind === 'cursed' ? CURSE_IDS[Math.floor(nextRandom(rng) * CURSE_IDS.length)] : null });
@@ -97,7 +98,7 @@ export function updateOpenings(state: WorldState, map: CollisionMap): void {
 /** Of the barrels and boxes broken, the share with something inside: coins as often as a flask. */
 const STOWED = 0.2;
 /** Of the plain chests with nothing but coin in them, the share with a flask as well. */
-const CHEST_FLASK = 0.35;
+const CHEST_FLASK = 0.6;
 const BREAKS: Partial<Record<Prop['kind'], number>> = { barrel: 0.34, crate: 0.42 };
 
 /** Breaks every barrel and box that `met` says was met. */
@@ -124,11 +125,10 @@ export function distanceTo(b: Barrier, x: number, y: number): number {
 
 /**
  * What a player standing here would open, take or read. Whatever lies nearer than the chest comes first; a note gives way
- * to everything. With a full bag there is no taking anything, so then the chest comes first.
+ * to everything.
  */
-export function inReach(state: WorldState, d: Dungeon, p: PlayerState): { chest: Chest } | { gate: Barrier } | { drop: Drop } | { note: NoteSpot } | { thing: Thing } | null {
+export function inReach(state: WorldState, d: Dungeon, p: PlayerState): { chest: Chest } | { gate: Barrier } | { note: NoteSpot } | { thing: Thing } | null {
   const { x, y } = p;
-  const full = p.bag.length >= BAG;
   let chest: Chest | null = null;
   let best = REACH + CHEST_RADIUS;
   for (const c of state.chests) {
@@ -136,9 +136,6 @@ export function inReach(state: WorldState, d: Dungeon, p: PlayerState): { chest:
     if (!c.open && gap < best) [chest, best] = [c, gap];
   }
   const near = thingNear(state, p, chest ? Math.max(0, best - CHEST_RADIUS) : REACH);
-  const nearest = near ? Math.max(0, near.gap) : chest ? Math.max(0, best - CHEST_RADIUS) : REACH;
-  const drop = full && (chest || near) ? null : dropNear(state, p, nearest);
-  if (drop) return { drop };
   if (near) return { thing: near.t };
   if (chest) return { chest };
   const gate = d.barriers.find((b) => b.kind === 'gate' && !state.opened.includes(b.id) && distanceTo(b, x, y) < REACH + 0.2);
@@ -175,11 +172,29 @@ function payOne(state: WorldState, amount: number, from: Vec, events: SimEvent[]
   events.push({ type: 'coins', actorId: who.id, amount, x: from.x, y: from.y });
 }
 
-/** What a fallen foe had on it. */
-export function rob(state: WorldState, d: Dungeon, foe: EnemyState, events: SimEvent[], by: number): void {
-  const amount = PURSE[foe.type] * (foe.elite ? ELITE_PURSE : 1) * (d.rooms[foe.roomId].mod === 'gilded' ? 3 : 1);
-  if (lairBoss(d, foe)) payParty(state, amount, foe, events);
-  else payOne(state, amount, foe, events, by);
+/**
+ * What a fallen foe had on it. The master of a lair pays everyone and has a flask for each, besides the power that is
+ * left once his den is cleared. The master of the last hall leaves one power, for whoever takes it, and more coins the
+ * more of the level has been found (0 to 1). Anyone else has a purse for whoever struck him down, and sometimes something more.
+ */
+export function plunder(state: WorldState, d: Dungeon, foe: EnemyState, events: SimEvent[], by: number, found = 0): void {
+  const { mod, role } = d.rooms[foe.roomId];
+  const purse = PURSE[foe.type] * (foe.elite ? ELITE_PURSE : 1) * (mod === 'gilded' ? 3 : 1);
+  if (ENEMIES[foe.type].boss) {
+    if (role === 'lair') {
+      payParty(state, purse, foe, events);
+      return sharePhial(state, foe.x, foe.y, events);
+    }
+    payOne(state, purse + Math.round(EXPLORED * found), foe, events, by);
+    return leaveRelic(state, foe.x, foe.y, foe.roomId, events, true);
+  }
+  const dice = { rng: state.fortune };
+  // The likelier for having been hard to hit in the dark.
+  const more = nextRandom(dice) < (foe.elite ? 1 : SPOILS[foe.type] * (mod === 'frenzied' || mod === 'dark' ? 1.5 : 1));
+  const flask = nextRandom(dice) < SPOILS_FLASK;
+  state.fortune = dice.rng;
+  payOne(state, purse + (more && !flask ? Math.min(SPOILS_COINS, purse * 2) : 0), foe, events, by);
+  if (more && flask) leavePhial(state, foe.x, foe.y);
 }
 
 function openBarrier(b: Barrier, ctx: LootContext): void {
@@ -192,6 +207,31 @@ function wakeMimic(chest: Chest, ctx: LootContext): void {
   ctx.state.chests = ctx.state.chests.filter((c) => c !== chest);
   updateOpenings(ctx.state, ctx.map);
   ctx.wake(chest);
+}
+
+/** What is in a chest that has just been opened. All of it is for everyone: the coins paid once, and the rest one to each. */
+function contents(chest: Chest, state: WorldState, d: Dungeon): { coins: number; gift?: boolean; power?: boolean; flasks: number } {
+  const { kind, roomId } = chest;
+  if (kind === 'cursed') return { coins: CURSED_COINS, power: true, flasks: 1 };
+  if (kind === 'power') return { coins: CHEST_COINS, power: true, flasks: 0 };
+  if (kind === 'arms') {
+    // Beside a vault with a power in it, this must be something else.
+    if (d.forks.some((pair) => pair.includes(roomId))) return { coins: CHEST_COINS + VAULT_COINS, flasks: 2 };
+    // Deeper levels and harder games pay better.
+    const better = 0.05 * (state.level - 1) + 0.15 * DIFFICULTIES[state.difficulty].luck;
+    return chance(state, ARMS_POWER + better) ? { coins: CHEST_COINS, power: true, flasks: 0 } : { coins: CHEST_COINS + ARMS_COINS, flasks: 1 };
+  }
+  if (kind !== 'loot') return { coins: CHEST_COINS, flasks: 0 };
+  // Only the first few plain chests opened hold a gift: the rest are coin. There are five levels to get through.
+  if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) return { coins: CHEST_COINS, gift: true, flasks: 0 };
+  return { coins: CHEST_COINS * 2, flasks: chance(state, CHEST_FLASK) ? 1 : 0 };
+}
+
+function chance(state: WorldState, odds: number): boolean {
+  const dice = { rng: state.fortune };
+  const yes = nextRandom(dice) < odds;
+  state.fortune = dice.rng;
+  return yes;
 }
 
 /** The part of a player's input that is about opening things. */
@@ -220,7 +260,6 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
     events.push({ type: 'note', actorId: p.id, id, fresh });
     return;
   }
-  if ('drop' in found) return pickUp(p, found.drop, state, events);
   if ('gate' in found) {
     if (state.fragments < FRAGMENTS) events.push({ type: 'denied', actorId: p.id, why: 'fragments' });
     else openBarrier(found.gate, ctx);
@@ -236,7 +275,8 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (chest.kind === 'mimic') return wakeMimic(chest, ctx);
   chest.open = true;
   events.push({ type: 'chestOpened', chestId: chest.id, kind: chest.kind, x: chest.x, y: chest.y });
-  payParty(state, chest.kind === 'cursed' ? CURSED_COINS : CHEST_COINS, chest, events);
+  const held = contents(chest, state, map.dungeon);
+  payParty(state, held.coins, chest, events);
   for (const pair of map.dungeon.forks) if (pair.includes(chest.roomId)) state.rooms[pair[0] === chest.roomId ? pair[1] : pair[0]].shut = true;
   if (chest.kind === 'fragment') {
     state.fragments++;
@@ -246,19 +286,10 @@ export function useThings(p: PlayerState, input: PlayerInput, ctx: LootContext):
   if (chest.kind === 'cursed') {
     p.curse = { id: chest.curse!, rooms: CURSED_FOR };
     events.push({ type: 'cursed', actorId: p.id, id: chest.curse! });
-    lootChest(state, map, chest, events, 'rare');
-  } else if (chest.kind === 'arms') lootChest(state, map, chest, events);
-  if (chest.kind === 'power' || chest.kind === 'cursed') leaveRelic(state, chest.x, chest.y + 0.9, chest.roomId, events);
-  if (chest.kind === 'loot') {
-    // Only the first couple of plain chests opened hold a gift: the rest are coin. There are five levels to get through.
-    if (state.chests.filter((c) => c.kind === 'loot' && c.open).length <= GIFT_CHESTS) for (const each of state.players) owe(each, 'gift', state, events);
-    else {
-      payParty(state, CHEST_COINS, chest, events);
-      const dice = { rng: state.fortune };
-      if (nextRandom(dice) < CHEST_FLASK) sharePhial(state, chest.x, chest.y + 0.8, events);
-      state.fortune = dice.rng;
-    }
   }
+  if (held.power) leaveRelic(state, chest.x, chest.y + 0.9, chest.roomId, events);
+  if (held.gift) for (const each of state.players) owe(each, 'gift', state, events);
+  for (let i = 0; i < held.flasks; i++) sharePhial(state, chest.x + i * 0.3, chest.y + 0.8, events);
 }
 
 /** What else a blade meets: a mimic pretending, or a cracked wall. */

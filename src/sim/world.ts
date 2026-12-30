@@ -3,30 +3,30 @@
  * network: give it everyone's input once per tick and it moves the world on.
  * A multiplayer server would run exactly this.
  */
-import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, updateServant } from './servants';
+import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, raiseOf, updateServant } from './servants';
 import { slideFromKnockback, stagger } from './actor';
 import { miracleTarget, partyHealth, placeStone, raiseByPrayer, raiseFallen } from './revive';
 import { aimedGround, runAbilities } from './abilities';
 import { updateEnemy } from './ai';
 import { cleanBuild, knows, type Build } from './build';
 import { CollisionMap } from './collision';
-import { attackOf, attackPhase, evading, hidden, hurt, inSwing, skillNow, strike, untouchable } from './combat';
+import { attackOf, attackPhase, evading, hidden, hurt, inSwing, servantSize, skillNow, strike, untouchable } from './combat';
 import { BOON_IDS, type BoonId } from './data/boons';
 import type { AttackDef } from './data/classes';
 import type { AbilityDef } from './data/skills';
 import { ENEMIES, RETURNED_BOLT } from './data/enemies';
 import { DEEPER, ELITES, ELITE_SIZE } from './data/hazards';
 import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
+import { RAISES, type Worn } from './data/worn';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { learn } from './experience';
-import { enter, leaveSpoils, mindBag } from './gear';
 import { along, earthbreak, runGround } from './ground';
 import { cleanInput } from './input';
 import { runIntros } from './intros';
-import { kitOf, outfit } from './items';
-import { distanceTo, explored, flaskHeal, inReach, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { cleanWorn, kitOf, outfit } from './items';
+import { distanceTo, explored, flaskHeal, inReach, placeChests, pierce, plunder, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
 import { angleDiff, clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { mindCover, runPassives } from './passives';
@@ -74,6 +74,8 @@ export interface Unlocked {
   /** All the experience this class has, and what has been made of it. Without it, nothing has been learned. */
   xp?: number;
   skills?: Partial<Build>;
+  /** Suit, raise and marks. Without it, what everyone begins with. */
+  worn?: Worn;
 }
 
 export class Simulation {
@@ -112,9 +114,8 @@ export class Simulation {
       chests: [],
       things: [],
       puzzles: dungeon.puzzles.map(() => ({ solved: false, step: 0, left: 0, rest: 0, known: false, round: 0 })),
-      drops: [], phials: [],
+      phials: [],
       fortune: Math.imul(seed | 0, 0x5bd1e995) ^ 0x2f6b1d,
-      nextItem: 1,
       opened: [],
       smashed: [],
       traps: dungeon.traps.map(() => ({ cycle: -1, struck: [] })),
@@ -237,16 +238,16 @@ export class Simulation {
   }
 
   /**
-   * brought: what they carry in from outside, such as a loadout they chose or, one day,
-   * something bought in the lobby. Anything that does not pass muster is left at the door.
-   * The last argument is what they have unlocked: the boons they may be offered, if not all of them, and comforts from the camp.
+   * brought: the weapon and offhand they chose, which stay in their hands until the run ends. Anything that does not
+   * pass muster is left at the door. The last argument is the rest of what they have: the boons they may be offered,
+   * if not all of them, comforts from the camp, what they have learned and what they wear.
    */
-  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [], xp = 0, skills = {} }: Unlocked = {}): PlayerState {
+  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [], xp = 0, skills = {}, worn: wanted }: Unlocked = {}): PlayerState {
     if (this.state.players.some((p) => p.playerId === playerId)) throw new Error(`Player ${playerId} already joined`);
-    const { weapon, offhand } = outfit(classId, brought);
-    const gear = { weapon: enter(this.state, weapon), offhand: enter(this.state, offhand) };
+    const gear = outfit(classId, brought);
     const { learned, ability } = cleanBuild(classId, xp, skills);
-    const cls = kitOf({ classId, gear, skills: learned, ability });
+    const worn = cleanWorn(classId, wanted);
+    const cls = kitOf({ classId, gear, skills: learned, ability, worn });
     const level = DIFFICULTIES[this.state.difficulty];
     const spawns = this.dungeon.playerSpawns;
     const at = spawns[this.state.players.length % spawns.length];
@@ -286,8 +287,7 @@ export class Simulation {
       drinkHeld: false,
       useHeld: false,
       gear,
-      bag: [],
-      orders: [],
+      worn,
       boons: [],
       offer: null,
       coins: 0,
@@ -395,7 +395,6 @@ export class Simulation {
       useThings(p, claimed ? { ...input, use: false } : input, loot);
       // Still held, it is not to count as a fresh press once the raising is done.
       if (claimed) p.useHeld = input.use;
-      mindBag(p, input, s, events);
     }
 
     const drift = new Map<number, Vec>();
@@ -438,8 +437,7 @@ export class Simulation {
         this.afterDeath(foe, events);
         continue;
       }
-      leaveSpoils(s, this.map, foe, events, all > 3 ? found / all : 0);
-      rob(s, this.dungeon, foe, events, ev.by);
+      plunder(s, this.dungeon, foe, events, ev.by, all > 3 ? found / all : 0);
       this.afterDeath(foe, events);
     }
     for (const ev of events) {
@@ -676,17 +674,20 @@ export class Simulation {
       events.push({ type: 'death', actorId: worst.id, by: -1, x: worst.x, y: worst.y, dir: worst.facing });
     }
     const giant = knows(p, 'w_champion') && !held.some((e) => e.champion);
-    const radius = ENEMIES.skeleton.radius * (giant ? 1.55 : 1);
+    const raise = raiseOf(p);
+    const sort = RAISES[raise];
+    const radius = ENEMIES.skeleton.radius * servantSize({ raise, ...(giant ? { champion: true } : {}) });
     const at = beside(p, this.map, 0, radius);
     const e = this.spawnEnemy({ type: 'skeleton', x: at.x, y: at.y, roomId: 0, facing: p.facing });
     s.enemies.splice(s.enemies.indexOf(e), 1);
     const strong = kitOf(p).command;
     const bound = p.boons.includes('gravebound');
     e.owner = p.id;
+    e.raise = raise;
     e.radius = radius;
     if (giant) e.champion = true;
-    e.hp = e.maxHp = Math.round(BOUND_HEALTH * strong * (bound ? GRAVEBOUND : 1) * (giant ? 1.8 : 1));
-    e.might = strong * (bound ? 1.3 : 1) * (giant ? 1.5 : 1);
+    e.hp = e.maxHp = Math.round(BOUND_HEALTH * sort.health * strong * (bound ? GRAVEBOUND : 1) * (giant ? 1.8 : 1));
+    e.might = sort.damage * strong * (bound ? 1.3 : 1) * (giant ? 1.5 : 1);
     e.action = 'rise';
     e.actionTime = 0;
     s.servants.push(e);
@@ -782,7 +783,9 @@ export class Simulation {
       const volley = b.kind === 'arrow' && b.heavy && owner.kind === 'player' && knows(owner, 'a_volley');
       const shot = own && (b.might !== 1 || volley) ? { ...own, damage: own.damage * b.might, poise: own.poise * (volley ? Math.min(1, b.might) : 1) } : own;
       const how = !shot ? 'other' : b.kind === 'wave' ? 'power' : b.heavy ? 'heavy' : 'strike';
-      const def = shot ?? (b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
+      // A wraith's is its own. Anything else a player has sent back.
+      const wraith = owner.kind === 'enemy' && owner.owner !== undefined ? owner : null;
+      const def = shot ?? (wraith ? attackOf(wraith) : b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
       const blackSun = (t?: EnemyState) => {
         if (!b.burstSpent && b.kind === 'hex' && b.heavy && owner.kind === 'player' && knows(owner, 'w_black_sun')) {
           b.burstSpent = true;
@@ -809,7 +812,7 @@ export class Simulation {
         if (!shot.blast) strikeSpot(nx, ny, 0.1, false, loot);
         if (!(b.kind === 'arrow' && b.heavy && owner.kind === 'player' && knows(owner, 'a_heartseeker'))) return burst();
       }
-      if (b.fromPlayer) {
+      if (b.fromPlayer && !wraith) {
         // A lamp or a bell in the way is struck like anything else.
         const met = s.things.find((t) => STRUCK.has(t.kind) && !b.struck.includes(t.id) && dist(nx, ny, t.x, t.y) < (GIRTH[t.kind] ?? 0) + 0.12);
         if (met) {
@@ -823,7 +826,7 @@ export class Simulation {
         if (friend(t) === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
         // Nearest point of this tick's flight to the target
         const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
-        const staff = shot !== null && t.kind === 'enemy' && (b.kind === 'ember' || b.kind === 'hex');
+        const staff = t.kind === 'enemy' && (b.kind === 'ember' || b.kind === 'hex');
         if (staff ? !this.crosses(t, x, y, nx, ny) : dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
         if (shot?.blast) return burst(t);
         const before = t.hp;
@@ -832,6 +835,7 @@ export class Simulation {
         }
         const outcome = this.strike(owner, t, events, { def: owner.kind === 'player' ? rangedCap(owner, def, b.origin, t) : def, dir, how });
         if (t.kind === 'enemy') blackSun(t);
+        if (t.kind === 'enemy' && wraith) this.turn(t, wraith);
         if (b.kind === 'arrow' && owner.kind === 'player' && t.kind === 'enemy' && t.hp > 0 && t.intro <= 0 && t.action !== 'roar' && !ENEMIES[t.type].boss && b.origin && knows(owner, 'a_point_blank') && dist(b.origin.x, b.origin.y, t.x, t.y) <= 2.6) {
           stagger(t, Math.max(0.5, t.action === 'stagger' ? t.staggerFor - t.actionTime : 0));
         }
