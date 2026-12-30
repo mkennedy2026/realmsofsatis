@@ -1,5 +1,6 @@
 /** One figure in the world. What it does comes from the rules; how it gets from one pose to the next is worked out here. */
 import * as THREE from 'three';
+import { MOUNTAIN } from '../../sim/kingSpecials';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
 import { attackOf, attackPhase, servantSize } from '../../sim/combat';
@@ -551,6 +552,21 @@ export class Figure {
         return 0.14;
       case 'kingSpecial': {
         if (e.kind !== 'enemy' || !e.special) return idle();
+        if (e.special.kind === 'drop') {
+          const { windup, air, fall } = MOUNTAIN;
+          const since = t - windup;
+          this.clip = 'pound';
+          if (e.special.phase === 'warn') {
+            mix(this.want, clips.idle[0], clips.kneel[0], between(t, 0.04, windup - 0.14));
+            this.lift = 1.9 * between(t, windup - 0.14, windup);
+          } else if (e.special.airborne) {
+            const down = clamp((since - air + fall) / fall, 0, 1);
+            this.lift = 12 * (1 - down ** 1.45);
+            this.legs = 'loose';
+            mix(this.want, clips.pound[2], clips.pound[5], between(down, 0.5, 1));
+          } else mix(this.want, clips.pound[5], clips.idle[0], between(t - (e.special.restAt ?? t), 0.18, 1.05));
+          return 0.05;
+        }
         this.clip = 'kneel';
         const active = e.special.phase === 'active';
         mix(this.want, clips.idle[0], clips.kneel[0], active ? 0.43 : e.special.phase === 'warn' ? between(t, 0, 0.43) : 1 - between(t - (e.special.restAt ?? t), 0, 0.6));
@@ -913,7 +929,8 @@ export class Figure {
     this.deep += (wade - this.deep) * (this.fresh ? 1 : ease(12, dt));
     this.group.position.set(pos.x, this.lift - this.sunk - this.deep, pos.y);
     this.group.rotation.y = -this.yaw;
-    this.group.visible = e.action !== 'sunk' && this.solid > 0.02;
+    this.group.visible = e.action !== 'sunk' && this.solid > 0.02 &&
+      !(e.kind === 'enemy' && e.action === 'kingSpecial' && e.special?.airborne && this.lift > 10);
     this.group.updateMatrixWorld(true);
 
     this.flash = Math.max(0, this.flash - dt * 7);

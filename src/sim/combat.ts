@@ -50,7 +50,7 @@ export function attackPhase(def: AttackDef, t: number): { phase: AttackPhase; pr
 
 /** Under water or gone into the fog: not there to be hit, seen or bumped into. */
 export function hidden(e: Entity): boolean {
-  return e.action === 'sunk' || e.action === 'vanish';
+  return e.action === 'sunk' || e.action === 'vanish' || (e.kind === 'enemy' && e.action === 'kingSpecial' && e.special?.airborne === true);
 }
 
 /** Where the anchor is, `t` seconds into a whirl or a throw, or null while it is in his hand. */

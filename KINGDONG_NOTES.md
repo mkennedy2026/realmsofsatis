@@ -6,11 +6,15 @@
 
 - Avalanche: locked heading after shoulder-drop cue, swept contact, dust, and a two-second crash stagger.
 
+- Mountain drop: airborne pose, one tracking shadow that locks half a second before landing, then a short shock and recovery.
+
 ## Checked
 - Focused Depths signals and boss tests, TypeScript.
+
+- Pre-special solo baseline, Knight difficulty, seeds 1–10 each: mage 3/10 (2, 8, 9), archer/knight/paladin/warlock 0/10 each; only two warlock runs and three mage runs reached King Dong. This proves a solo clear is possible without restoring old loot rates, not that other classes are balanced.
 
 ## Not checked yet
 - Hosted captures, full suite, solo outcome matrix, stress.
 
 ## Next
-- Mountain drop, then roof, chains and furnace breath. Capture after the attack set is in place.
+- Falling roof, then chains and furnace breath. Capture after the attack set is in place.

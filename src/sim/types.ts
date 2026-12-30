@@ -229,6 +229,7 @@ export interface KingSpecial {
   target: number;
   facing: number;
   restAt?: number;
+  airborne?: true;
 }
 
 export interface EnemyState extends Actor {
@@ -361,6 +362,8 @@ export interface Shell {
   damage?: number;
   /** A friendly meteor shares the existing falling-shell cue. */
   meteor?: { by: number; origin: { x: number; y: number } };
+  /** King Dong has his own falling body; this shell supplies only its shadow. */
+  kingDrop?: number;
 }
 
 /** Something to be used, struck, stood on or pushed. */

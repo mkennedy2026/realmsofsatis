@@ -236,6 +236,12 @@ export class Effects {
         if (who) specks.burst('dust', 5, who.x, 0.08, who.y);
         return;
       }
+      case 'kingSpecial':
+        if (ev.kind === 'drop' && ev.phase === 'active') {
+          specks.burst('dust', 28, ev.x, 0.08, ev.y, undefined, 3.8);
+          specks.burst('stones', 13, ev.x, 0.11, ev.y);
+        }
+        return;
       case 'erupted':
         if (ev.kind === 'tremor') {
           specks.burst('dust', 28, ev.x, 0.16, ev.y, undefined, ev.r * 2);

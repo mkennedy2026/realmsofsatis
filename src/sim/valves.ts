@@ -20,7 +20,7 @@ const APART = 1.8;
 
 export const isValve = (t: Thing): boolean => t.kind === 'lever' && t.of < 0;
 
-const molten = (state: WorldState, t: Thing): EnemyState | undefined => state.enemies.find((e) => e.roomId === t.roomId && e.molten && e.action !== 'dead');
+const molten = (state: WorldState, t: Thing): EnemyState | undefined => state.enemies.find((e) => e.roomId === t.roomId && e.molten && e.action !== 'dead' && !e.special?.airborne);
 
 /** Whether there is anything to be done with it: it has filled, and there is something to quench. */
 export const valveReady = (t: Thing, state: WorldState): boolean => !t.on && molten(state, t) !== undefined;

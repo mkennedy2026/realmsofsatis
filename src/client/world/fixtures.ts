@@ -434,7 +434,7 @@ export class Fixtures {
       const t = 1 - s.left / s.total;
       marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (0.3 + 0.7 * t), s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.55 + 0.3 * t, false);
       marks.shining(false).disc(s.x, s.y, s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, this.d.realm === 'depths' ? 0.141 : 0.015);
-      if (s.left > BALL_SEEN || n >= this.balls.instanceMatrix.count) continue;
+      if (s.kingDrop !== undefined || s.left > BALL_SEEN || n >= this.balls.instanceMatrix.count) continue;
       const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
       this.balls.setMatrixAt(n++, m.makeScale(1.5, 1.5, 1.5).setPosition(s.x, h, s.y));
       this.specks.burst('soot', 1, s.x, h + 0.3, s.y);

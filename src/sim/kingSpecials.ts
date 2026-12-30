@@ -1,6 +1,7 @@
 import { setAction, stagger } from './actor';
 import { hurt, untouchable } from './combat';
 import type { Room } from './dungeon/types';
+import { shock } from './ground';
 import { clamp, dist, nextRandom } from './math';
 import type { AiContext } from './senses';
 import type { EnemyState, KingSpecial, PlayerState } from './types';
@@ -14,6 +15,8 @@ interface Bout {
 }
 
 export const AVALANCHE = { windup: 0.82, active: 1.75, rest: 1.1, speed: 11, damage: 20, from: 5, stagger: 2 };
+
+export const MOUNTAIN = { windup: 0.58, air: 1.5, lock: 0.5, fall: 0.33, r: 1.85, ring: 4.2, damage: 21, rest: 1.15 };
 
 function cue({ e, ctx }: Bout, s: KingSpecial, phase: KingSpecial['phase']): void {
   s.phase = phase;
@@ -30,10 +33,14 @@ export function beginSpecial(b: Bout): boolean {
   const { e, ctx, inside } = b;
   const far = ctx.state.players.filter(p => inside(p) && dist(e.x, e.y, p.x, p.y) >= AVALANCHE.from)
     .sort((a, z) => dist(e.x, e.y, z.x, z.y) - dist(e.x, e.y, a.x, a.y))[0];
-  if (!far || e.lastSpecial === 'charge') return false;
-  const facing = Math.atan2(far.y - e.y, far.x - e.x);
-  e.special = { kind: 'charge', target: far.id, facing, phase: 'warn' };
-  e.lastSpecial = 'charge';
+  const prey = inside(b.target) ? b.target : ctx.state.players.find(inside);
+  const charge = far && e.lastSpecial !== 'charge' && (e.lastSpecial === 'drop' || nextRandom(ctx.state) < 0.84);
+  const kind = charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
+  const aimed = charge ? far : prey;
+  if (!aimed || !kind) return false;
+  const facing = Math.atan2(aimed.y - e.y, aimed.x - e.x);
+  e.special = { kind, target: aimed.id, facing, phase: 'warn' };
+  e.lastSpecial = kind;
   e.specialIn = 7 + 3 * nextRandom(ctx.state);
   e.facing = facing;
   e.struck = [];
@@ -74,15 +81,56 @@ function avalanche(b: Bout, s: KingSpecial): void {
   } else e.moving = true;
 }
 
+function mountain(b: Bout, s: KingSpecial): void {
+  const { e, hall, ctx: { state, map, events, dt }, inside } = b;
+  const { windup, air, lock, r, ring, damage } = MOUNTAIN;
+  if (e.actionTime < windup) return;
+  let shadow = state.shells.find(shell => shell.kingDrop === e.id);
+  if (s.phase === 'warn') {
+    s.airborne = true;
+    e.kx = e.ky = 0;
+    shadow = { id: state.nextId++, x: e.x, y: e.y, r, left: air + dt, total: air, body: false, kingDrop: e.id };
+    state.shells.push(shadow);
+    cue(b, s, 'active');
+  }
+  if (!shadow) { delete s.airborne; return recover(b, s); }
+  if (shadow.left > lock + 1e-6) {
+    const p = state.players.find(p => p.id === s.target && inside(p));
+    if (p) {
+      const x = clamp(p.x, hall.x0 + e.radius, hall.x1 + 1 - e.radius);
+      const y = clamp(p.y, hall.y0 + e.radius, hall.y1 + 1 - e.radius);
+      if (map.isFree(x, y, e.radius)) Object.assign(shadow, { x, y });
+      else {
+        // Slide the landing spot along the safe side of nearby pillars.
+        const spot = { x: shadow.x, y: shadow.y, radius: e.radius };
+        map.move(spot, x - spot.x, y - spot.y);
+        if (spot.x >= hall.x0 + e.radius && spot.x <= hall.x1 + 1 - e.radius && spot.y >= hall.y0 + e.radius && spot.y <= hall.y1 + 1 - e.radius) Object.assign(shadow, { x: spot.x, y: spot.y });
+      }
+    }
+  }
+  if (shadow.left <= lock + 1e-6) [e.x, e.y] = [shadow.x, shadow.y];
+  if (shadow.left > dt + 1e-6) return;
+  delete s.airborne;
+  events.push({ type: 'slam', actorId: e.id, x: e.x, y: e.y });
+  const wave = shock(e, e.x, e.y, ring, 10, b.ctx);
+  for (const p of state.players) {
+    if (!inside(p) || untouchable(p) || dist(e.x, e.y, p.x, p.y) > r + p.radius || !map.clearShot(e.x, e.y, p.x, p.y)) continue;
+    wave.struck.push(p.id);
+    hurt(p, damage * e.might, Math.atan2(p.y - e.y, p.x - e.x), 7, events);
+  }
+  recover(b, s);
+}
+
 export function runSpecial(b: Bout, s: KingSpecial): void {
   const { e } = b;
   if (s.phase === 'rest') {
-    if (e.actionTime >= (s.restAt ?? e.actionTime) + AVALANCHE.rest) {
+    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : AVALANCHE.rest)) {
       delete e.special;
       setAction(e, 'idle');
       e.cooldown = 0.25;
     }
     return;
   }
-  avalanche(b, s);
+  if (s.kind === 'drop') mountain(b, s);
+  else avalanche(b, s);
 }

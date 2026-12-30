@@ -401,8 +401,13 @@ export class Sound {
         this.play('boon', ev);
         break;
       case 'kingSpecial':
-        if (ev.phase === 'warn') this.play('roar', ev, 0.78, 0.82);
-        else if (ev.phase === 'active') this.play('rush', ev, 0.9, 0.72);
+        if (ev.kind === 'drop') {
+          if (ev.phase === 'warn') this.play('swingHeavy', ev, 0.8, 0.65);
+          if (ev.phase === 'active') this.play('rush', ev, 1, 1.05);
+        } else {
+          if (ev.phase === 'warn') this.play('roar', ev, 0.78, 0.82);
+          else if (ev.phase === 'active') this.play('rush', ev, 0.9, 0.72);
+        }
         break;
       case 'ground':
         if (ev.kind === 'fissure' || ev.kind === 'tremor') this.play('crash', ev, 0.45, 0.65);

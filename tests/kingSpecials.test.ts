@@ -35,3 +35,38 @@ it('can dodge the locked avalanche heading and use a pillar to stop him', () => 
   expect(a.king.x).toBeLessThan(20);
   expect(a.king.action).toBe('stagger');
 });
+
+
+it('tracks one player from the air, locks the landing half a second before impact, and leaves a short shock and recovery', () => {
+  const a = hall({ x: 19, y: 13 });
+  a.king.lastSpecial = 'charge';
+  const other = a.guest(19, 18);
+  expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'drop', phase: 'warn' })]));
+  expect(only(a.step(0.7, { moveX: 1 }), 'hit')).toHaveLength(0);
+  const [shadow] = a.sim.state.shells;
+  expect(shadow).toMatchObject({ kingDrop: a.king.id });
+  const start = shadow.x;
+  a.step(0.45, { moveX: 1 });
+  expect(shadow.x).toBeGreaterThan(start + 0.5);
+  while (shadow.left > 0.48) a.step(1/60);
+  const locked = shadow.x;
+  expect(only(a.step(0.28, { moveX: 1 }), 'hit')).toHaveLength(0);
+  expect(shadow.x).toBe(locked);
+  const impact = a.step(0.65, t => ({ moveX: 1, dodge: t < 0.04 }));
+  expect(only(impact, 'ground')).toEqual([expect.objectContaining({ kind: 'shock', x: locked })]);
+  expect(a.king.special?.phase).toBe('rest');
+  expect(other.hp).toBe(other.maxHp);
+  expect(a.me.hp).toBe(a.me.maxHp);
+});
+
+it('the drop hurts both players who stay in the shadow, but not someone outside it', () => {
+  const a = hall({ x: 19, y: 13 });
+  a.king.lastSpecial = 'charge';
+  const near = a.guest(19, 14.45);
+  const clear = a.guest(25, 18);
+  const hp = [a.me.hp, near.hp];
+  const hits = only(a.step(2.5), 'hit');
+  expect([a.me.hp, near.hp]).not.toEqual(hp);
+  expect(hits.map(e => e.targetId).sort()).toEqual([a.me.id, near.id].sort());
+  expect(clear.hp).toBe(clear.maxHp);
+});

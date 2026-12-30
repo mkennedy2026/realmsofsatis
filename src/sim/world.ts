@@ -544,8 +544,10 @@ export class Simulation {
 
   private dropShells(living: Entity[], dt: number, events: SimEvent[], loot: LootContext): void {
     this.state.shells = this.state.shells.filter((shell) => {
+      if (shell.kingDrop !== undefined && !this.state.enemies.some(e => e.id === shell.kingDrop && e.action === 'kingSpecial' && e.special?.airborne)) return false;
       shell.left -= dt;
       if (shell.left > 0) return true;
+      if (shell.kingDrop !== undefined) return false;
       if (shell.meteor) {
         const owner = this.entity(shell.meteor.by);
         if (owner?.kind === 'player') {
