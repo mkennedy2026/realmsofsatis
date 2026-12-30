@@ -4,9 +4,9 @@
  * A multiplayer server would run exactly this.
  */
 import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, updateServant } from './servants';
-import { setAction, slideFromKnockback, stagger } from './actor';
-import { partyHealth, placeStone, raiseFallen } from './revive';
-import { runAbilities } from './abilities';
+import { slideFromKnockback, stagger } from './actor';
+import { miracleTarget, partyHealth, placeStone, raiseByPrayer, raiseFallen } from './revive';
+import { aimedGround, runAbilities } from './abilities';
 import { updateEnemy } from './ai';
 import { cleanBuild, knows, type Build } from './build';
 import { CollisionMap } from './collision';
@@ -22,17 +22,17 @@ import { furnish } from './dungeon/furnish';
 import type { Dungeon, EnemySpawn } from './dungeon/types';
 import { learn } from './experience';
 import { enter, leaveSpoils, mindBag } from './gear';
-import { runGround } from './ground';
+import { along, earthbreak, runGround } from './ground';
 import { cleanInput } from './input';
 import { runIntros } from './intros';
 import { kitOf, outfit } from './items';
 import { distanceTo, explored, flaskHeal, inReach, placeChests, rob, pierce, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
-import { clamp, dist, type Vec } from './math';
+import { angleDiff, clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { mindCover, runPassives } from './passives';
 import { flasksFor, gatherPhials } from './phials';
 import { updatePlayer } from './player';
-import { WAVE, bend, chill, mend, runPowers, type PowerContext } from './powers';
+import { WAVE, bend, chill, mend, runPowers, setSnare, shadowBurst, type PowerContext } from './powers';
 import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
@@ -64,6 +64,9 @@ const DRAIN = 0.3;
 const HALLOWED = 1.25;
 /** What a hungry elite gets back of the harm it does. */
 const HUNGER = 2.5;
+const METEOR = { delay: 0.55, reach: 2.2, damage: 1.12 };
+const rangedCap = (owner: PlayerState, def: AttackDef, origin: Vec | undefined, target: Vec): AttackDef =>
+  knows(owner, 'm_far_sight') && origin && dist(origin.x, origin.y, target.x, target.y) >= 7 ? { ...def, damage: def.damage * 1.35 } : def;
 
 export interface Unlocked {
   known?: readonly BoonId[];
@@ -373,7 +376,19 @@ export class Simulation {
       const { prayer } = flask;
       const needed = !!prayer && s.players.some((o) => o !== p && o.hp < o.maxHp && dist(o.x, o.y, p.x, p.y) <= prayer.reach);
       const flasks = p.flasks;
-      updatePlayer(p, input, this.map, dt, events, needed);
+      const ability = kitOf(p).ability;
+      const miracle = ability?.kind === 'hands' && knows(p, 'p_miracle') && !!miracleTarget(p, s, this.map, ability.reach);
+      const walked = p.walked;
+      updatePlayer(p, input, this.map, dt, events, needed, miracle);
+      if (knows(p, 'a_windrunner')) {
+        const moved = p.walked - walked;
+        p.windrun = clamp((p.windrun ?? 0) + (moved > 1e-5 ? moved : -dt * 2), 0, 4);
+      }
+      if (p.action === 'roll' && p.actionTime === 0 && knows(p, 'a_ghost') && !p.spans.a_ghost) this.decoy(p, events);
+      if (knows(p, 'k_unbroken')) {
+        p.unbroken ??= { room: -1, spent: [] };
+        p.unbroken.room = this.dungeon.rooms.find((r) => inRoom(r, p.x, p.y))?.id ?? -1;
+      }
       if (prayer && p.action === 'drink' && p.flasks < flasks) this.pray(p, prayer, events);
       this.loose(p, events);
       const claimed = raiseFallen(p, input, s, events, dt, inReach(s, this.dungeon, p) !== null);
@@ -408,7 +423,7 @@ export class Simulation {
       bind: (p) => this.bind(p, events),
     });
     runTraps(s, this.map, living, events);
-    this.dropShells(living, dt, events);
+    this.dropShells(living, dt, events, loot);
     runGround(s, this.map, living, events, dt);
     const powers: PowerContext = { state: s, map: this.map, events, dt };
     this.flyBolts(living, dt, events, loot, powers);
@@ -511,10 +526,18 @@ export class Simulation {
     events.push({ type: 'mimic', actorId: mimic.id, x: mimic.x, y: mimic.y });
   }
 
-  private dropShells(living: Entity[], dt: number, events: SimEvent[]): void {
+  private dropShells(living: Entity[], dt: number, events: SimEvent[], loot: LootContext): void {
     this.state.shells = this.state.shells.filter((shell) => {
       shell.left -= dt;
       if (shell.left > 0) return true;
+      if (shell.meteor) {
+        const owner = this.entity(shell.meteor.by);
+        if (owner?.kind === 'player') {
+          const heavy = kitOf(owner).heavyAttack;
+          this.blast(shell, owner, { ...heavy, blast: shell.r, damage: heavy.damage * METEOR.damage }, living, events, loot, undefined, shell.meteor.origin);
+        }
+        return false;
+      }
       events.push(shell.body ? { type: 'burst', kind: 'bone', x: shell.x, y: shell.y, r: shell.r } : { type: 'slam', actorId: shell.id, x: shell.x, y: shell.y });
       for (const a of living) {
         if (a.action === 'dead' || untouchable(a) || (a.kind === 'enemy' && ENEMIES[a.type].boss)) continue;
@@ -534,7 +557,12 @@ export class Simulation {
       if (attackPhase(def, a.actionTime).phase !== 'active') continue;
       if (a.kind === 'player' && !a.struck.includes(-1)) {
         a.struck.push(-1); // walls and chests feel each swing once
-        if (def.shape === 'slam') events.push({ type: 'smite', actorId: a.id, x: a.x + Math.cos(a.facing) * def.ahead!, y: a.y + Math.sin(a.facing) * def.ahead! });
+        if (def.shape === 'slam') {
+          const x = a.x + Math.cos(a.facing) * def.ahead!;
+          const y = a.y + Math.sin(a.facing) * def.ahead!;
+          events.push({ type: 'smite', actorId: a.id, x, y });
+          if (knows(a, 'p_earthbreaker') && this.map.lineOfSight(a.x, a.y, x, y)) earthbreak(a.id, x, y, { state: this.state, events });
+        }
         // A blow on the ground meets whatever stands before it, as a swing of the same length would.
         strikeThings(a, def.reach + (def.shape === 'slam' ? def.ahead! * 0.5 : 0), def.arc || Math.PI * 0.6, loot);
       }
@@ -551,7 +579,17 @@ export class Simulation {
 
   /** On hallowed ground a player strikes harder. */
   private strike(a: Entity, b: Entity, events: SimEvent[], bolt?: Parameters<typeof strike>[3]): ReturnType<typeof strike> {
-    return strike(a, b, events, bolt, b.kind === 'enemy' && this.dungeon.rooms[b.roomId].mod === 'hallowed' ? HALLOWED : 0);
+    const sheltered = b.kind === 'player' && this.state.players.some((p) => {
+      if (p === b || p.action !== 'block' || !knows(p, 'k_iron_wall')) return false;
+      const dx = b.x - p.x;
+      const dy = b.y - p.y;
+      if (Math.hypot(dx, dy) > 3 || !this.map.lineOfSight(p.x, p.y, b.x, b.y)) return false;
+      const dir = bolt?.dir ?? Math.atan2(b.y - a.y, b.x - a.x);
+      const along = dx * Math.cos(dir) + dy * Math.sin(dir);
+      return along > 0 && along < dist(a.x, a.y, b.x, b.y) && Math.abs(dy * Math.cos(dir) - dx * Math.sin(dir)) < 0.9
+        && Math.abs(angleDiff(dir + Math.PI, p.facing)) <= kitOf(p).shieldArc / 2;
+    });
+    return strike(a, b, events, bolt, b.kind === 'enemy' && this.dungeon.rooms[b.roomId].mod === 'hallowed' ? HALLOWED : 0, sheltered ? 0.45 : 1);
   }
 
   /** Sends off the arrow or the ember when the shot is let go. */
@@ -560,19 +598,30 @@ export class Simulation {
     const { ranged, windup, reach } = attackOf(p);
     if (!ranged || p.actionTime < windup) return;
     p.struck.push(-1);
+    if (p.heavy && knows(p, 'm_meteor')) {
+      const s = this.state;
+      const at = aimedGround(p, this.map, s.enemies, reach, reach, 0.28);
+      const pending = s.shells.filter((shell) => shell.meteor?.by === p.id);
+      if (pending.length >= 2) s.shells.splice(s.shells.indexOf(pending[0]), 1);
+      s.shells.push({ ...at, id: s.nextId++, r: Math.max(METEOR.reach, attackOf(p).blast ?? 0), left: METEOR.delay, total: METEOR.delay, body: false, meteor: { by: p.id, origin: { x: p.x, y: p.y } } });
+      return;
+    }
     const [cx, cy] = [Math.cos(p.facing), Math.sin(p.facing)];
     const from = this.map.clearShot(p.x, p.y, p.x + cx * 0.4, p.y + cy * 0.4) ? 0.4 : 0;
     const kind: Bolt['kind'] = kitOf(p).weapon === 'bow' ? 'arrow' : p.classId === 'warlock' ? 'hex' : 'ember';
     // Three in a fan for some: the outer ones as good as the first for an archer fresh from a roll, and all of them small for a mage.
-    const three = !p.heavy && (kind === 'ember' ? p.boons.includes('embers') : p.nocked > 0);
+    const volley = kind === 'arrow' && p.heavy && knows(p, 'a_volley');
+    const three = volley || (!p.heavy && (kind === 'ember' ? p.boons.includes('embers') : p.nocked > 0));
     if (!p.heavy) p.nocked = 0;
     const booted = p.spans.a_boot ? 1.3 : 1;
+    const moving = 1 + (p.windrun ?? 0) * 0.075;
     delete p.spans.a_boot;
     for (const off of three ? [0, -0.17, 0.17] : [0]) {
       const [ux, uy] = [Math.cos(p.facing + off), Math.sin(p.facing + off)];
       this.state.bolts.push({
-        id: this.state.nextId++, kind, heavy: p.heavy, might: (three && kind === 'ember' ? 0.55 : 1) * booted, bounce: kind === 'arrow' && !p.heavy && p.boons.includes('ricochet') ? 1 : 0,
+        id: this.state.nextId++, kind, heavy: p.heavy, might: (volley ? (off === 0 ? 0.82 : 0.48) : three && kind === 'ember' ? 0.55 : 1) * booted * moving, bounce: kind === 'arrow' && !p.heavy && p.boons.includes('ricochet') ? 1 : 0,
         struck: [], ownerId: p.id, fromPlayer: true, x: p.x + cx * from, y: p.y + cy * from, vx: ux * ranged, vy: uy * ranged, life: reach / ranged,
+        ...(knows(p, 'm_far_sight') || knows(p, 'a_point_blank') ? { origin: { x: p.x, y: p.y } } : {}),
       });
     }
     events.push({ type: 'shot', actorId: p.id, kind, heavy: p.heavy, x: p.x, y: p.y, dir: p.facing });
@@ -582,8 +631,9 @@ export class Simulation {
   private shootAs(p: PlayerState, def: AbilityDef, dir: number, events: SimEvent[]): void {
     const [speed, might] = [def.ranged!, def.damage / kitOf(p).attack.damage];
     this.state.bolts.push({
-      id: this.state.nextId++, kind: 'arrow', heavy: false, might, bounce: 0, struck: [], ownerId: p.id, fromPlayer: true,
+      id: this.state.nextId++, kind: 'arrow', heavy: false, might: might * (1 + (p.windrun ?? 0) * 0.075), bounce: 0, struck: [], ownerId: p.id, fromPlayer: true,
       x: p.x, y: p.y, vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed, life: def.reach / speed,
+      ...(knows(p, 'a_point_blank') ? { origin: { x: p.x, y: p.y } } : {}),
     });
     events.push({ type: 'shot', actorId: p.id, kind: 'arrow', heavy: false, x: p.x, y: p.y, dir });
   }
@@ -595,7 +645,14 @@ export class Simulation {
       p.struck.push(-1);
       let struck = 0;
       if (skill.weapon === 'raise') this.bind(p, powers.events);
-      if (skill.weapon === 'ward') events.push({ type: 'ward', actorId: p.id, x: p.x, y: p.y, r: skill.reach });
+      if (skill.weapon === 'kick' && knows(p, 'a_trapper')) {
+        const at = along(this.map, p.x, p.y, p.facing, skill.reach);
+        setSnare(p, at.x, at.y, 0.6, powers);
+      }
+      if (skill.weapon === 'ward') {
+        if (knows(p, 'm_ice_armour')) p.spans.m_ice_armour = 2.2;
+        events.push({ type: 'ward', actorId: p.id, x: p.x, y: p.y, r: skill.reach });
+      }
       for (const e of living) {
         if (skill.weapon === 'raise' || e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e) || !inSwing(p, e, skill) || !this.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
         this.strike(p, e, events, { def: skill, dir: Math.atan2(e.y - p.y, e.x - p.x), how: 'skill' });
@@ -609,26 +666,46 @@ export class Simulation {
   /** Brings one of the dead up to serve. With their hands full already, the one worst off makes way. */
   private bind(p: PlayerState, events: SimEvent[]): void {
     const s = this.state;
-    const held = s.servants.filter((e) => e.owner === p.id && e.action !== 'dead');
+    const held = s.servants.filter((e) => e.owner === p.id && e.action !== 'dead' && e.decoyLeft === undefined);
     if (held.length >= mostFor(p)) {
-      const worst = held.reduce((a, e) => (e.hp < a.hp ? e : a));
+      const ordinary = held.filter((e) => !e.champion);
+      const worst = (ordinary.length ? ordinary : held).reduce((a, e) => (e.hp < a.hp ? e : a));
       worst.hp = 0;
       worst.action = 'dead';
       worst.actionTime = 0;
       events.push({ type: 'death', actorId: worst.id, by: -1, x: worst.x, y: worst.y, dir: worst.facing });
     }
-    const at = beside(p, this.map);
+    const giant = knows(p, 'w_champion') && !held.some((e) => e.champion);
+    const radius = ENEMIES.skeleton.radius * (giant ? 1.55 : 1);
+    const at = beside(p, this.map, 0, radius);
     const e = this.spawnEnemy({ type: 'skeleton', x: at.x, y: at.y, roomId: 0, facing: p.facing });
     s.enemies.splice(s.enemies.indexOf(e), 1);
     const strong = kitOf(p).command;
     const bound = p.boons.includes('gravebound');
     e.owner = p.id;
-    e.hp = e.maxHp = Math.round(BOUND_HEALTH * strong * (bound ? GRAVEBOUND : 1));
-    e.might = strong * (bound ? 1.3 : 1);
+    e.radius = radius;
+    if (giant) e.champion = true;
+    e.hp = e.maxHp = Math.round(BOUND_HEALTH * strong * (bound ? GRAVEBOUND : 1) * (giant ? 1.8 : 1));
+    e.might = strong * (bound ? 1.3 : 1) * (giant ? 1.5 : 1);
     e.action = 'rise';
     e.actionTime = 0;
     s.servants.push(e);
     events.push({ type: 'rise', actorId: e.id, x: e.x, y: e.y });
+  }
+
+  /** Use the existing friendly-actor and rise cue for the archer's stationary lure. */
+  private decoy(p: PlayerState, events: SimEvent[]): void {
+    p.spans.a_ghost = 7;
+    const s = this.state;
+    const d = this.spawnEnemy({ type: 'skeleton', x: p.x, y: p.y, roomId: 0, facing: p.facing });
+    s.enemies.pop();
+    Object.assign(d, { owner: p.id, action: 'rise', decoyLeft: 2.5, maxHp: 24, hp: 24 });
+    s.servants.push(d);
+    events.push({ type: 'rise', actorId: d.id, x: d.x, y: d.y });
+    for (const e of s.enemies) {
+      if (e.action === 'dead' || hidden(e) || e.intro > 0 || ENEMIES[e.type].boss || (e.targetId !== null && e.targetId !== p.id)) continue;
+      if (dist(d.x, d.y, e.x, e.y) <= 5 && this.map.lineOfSight(d.x, d.y, e.x, e.y)) e.targetId = d.id;
+    }
   }
 
   /** A foe struck by one of the bound dead turns on it, if it is nearer than whoever it was after. */
@@ -644,10 +721,7 @@ export class Simulation {
     for (const o of this.state.players) {
       if (o === p || dist(o.x, o.y, p.x, p.y) > prayer.reach) continue;
       if (o.action === 'dead') {
-        setAction(o, 'idle');
-        o.hp = Math.round(o.maxHp * prayer.raise);
-        o.stamina = o.maxStamina;
-        events.push({ type: 'raised', actorId: o.id, x: o.x, y: o.y });
+        raiseByPrayer(o, knows(p, 'p_miracle') ? 0.6 : prayer.raise, events);
       } else mend(o, o.maxHp * flaskHeal(p), events);
     }
     for (const e of this.state.enemies) {
@@ -664,7 +738,7 @@ export class Simulation {
   }
 
   /** A ball of fire goes off. The one it hit is caught in it along with everyone else. */
-  private blast(b: Bolt, owner: PlayerState, def: AttackDef, living: Entity[], events: SimEvent[], loot: LootContext, met?: Entity): void {
+  private blast(b: Vec, owner: PlayerState, def: AttackDef, living: Entity[], events: SimEvent[], loot: LootContext, met?: Entity, origin?: Vec): void {
     const r = def.blast!;
     events.push({ type: 'blast', actorId: owner.id, x: b.x, y: b.y, r });
     strikeSpot(b.x, b.y, r * 0.5, true, loot, owner.id);
@@ -672,7 +746,7 @@ export class Simulation {
       if (e.kind !== 'enemy' || friend(e) || e.action === 'dead' || untouchable(e)) continue;
       // Whoever set it off is in it, wherever on the body it was struck.
       if (e !== met && (dist(e.x, e.y, b.x, b.y) - e.radius > r || !this.map.lineOfSight(b.x, b.y, e.x, e.y))) continue;
-      this.strike(owner, e, events, { def, dir: Math.atan2(e.y - b.y, e.x - b.x), how: 'heavy' });
+      this.strike(owner, e, events, { def: rangedCap(owner, def, origin, e), dir: Math.atan2(e.y - b.y, e.x - b.x), how: 'heavy' });
     }
   }
 
@@ -705,11 +779,19 @@ export class Simulation {
       const owner = this.entity(b.ownerId);
       if (!owner) return false;
       const own = owner.kind !== 'player' ? null : b.kind === 'wave' ? WAVE : b.kind === 'arrow' || b.kind === 'ember' || b.kind === 'hex' ? kitOf(owner)[b.heavy ? 'heavyAttack' : 'attack'] : null;
-      const shot = own && b.might !== 1 ? { ...own, damage: own.damage * b.might } : own;
+      const volley = b.kind === 'arrow' && b.heavy && owner.kind === 'player' && knows(owner, 'a_volley');
+      const shot = own && (b.might !== 1 || volley) ? { ...own, damage: own.damage * b.might, poise: own.poise * (volley ? Math.min(1, b.might) : 1) } : own;
       const how = !shot ? 'other' : b.kind === 'wave' ? 'power' : b.heavy ? 'heavy' : 'strike';
       const def = shot ?? (b.fromPlayer || owner.kind === 'player' ? RETURNED_BOLT : (ENEMIES[owner.type].moves?.find((m) => m.ranged) ?? ENEMIES[owner.type].attack));
+      const blackSun = (t?: EnemyState) => {
+        if (!b.burstSpent && b.kind === 'hex' && b.heavy && owner.kind === 'player' && knows(owner, 'w_black_sun')) {
+          b.burstSpent = true;
+          shadowBurst(t ?? b, 2.25, 15, owner.id, powers, t);
+        }
+      };
       const burst = (met?: Entity) => {
-        if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot, met);
+        if (shot?.blast && owner.kind === 'player') this.blast(b, owner, shot, living, events, loot, met, b.origin);
+        blackSun();
         return false;
       };
       b.life -= dt;
@@ -725,7 +807,7 @@ export class Simulation {
       if (shot) pierce(nx, ny, b.ownerId, loot);
       if (shot && s.chests.some((c) => c.kind === 'mimic' && dist(nx, ny, c.x, c.y) < 0.45)) {
         if (!shot.blast) strikeSpot(nx, ny, 0.1, false, loot);
-        return burst();
+        if (!(b.kind === 'arrow' && b.heavy && owner.kind === 'player' && knows(owner, 'a_heartseeker'))) return burst();
       }
       if (b.fromPlayer) {
         // A lamp or a bell in the way is struck like anything else.
@@ -745,11 +827,21 @@ export class Simulation {
         if (staff ? !this.crosses(t, x, y, nx, ny) : dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
         if (shot?.blast) return burst(t);
         const before = t.hp;
-        const outcome = this.strike(owner, t, events, { def, dir, how });
+        if (b.kind === 'hex' && owner.kind === 'player' && knows(owner, 'w_doom') && t.kind === 'enemy' && t.intro <= 0 && !ENEMIES[t.type].boss) {
+          t.doom = { by: owner.id, left: 6 };
+        }
+        const outcome = this.strike(owner, t, events, { def: owner.kind === 'player' ? rangedCap(owner, def, b.origin, t) : def, dir, how });
+        if (t.kind === 'enemy') blackSun(t);
+        if (b.kind === 'arrow' && owner.kind === 'player' && t.kind === 'enemy' && t.hp > 0 && t.intro <= 0 && t.action !== 'roar' && !ENEMIES[t.type].boss && b.origin && knows(owner, 'a_point_blank') && dist(b.origin.x, b.origin.y, t.x, t.y) <= 2.6) {
+          stagger(t, Math.max(0.5, t.action === 'stagger' ? t.staggerFor - t.actionTime : 0));
+        }
         // A shadow bolt takes a little of what it wounds: a full one a third, and any at all with Siphon.
         if (b.kind === 'hex' && owner.kind === 'player' && owner.action !== 'dead') {
-          const taken = b.heavy ? Math.round((before - t.hp) * DRAIN * (knows(owner, 'w_deep') ? 4 / 3 : 1)) : owner.boons.includes('siphon') && t.hp < before ? 2 : 0;
+          const lost = before - t.hp;
+          const shares = knows(owner, 'w_soul_drinker');
+          const taken = b.heavy ? Math.round(lost * DRAIN * (knows(owner, 'w_deep') ? 4 / 3 : 1)) : lost > 0 && (owner.boons.includes('siphon') || shares) ? 2 : 0;
           if (taken) mend(owner, taken, events);
+          if (taken && shares) for (const p of s.players) if (p !== owner) mend(p, Math.min(8, Math.ceil(taken / 2)), events);
         }
         if (shot?.through) {
           b.struck.push(t.id);

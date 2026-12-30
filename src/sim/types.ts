@@ -171,6 +171,12 @@ export interface PlayerState extends Actor {
   abilityBuffer: number;
   /** Seconds left of whatever their skills have set going. */
   spans: Partial<Record<SkillId, number>>;
+  /** The room currently occupied and the rooms in which Unbroken has been spent this level. */
+  unbroken?: { room: number; spent: number[] };
+  /** The first Long step of the current pair was used. */
+  blinkSpent?: boolean;
+  /** Metres of recent voluntary movement banked by Windrunner. */
+  windrun?: number;
   /** What is left of any harm done to them, after all that shields them this moment. */
   cover: number;
   /** Seconds left of the parrying motion, for show. */
@@ -234,6 +240,10 @@ export interface EnemyState extends Actor {
   kind: 'enemy';
   /** The player this one is bound to, for a warlock's servant. */
   owner?: number;
+  /** Seconds left on an archer's stationary decoy. Not a fighting summon. */
+  decoyLeft?: number;
+  /** This Warlock servant is the one raised as a Champion. */
+  champion?: true;
   type: EnemyTypeId;
   roomId: number;
   homeX: number;
@@ -262,12 +272,18 @@ export interface EnemyState extends Actor {
   chill: number;
   /** Seconds it will go on burning; how many wounds it bleeds from, and for how long; and whose doing that is. */
   burn: number;
+  /** Who can spread this burn to one neighbour; null once spent. */
+  wildfireBy?: number | null;
   bleed: number;
   bleedFor: number;
   hurtBy: number;
   /** Seconds of weaker blows, and of running from the players, that a warlock has put on it. */
   weak: number;
   dread: number;
+  /** Remaining time before Terror can force another retreat. */
+  terrorRest?: number;
+  /** The Doom curse can be detonated by any finishing blow. */
+  doom?: { by: number; left: number } | null;
   /**
    * Seconds left of the entrance being made in its room, 0 when there is none. Everyone in the room has the same,
    * the boss and those who stand by him alike, and none of them does anything until it is over.
@@ -315,6 +331,10 @@ export interface Bolt {
   struck: number[];
   /** Who it belongs to now: a parry makes it the player's. */
   ownerId: number;
+  /** Launch point for range-based capstones. */
+  origin?: { x: number; y: number };
+  /** A piercing Black sun can only burst once. */
+  burstSpent?: true;
   fromPlayer: boolean;
   x: number;
   y: number;
@@ -337,6 +357,8 @@ export interface Shell {
   body: boolean;
   /** What it does to whoever it lands on, if not what a cannonball does. */
   damage?: number;
+  /** A friendly meteor shares the existing falling-shell cue. */
+  meteor?: { by: number; origin: { x: number; y: number } };
 }
 
 /** Something to be used, struck, stood on or pushed. */
@@ -396,6 +418,8 @@ export interface Patch {
   total: number;
   /** The player who laid it. */
   by: number;
+  /** Sanctuary uses the holy ground cue but does not harm enemies. */
+  sanctuary?: true;
 }
 
 /**
@@ -409,6 +433,8 @@ export interface Hazard {
   kind: 'cinders' | 'fissure' | 'tremor' | 'shock';
   /** Whose doing it is. */
   by: number;
+  /** A player shock only hits enemies. */
+  friendly?: true;
   x: number;
   y: number;
   toX: number;

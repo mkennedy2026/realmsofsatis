@@ -1,12 +1,14 @@
 /** What the abilities of the skill trees do when they go off. Every number of theirs is in data/skills.ts. */
 import { stagger } from './actor';
+import { knows } from './build';
 import { harm, hidden, inSwing, untouchable } from './combat';
 import type { AbilityDef } from './data/skills';
 import { ENEMIES } from './data/enemies';
 import { kitOf } from './items';
 import { strikeThings, type LootContext } from './loot';
 import { angleDiff, dist } from './math';
-import { chill, ignite, lay, mend, type PowerContext } from './powers';
+import { chill, ignite, lay, mend, setSnare, type PowerContext } from './powers';
+import { miracleTarget, raiseByPrayer } from './revive';
 import type { EnemyState, PlayerState } from './types';
 
 export interface AbilityContext extends PowerContext {
@@ -32,25 +34,31 @@ function blow(p: PlayerState, def: AbilityDef, ctx: AbilityContext): EnemyState[
   for (const e of all) {
     p.struck.push(e.id);
     ctx.strike(p, e, def, def.shape === 'charge' ? p.facing : Math.atan2(e.y - p.y, e.x - p.x));
+    if (def.kind === 'rush' && knows(p, 'k_juggernaut')) topple(e);
   }
   return all;
 }
 
+function topple(e: EnemyState): void {
+  if (!there(e) || isBoss(e) || e.intro > 0 || e.action === 'roar') return;
+  stagger(e, Math.max(1.1, e.action === 'stagger' ? e.staggerFor - e.actionTime : 0));
+}
+
 /** Where a rain of arrows comes down: on the foe most nearly aimed at, or as far ahead as there is floor. */
-function mark(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: number; y: number } {
+export function aimedGround(p: PlayerState, map: PowerContext['map'], enemies: EnemyState[], reach: number, ahead: number, cone = 0.6): { x: number; y: number } {
   let best: EnemyState | null = null;
   let score = Infinity;
-  for (const e of ctx.state.enemies) {
-    if (!there(e) || dist(p.x, p.y, e.x, e.y) > def.reach || !ctx.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
+  for (const e of enemies) {
+    if (!there(e) || dist(p.x, p.y, e.x, e.y) > reach || !map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
     const off = Math.abs(angleDiff(Math.atan2(e.y - p.y, e.x - p.x), p.facing));
-    if (off > 0.6 || off * 6 + dist(p.x, p.y, e.x, e.y) * 0.3 >= score) continue;
+    if (off > cone || off * 6 + dist(p.x, p.y, e.x, e.y) * 0.3 >= score) continue;
     score = off * 6 + dist(p.x, p.y, e.x, e.y) * 0.3;
     best = e;
   }
   if (best) return { x: best.x, y: best.y };
-  for (let far = def.ahead!; far > 0.5; far -= 0.5) {
+  for (let far = ahead; far > 0.5; far -= 0.5) {
     const [x, y] = [p.x + Math.cos(p.facing) * far, p.y + Math.sin(p.facing) * far];
-    if (ctx.map.isFree(x, y, 0.2) && ctx.map.lineOfSight(p.x, p.y, x, y)) return { x, y };
+    if (map.isFree(x, y, 0.2) && map.lineOfSight(p.x, p.y, x, y)) return { x, y };
   }
   return { x: p.x, y: p.y };
 }
@@ -72,12 +80,18 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
       for (const o of near(def.reach)) {
         o.stamina = Math.min(o.maxStamina, o.stamina + def.gives!);
         o.staminaDelay = 0;
+        if (knows(p, 'k_warlord')) o.spans.k_warlord = 6;
       }
       return here;
     case 'shelter':
       p.spans.p_shelter = def.lasts!;
       return here;
     case 'hands': {
+      const fallen = knows(p, 'p_miracle') && miracleTarget(p, state, ctx.map, def.reach);
+      if (fallen) {
+        raiseByPrayer(fallen, 0.35, events);
+        return { x: fallen.x, y: fallen.y, r: 1 };
+      }
       const worst = near(def.reach).reduce((a, o) => (o.hp / o.maxHp < a.hp / a.maxHp ? o : a), p);
       mend(worst, worst.maxHp * def.gives!, events);
       return { x: worst.x, y: worst.y, r: 1 };
@@ -94,7 +108,7 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
       }
       return here;
     case 'rain': {
-      const at = mark(p, def, ctx);
+      const at = aimedGround(p, ctx.map, state.enemies, def.reach, def.ahead!);
       lay('rain', at.x, at.y, def.blast!, p.id, ctx);
       return { ...at, r: def.blast! };
     }
@@ -103,8 +117,7 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
       return here;
     case 'snare':
       // Each has only so many jaws: the old one is taken up as the new one is set.
-      state.patches = state.patches.filter((o) => o.kind !== 'snare' || o.by !== p.id);
-      lay('snare', p.x, p.y, def.blast!, p.id, ctx);
+      setSnare(p, p.x, p.y, def.blast!, ctx);
       return { ...here, r: def.blast! };
     case 'frenzy':
       if (!state.servants.some((e) => e.owner === p.id && e.action !== 'dead')) ctx.bind(p);
@@ -119,6 +132,10 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
     case 'dread':
       for (const e of reached(p, def, ctx)) {
         if (isBoss(e)) continue;
+        if (e.intro <= 0) {
+          if (knows(p, 'w_terror')) e.weak = Math.max(e.weak, 2.5);
+          if (knows(p, 'w_doom')) e.doom = { by: p.id, left: 6 };
+        }
         e.dread = def.lasts!;
         e.targetId ??= p.id;
       }
@@ -131,6 +148,14 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
 /** Runs once a tick, after everyone's swings. */
 export function runAbilities(ctx: AbilityContext): void {
   for (const p of ctx.state.players) {
+    // Vanguard does not require the Bulwark branch: a normal step can shoulder through foes instead.
+    if (p.action === 'roll' && p.spans.k_juggernaut && p.spans.k_juggernaut > 6.4) {
+      for (const e of ctx.state.enemies) {
+        if (p.struck.includes(e.id) || dist(p.x, p.y, e.x, e.y) > p.radius + e.radius + 0.4 || !ctx.map.lineOfSight(p.x, p.y, e.x, e.y)) continue;
+        p.struck.push(e.id);
+        topple(e);
+      }
+    }
     const def = p.action === 'ability' ? kitOf(p).ability : null;
     if (!def || p.actionTime < def.windup || p.actionTime > def.windup + def.active + ctx.dt) continue;
     if (!p.struck.includes(-1)) {

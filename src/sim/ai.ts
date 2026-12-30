@@ -100,6 +100,8 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   e.chill = Math.max(0, e.chill - given.dt);
   e.weak = Math.max(0, e.weak - given.dt);
   e.dread = Math.max(0, e.dread - given.dt);
+  if (e.terrorRest) e.terrorRest = Math.max(0, e.terrorRest - given.dt);
+  if (e.doom && (e.doom.left -= given.dt) <= 0) e.doom = null;
   const { mod } = given.map.dungeon.rooms[e.roomId];
   const quick = (e.elite === 'swift' ? SWIFT : 1) * (mod === 'frenzied' ? FRENZIED : 1) * (e.type === 'twin' && e.enraged ? BEREFT : 1);
   const pace = cold * quick;

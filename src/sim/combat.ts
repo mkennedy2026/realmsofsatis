@@ -22,9 +22,12 @@ const OPENED = 1.5;
 export type AttackPhase = 'windup' | 'active' | 'recovery';
 
 export function attackOf(e: Entity): AttackDef {
-  if (e.kind === 'enemy') return ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack;
+  if (e.kind === 'enemy') {
+    const def = ENEMIES[e.type].moves?.[e.move] ?? ENEMIES[e.type].attack;
+    return e.champion ? { ...def, reach: def.reach * 1.35, poise: Math.max(30, def.poise) } : def;
+  }
   const def = kitOf(e)[e.heavy ? 'heavyAttack' : 'attack'];
-  if (e.heavy) return e.boons.includes('whirl') ? { ...def, arc: TAU } : def;
+  if (e.heavy) return e.boons.includes('whirl') || knows(e, 'k_whirlwind') ? { ...def, arc: TAU } : def;
   return e.combo % 3 === 0 && knows(e, 'k_third') ? { ...def, reach: def.reach * 1.33 } : def;
 }
 
@@ -119,10 +122,19 @@ export function harm(target: EnemyState, amount: number, by: number, element: El
   wound(target, amount, by, dir, false, events, { how: 'power', ...(element ? { element } : {}) });
 }
 
-function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }): void {
+function wound(target: Entity, amount: number, sourceId: number, dir: number, armored: boolean, events: SimEvent[], more: { how: How; element?: Element; third?: boolean }, ignoreWard = false): void {
   if (target.kind === 'player') amount *= kitOf(target).taken * target.cover * (target.boons.includes('plate') ? 0.92 : 1) * (target.curse?.id === 'frail' ? 1.4 : 1);
-  else amount *= (target.warded ? 0.5 : 1) * (target.intro > 0 ? UNREADY : 1) * (target.molten ? MOLTEN : target.exposed > 0 ? OPENED : 1);
+  else amount *= (target.warded && !ignoreWard ? 0.5 : 1) * (target.intro > 0 ? UNREADY : 1) * (target.molten ? MOLTEN : target.exposed > 0 ? OPENED : 1);
   const damage = Math.max(1, Math.round(amount));
+  const lastStand = target.kind === 'player' ? target.unbroken : undefined;
+  if (lastStand && target.hp > 0 && damage >= target.hp && lastStand.room >= 0 && !lastStand.spent.includes(lastStand.room)) {
+    lastStand.spent.push(lastStand.room);
+    const endured = target.hp - 1;
+    target.hp = 1;
+    if (endured > 0) events.push({ type: 'hit', targetId: target.id, sourceId, damage: endured, x: target.x, y: target.y, dir, armored, ...more });
+    events.push({ type: 'raised', actorId: target.id, x: target.x, y: target.y });
+    return;
+  }
   target.hp = Math.max(0, target.hp - damage);
   events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored, ...more });
   if (target.hp > 0) return;
@@ -157,6 +169,7 @@ function empowered(damage: number, p: PlayerState, target: EnemyState, how: How,
   if (how === 'heavy' && has('firstblood') && target.hp === target.maxHp) damage *= 1.5;
   if (target.chill > 0 && has('frostbite')) damage *= 1.15;
   if (p.fury > 0) damage *= 1.15;
+  if (p.spans.k_warlord) damage *= 1.2;
   if (p.roused > 0) {
     damage *= 1.35;
     p.roused = 0;
@@ -171,14 +184,14 @@ function standsOpen(e: EnemyState): boolean {
 }
 
 /** Applies one landed blow. A bolt, a blast or a skill brings its own numbers and heading, and parrying it does not stagger the archer. */
-export function strike(attacker: Entity, target: Entity, events: SimEvent[], bolt?: { def: AttackDef; dir: number; how?: How }, bonus = 0): 'landed' | 'blocked' | 'parried' {
+export function strike(attacker: Entity, target: Entity, events: SimEvent[], bolt?: { def: AttackDef; dir: number; how?: How }, bonus = 0, shelter = 1): 'landed' | 'blocked' | 'parried' {
   const def = bolt?.def ?? attackOf(attacker);
   const dir = bolt?.dir ?? Math.atan2(target.y - attacker.y, target.x - attacker.x);
 
   const how: How = bolt ? (bolt.how ?? 'other') : attacker.kind === 'player' && !attacker.heavy ? 'strike' : 'heavy';
 
   if (target.kind === 'player') {
-    let damage = def.damage;
+    let damage = def.damage * shelter;
     if (attacker.kind === 'enemy') damage *= attacker.might * (attacker.weak > 0 ? 0.85 : 1) * (attacker.chill > 0 && knows(target, 'm_numb') ? 0.85 : 1);
     const cls = kitOf(target);
     const facingIt = Math.abs(angleDiff(dir + Math.PI, target.facing)) <= cls.shieldArc / 2;
@@ -198,8 +211,9 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
         stagger(target, knows(target, 'k_rise') ? 0.38 : 0.75);
         wound(target, damage * 0.4, attacker.id, dir, false, events, { how });
         if (target.hp <= 0) setAction(target, 'dead');
-      } else if (attacker.kind === 'enemy' && !bolt) {
-        attacker.poise += knows(target, 'p_rebuke') ? 30 : 10; // the blade jars against the shield
+      } else if (attacker.kind === 'enemy') {
+        if (!bolt) attacker.poise += knows(target, 'p_rebuke') ? 30 : 10; // the blade jars against the shield
+        if (knows(target, 'p_retribution')) harm(attacker, Math.min(25, damage * 0.6), target.id, 'holy', events, dir + Math.PI);
       }
       return 'blocked';
     }
@@ -237,7 +251,11 @@ export function strike(attacker: Entity, target: Entity, events: SimEvent[], bol
     if (def.ranged && how !== 'skill' && knows(attacker, 'a_long') && dist(attacker.x, attacker.y, target.x, target.y) >= FAR) damage *= 1.15;
     if (bonus) damage *= bonus;
   }
-  wound(target, damage, attacker.id, dir, armored, events, { how, ...(third ? { third } : {}) });
+  if (attacker.kind === 'player' && how === 'heavy' && knows(attacker, 'k_executioner') && !enemy.boss && target.intro <= 0 && target.hp <= target.maxHp * 0.2) {
+    damage = Math.max(damage, target.hp / (target.warded ? 0.5 : 1));
+  }
+  const heartseeker = attacker.kind === 'player' && how === 'heavy' && !!def.ranged && knows(attacker, 'a_heartseeker');
+  wound(target, damage, attacker.id, dir, armored, events, { how, ...(third ? { third } : {}) }, heartseeker);
   if (target.hp <= 0) {
     if (attacker.kind === 'player' && kit && attacker.hp > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + kit.leech + (attacker.boons.includes('leech') ? 3 : 0));
     return 'landed';

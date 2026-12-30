@@ -39,16 +39,16 @@ function stride(p: PlayerState, x: number, y: number, dt: number): void {
 }
 
 /** needed: someone else is hurt whom this player's prayer would mend. */
-export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionMap, dt: number, events: SimEvent[], needed = false): void {
+export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionMap, dt: number, events: SimEvent[], needed = false, miracle = false): void {
   const cls = kitOf(p);
   p.actionTime += dt;
+  for (const id of Object.keys(p.spans) as SkillId[]) if ((p.spans[id]! -= dt) <= 0) delete p.spans[id];
   if (p.action === 'dead') return;
 
   p.parryRest = Math.max(0, p.parryRest - dt);
   p.parried = Math.max(0, p.parried - dt);
   p.skillRest = Math.max(0, p.skillRest - dt);
   p.abilityRest = Math.max(0, p.abilityRest - dt);
-  for (const id of Object.keys(p.spans) as SkillId[]) if ((p.spans[id]! -= dt) <= 0) delete p.spans[id];
   if (!input.block) p.parryArmed = false;
   else if (!p.blockHeld) p.parryArmed = true;
   p.blockHeld = input.block;
@@ -113,6 +113,10 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
     p.staminaDelay = 0.55;
     p.kx = p.ky = 0;
     p.moving = false;
+    if (knows(p, 'k_juggernaut') && cls.ability?.kind !== 'rush' && !p.spans.k_juggernaut) {
+      p.spans.k_juggernaut = 7;
+      p.struck = [];
+    }
     setAction(p, 'roll');
     events.push({ type: 'roll', actorId: p.id, x: p.x, y: p.y });
     return;
@@ -120,12 +124,18 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
 
   // An ability may cut into anything a dodge may but a drink or a skill, and one that mends is not to be wasted on the whole.
   const free = !committed && p.action !== 'ability' && p.action !== 'drink' && p.action !== 'skill';
-  if (ability && p.abilityBuffer > 0 && free && p.abilityRest <= 0 && p.stamina >= ability.stamina * 0.6 && (ability.kind !== 'hands' || p.hp < p.maxHp || needed)) {
+  if (ability && p.abilityBuffer > 0 && free && p.abilityRest <= 0 && p.stamina >= ability.stamina * 0.6 && (ability.kind !== 'hands' || p.hp < p.maxHp || needed || miracle)) {
     p.abilityBuffer = 0;
     p.attackQueued = false;
     p.stamina = Math.max(0, p.stamina - ability.stamina);
     if (ability.stamina) p.staminaDelay = 0.5;
-    p.abilityRest = ability.rest;
+    if (ability.kind === 'step' && knows(p, 'm_blink_twice') && !p.blinkSpent) {
+      p.blinkSpent = true;
+      p.abilityRest = 0;
+    } else {
+      if (p.blinkSpent) p.blinkSpent = false; // the state delta must be able to clear this on a predicting client
+      p.abilityRest = ability.rest;
+    }
     p.facing = input.aim;
     // A long step goes the way they are walking, as any step does.
     p.rollDir = ability.kind === 'step' && (input.moveX || input.moveY) ? Math.atan2(input.moveY, input.moveX) : input.aim + (ability.dash?.back ? Math.PI : 0);

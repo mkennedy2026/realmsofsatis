@@ -1,6 +1,6 @@
 /** Ground that foes make dangerous: cinders, cracks full of fire, rings of shock, and whatever is about to come up. */
 import type { CollisionMap } from './collision';
-import { attackOf, hurt, untouchable } from './combat';
+import { attackOf, harm, hurt, untouchable } from './combat';
 import { clamp, dist, type Vec } from './math';
 import { friend } from './servants';
 import type { EnemyState, Entity, Hazard, SimEvent, WorldState } from './types';
@@ -22,7 +22,7 @@ type Spec = Pick<Hazard, 'kind' | 'x' | 'y' | 'r' | 'warn' | 'left' | 'damage'> 
 /** damage: before the foe's own might is reckoned in. */
 export function spoil(e: EnemyState, spec: Spec, { state, events }: Making): Hazard {
   const h: Hazard = { toX: spec.x, toY: spec.y, grows: 0, ...spec, id: state.nextId++, by: e.id, total: spec.left, damage: spec.damage * e.might, struck: [] };
-  if (state.hazards.length >= MOST) state.hazards.shift();
+  if (state.hazards.length >= MOST) state.hazards.splice(Math.max(0, state.hazards.findIndex((o) => o.friendly)), 1);
   state.hazards.push(h);
   events.push({ type: 'ground', kind: h.kind, x: h.x, y: h.y, toX: h.toX, toY: h.toY, r: h.r });
   return h;
@@ -34,6 +34,19 @@ const GATHERS = 0.45;
 /** A ring that goes out as far as `reach`. */
 export const shock = (e: EnemyState, x: number, y: number, reach: number, damage: number, ctx: Making): Hazard =>
   spoil(e, { kind: 'shock', x, y, r: 0.6, grows: SPREADS, warn: GATHERS, left: (reach - 0.6) / SPREADS, damage }, ctx);
+
+export function earthbreak(by: number, x: number, y: number, { state, events }: Making): void {
+  if (state.hazards.length >= MOST) {
+    const friendly = state.hazards.findIndex((h) => h.friendly);
+    if (friendly < 0) return; // a capstone must not erase a boss's attack
+    state.hazards.splice(friendly, 1);
+  }
+  const r = 3.3;
+  const grows = 8;
+  const total = r / grows;
+  state.hazards.push({ id: state.nextId++, kind: 'shock', friendly: true, by, x, y, toX: x, toY: y, r: 0, grows, warn: 0, left: total, total, damage: 13, struck: [] });
+  events.push({ type: 'burst', kind: 'holy', x, y, r });
+}
 
 /** How long a blasting charge is in the air, how wide it goes off, and what it does. */
 const CHARGE = { fuse: 1.1, r: 1.3, damage: 17 };
@@ -82,6 +95,19 @@ function met(h: Hazard, a: Entity, map: CollisionMap): boolean {
 /** Runs once a tick, after everyone has moved. */
 export function runGround(state: WorldState, map: CollisionMap, living: Entity[], events: SimEvent[], dt: number): void {
   state.hazards = state.hazards.filter((h) => {
+    if (h.friendly) {
+      const previous = h.r;
+      h.r += h.grows * Math.min(h.left, dt);
+      h.left -= dt;
+      for (const a of living) {
+        if (a.kind !== 'enemy' || friend(a) || a.action === 'dead' || untouchable(a) || h.struck.includes(a.id)) continue;
+        const gap = dist(h.x, h.y, a.x, a.y);
+        if (gap + a.radius + CREST < previous || gap - a.radius - CREST > h.r || !map.lineOfSight(h.x, h.y, a.x, a.y)) continue;
+        h.struck.push(a.id);
+        harm(a, h.damage, h.by, 'holy', events, Math.atan2(a.y - h.y, a.x - h.x));
+      }
+      return h.left > 0;
+    }
     if (h.warn > 0) {
       h.warn = Math.max(0, h.warn - dt);
       if (h.warn > 0) return true;

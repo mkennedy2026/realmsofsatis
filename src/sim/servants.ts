@@ -3,7 +3,8 @@
  * master's side, go for whatever has noticed the party, and draw its blows.
  */
 import { setAction, walk } from './actor';
-import { attackDuration, attackPhase, hidden } from './combat';
+import { attackDuration, attackOf, attackPhase, hidden } from './combat';
+import { knows } from './build';
 import { ENEMIES } from './data/enemies';
 import { clamp, dist, turnTowards } from './math';
 import { RISE_TIME, approach, whoosh, type AiContext } from './senses';
@@ -29,7 +30,7 @@ const LIES = 2;
 /** Anyone on the players' side: a player, or something bound to one. */
 export const friend = (e: Entity): boolean => e.kind === 'player' || e.owner !== undefined;
 
-export const mostFor = (p: PlayerState): number => MOST + (p.boons.includes('legion') ? 1 : 0);
+export const mostFor = (p: PlayerState): number => MOST + (p.boons.includes('legion') ? 1 : 0) + (knows(p, 'w_army') ? 1 : 0);
 
 function crumble(e: EnemyState): void {
   e.hp = 0;
@@ -38,10 +39,10 @@ function crumble(e: EnemyState): void {
 }
 
 /** A free spot near someone, ahead of them if there is one. */
-export function beside(p: PlayerState, map: AiContext['map'], turn = 0): { x: number; y: number } {
+export function beside(p: PlayerState, map: AiContext['map'], turn = 0, radius = 0.3): { x: number; y: number } {
   for (const off of [turn, turn + 1.6, turn - 1.6, turn + 3.1]) {
     const [x, y] = [p.x + Math.cos(p.facing + off) * 1.1, p.y + Math.sin(p.facing + off) * 1.1];
-    if (map.isFree(x, y, 0.3) && map.lineOfSight(p.x, p.y, x, y)) return { x, y };
+    if (map.isFree(x, y, radius) && map.lineOfSight(p.x, p.y, x, y)) return { x, y };
   }
   return { x: p.x, y: p.y };
 }
@@ -49,7 +50,15 @@ export function beside(p: PlayerState, map: AiContext['map'], turn = 0): { x: nu
 export function updateServant(e: EnemyState, ctx: AiContext): void {
   const { dt, state, map } = ctx;
   const def = ENEMIES[e.type];
+  const attack = attackOf(e);
   const master = state.players.find((p) => p.id === e.owner);
+  if (e.decoyLeft !== undefined) {
+    e.decoyLeft = Math.max(0, e.decoyLeft - dt);
+    if (!master || master.action === 'dead' || e.decoyLeft <= 0) return crumble(e);
+    e.actionTime += dt;
+    if (e.action === 'rise' && e.actionTime >= RISE_TIME) setAction(e, 'idle');
+    return;
+  }
   const wild = !!master?.spans.w_frenzy;
   // In a frenzy their arms go faster too.
   e.actionTime += wild && e.action === 'attack' ? dt * 1.5 : dt;
@@ -68,7 +77,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
   }
 
   if (e.action === 'attack') {
-    const move = def.attack;
+    const move = attack;
     const { phase } = attackPhase(move, e.actionTime);
     const mark = state.enemies.find((o) => o.id === e.targetId);
     if (mark && phase === 'windup') e.facing = turnTowards(e.facing, Math.atan2(mark.y - e.y, mark.x - e.x), def.turnRate * dt);
@@ -82,7 +91,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
   }
 
   if (dist(e.x, e.y, master.x, master.y) > LOST) {
-    Object.assign(e, beside(master, map), { actionTime: 0, action: 'rise' });
+    Object.assign(e, beside(master, map, 0, e.radius), { actionTime: 0, action: 'rise' });
     ctx.events.push({ type: 'rise', actorId: e.id, x: e.x, y: e.y });
     return;
   }
@@ -100,7 +109,7 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
   let goal: { x: number; y: number } | null = null;
   if (mark) {
     const to = Math.atan2(mark.y - e.y, mark.x - e.x);
-    if (dist(e.x, e.y, mark.x, mark.y) - mark.radius <= def.attack.reach * 0.8 && map.lineOfSight(e.x, e.y, mark.x, mark.y)) {
+    if (dist(e.x, e.y, mark.x, mark.y) - mark.radius <= attack.reach * 0.8 && map.lineOfSight(e.x, e.y, mark.x, mark.y)) {
       e.facing = turnTowards(e.facing, to, def.turnRate * dt);
       e.moving = false;
       setAction(e, 'idle');
@@ -127,4 +136,4 @@ export function updateServant(e: EnemyState, ctx: AiContext): void {
 }
 
 /** The long dead do not lie about for ever. */
-export const lingering = (e: EnemyState): boolean => e.action !== 'dead' || e.actionTime < LIES;
+export const lingering = (e: EnemyState): boolean => e.decoyLeft !== undefined ? e.action !== 'dead' : e.action !== 'dead' || e.actionTime < LIES;

@@ -3,6 +3,7 @@
  * rite, and a few seconds of standing over them doing nothing else: a blow taken loses the lot.
  */
 import { dist, nextRandom } from './math';
+import type { CollisionMap } from './collision';
 import type { Dungeon } from './dungeon/types';
 import { thing } from './things';
 import type { PlayerInput, PlayerState, SimEvent, WorldState } from './types';
@@ -13,6 +14,16 @@ export const RITE_REST = 180;
 const RITE_REACH = 1.3;
 /** Of their health, what someone gets up with. */
 const RISEN = 0.35;
+
+export function miracleTarget(p: PlayerState, state: WorldState, map: CollisionMap, reach: number): PlayerState | undefined {
+  return state.players.filter((o) => o !== p && o.action === 'dead' && dist(p.x, p.y, o.x, o.y) <= reach && map.lineOfSight(p.x, p.y, o.x, o.y))
+    .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y) || a.id - b.id)[0];
+}
+
+export function raiseByPrayer(target: PlayerState, fraction: number, events: SimEvent[]): void {
+  Object.assign(target, { action: 'idle', actionTime: 0, staggerFor: 0, kx: 0, ky: 0, hp: Math.max(1, Math.round(target.maxHp * fraction)), stamina: target.maxStamina });
+  events.push({ type: 'raised', actorId: target.id, x: target.x, y: target.y });
+}
 /** What each companion past the first adds to every foe's health, as a share of what one alone would face. */
 export const PER_ALLY = 0.6;
 

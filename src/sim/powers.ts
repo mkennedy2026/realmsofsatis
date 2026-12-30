@@ -6,6 +6,7 @@
  * them can set itself off again; a kill is a kill, though, whatever made it.
  */
 import { stagger } from './actor';
+import { knows } from './build';
 import type { CollisionMap } from './collision';
 import { harm, hidden } from './combat';
 import type { PowerId } from './data/boons';
@@ -62,15 +63,17 @@ export function mend(p: PlayerState, amount: number, events: SimEvent[]): void {
 function steam(e: EnemyState, by: PlayerState, ctx: PowerContext): void {
   e.burn = 0;
   e.chill = 0;
+  if (e.wildfireBy != null) e.wildfireBy = null;
   ctx.events.push({ type: 'burst', kind: 'steam', x: e.x, y: e.y, r: 1.8 });
   for (const o of around(ctx, e.x, e.y, 1.8)) harm(o, 12, by.id, 'fire', ctx.events, Math.atan2(o.y - e.y, o.x - e.x));
 }
 
-export function ignite(e: EnemyState, by: PlayerState, ctx: PowerContext): void {
+export function ignite(e: EnemyState, by: PlayerState, ctx: PowerContext, spread = true): void {
   if (!standing(e)) return;
   if (e.chill > 0 && has(by, 'quench')) return steam(e, by, ctx);
   e.burn = Math.max(e.burn, BURN.seconds);
   e.hurtBy = by.id;
+  if (spread && knows(by, 'm_wildfire')) e.wildfireBy = by.id;
 }
 
 export function chill(e: EnemyState, seconds: number, by: PlayerState, ctx: PowerContext): void {
@@ -115,19 +118,24 @@ function lightning(by: PlayerState, from: { x: number; y: number }, first: Enemy
   }
 }
 
-export function lay(kind: Patch['kind'], x: number, y: number, r: number, by: number, ctx: PowerContext): void {
+export function lay(kind: Patch['kind'], x: number, y: number, r: number, by: number, ctx: PowerContext, sanctuary?: true): void {
   const { patches } = ctx.state;
   if (!ctx.map.isOpen(Math.floor(x), Math.floor(y))) return;
-  const { seconds } = GROUND[kind];
+  const seconds = sanctuary ? 5 : GROUND[kind].seconds;
   // On ground that is already so, it only lasts longer.
-  const old = patches.find((p) => p.kind === kind && p.by === by && dist(p.x, p.y, x, y) < r * 0.5 && p.r >= r);
+  const old = patches.find((p) => p.kind === kind && p.by === by && p.sanctuary === sanctuary && dist(p.x, p.y, x, y) < r * 0.5 && p.r >= r);
   if (old) {
     old.left = old.total;
     return;
   }
   if (patches.length >= PATCHES) patches.shift();
-  patches.push({ id: ctx.state.nextId++, kind, x, y, r, left: seconds, total: seconds, by });
+  patches.push({ id: ctx.state.nextId++, kind, x, y, r, left: seconds, total: seconds, by, ...(sanctuary ? { sanctuary } : {}) });
   ctx.events.push({ type: 'patch', kind, x, y, r });
+}
+
+export function setSnare(p: PlayerState, x: number, y: number, r: number, ctx: PowerContext): void {
+  ctx.state.patches = ctx.state.patches.filter((o) => o.kind !== 'snare' || o.by !== p.id);
+  lay('snare', x, y, r, p.id, ctx);
 }
 
 /** A ring of something going off round a point. */
@@ -141,8 +149,21 @@ function ring(kind: 'fire' | 'ice' | 'holy', x: number, y: number, r: number, da
   }
 }
 
+/** Both shadow capstones reuse the existing particulate burst, with shadow hit effects. */
+export function shadowBurst(at: { x: number; y: number }, r: number, damage: number, by: number, ctx: PowerContext, spare?: EnemyState): void {
+  ctx.events.push({ type: 'burst', kind: 'bone', x: at.x, y: at.y, r });
+  for (const e of around(ctx, at.x, at.y, r)) if (e !== spare) harm(e, damage, by, 'shadow', ctx.events, Math.atan2(e.y - at.y, e.x - at.x));
+}
+
 /** Someone's blow has landed on a foe, who may be dead of it. */
 function onBlow(p: PlayerState, e: EnemyState, heavy: boolean, third: boolean, ctx: PowerContext): void {
+  if (knows(p, 'p_sunmace')) ignite(e, p, ctx);
+  if (heavy && knows(p, 'm_wildfire')) ignite(e, p, ctx);
+  if (e.chill > 0 && knows(p, 'm_deep_winter') && !ENEMIES[e.type].boss && e.intro <= 0) {
+    if (standing(e)) e.chill = 0; // a later hit needs a fresh application of cold
+    ctx.events.push({ type: 'burst', kind: 'ice', x: e.x, y: e.y, r: 1.8 });
+    for (const o of around(ctx, e.x, e.y, 1.8)) harm(o, 14, p.id, 'cold', ctx.events);
+  }
   if (!heavy) {
     if (has(p, 'pitch')) ignite(e, p, ctx);
     if (has(p, 'bite')) chill(e, 1.7, p, ctx);
@@ -213,13 +234,25 @@ function wearOn(ctx: PowerContext): void {
   for (const e of state.enemies) {
     if (e.action === 'dead') {
       e.burn = e.bleed = e.bleedFor = 0;
+      if (e.wildfireBy != null) e.wildfireBy = null;
       continue;
     }
     const worse = e.burn > 0 && e.bleed > 0 && has(playerOf(ctx, e.hurtBy), 'boil') ? 2 : 1;
     if (e.burn > 0) {
       const bites = beat(e.burn, dt);
       e.burn = Math.max(0, e.burn - dt);
-      if (bites) harm(e, BURN.damage * worse, e.hurtBy, 'fire', events);
+      if (bites) {
+        const p = e.wildfireBy == null ? null : playerOf(ctx, e.wildfireBy);
+        if (p && standing(e)) {
+          const near = around(ctx, e.x, e.y, 1.65).find((o) => o !== e && o.burn <= 0);
+          if (near) {
+            e.wildfireBy = null;
+            ignite(near, p, ctx, false);
+          }
+        }
+        harm(e, BURN.damage * worse, e.hurtBy, 'fire', events);
+      }
+      if (!e.burn && e.wildfireBy != null) e.wildfireBy = null;
     }
     if (e.bleed > 0 && e.hp > 0) {
       const bites = beat(e.bleedFor, dt);
@@ -235,15 +268,16 @@ function wearOn(ctx: PowerContext): void {
     const by = playerOf(ctx, patch.by);
     if (patch.kind === 'snare') {
       // Its jaws shut on the first to tread there, and that is the end of it.
-      const [caught] = around(ctx, patch.x, patch.y, 0).filter((e) => dist(e.x, e.y, patch.x, patch.y) <= patch.r);
+      const caught = around(ctx, patch.x, patch.y, patch.r).find((e) => e.intro <= 0 && dist(e.x, e.y, patch.x, patch.y) <= patch.r);
       if (!caught || !by) return true;
       events.push({ type: 'snapped', x: patch.x, y: patch.y });
       harm(caught, GROUND.snare.damage, by.id, undefined, events);
-      if (standing(caught)) stagger(caught, ENEMIES[caught.type].boss ? HELD.boss : HELD.foe);
+      if (standing(caught) && caught.action !== 'roar' && caught.exposed <= 0) stagger(caught, ENEMIES[caught.type].boss ? HELD.boss : HELD.foe);
       return false;
     }
     if (!bites) return true;
-    if (patch.kind === 'holy') for (const p of state.players) if (dist(p.x, p.y, patch.x, patch.y) <= patch.r + p.radius) mend(p, MENDS, events);
+    if (patch.kind === 'holy') for (const p of state.players) if (dist(p.x, p.y, patch.x, patch.y) <= patch.r + p.radius && (!patch.sanctuary || ctx.map.lineOfSight(patch.x, patch.y, p.x, p.y))) mend(p, patch.sanctuary ? 2 : MENDS, events);
+    if (patch.sanctuary) return true;
     if (!by) return true;
     for (const e of around(ctx, patch.x, patch.y, patch.r)) {
       if (patch.kind === 'ice') chill(e, 1, by, ctx);
@@ -278,6 +312,7 @@ export function runPowers(ctx: PowerContext): void {
       const p = playerOf(ctx, ev.sourceId);
       const foe = state.enemies.find((e) => e.id === ev.targetId);
       if (p && foe && (ev.how === 'strike' || ev.how === 'heavy')) onBlow(p, foe, ev.how === 'heavy', ev.third === true, ctx);
+      if (p && foe && ev.how === 'skill' && knows(p, 'p_sunmace')) ignite(foe, p, ctx);
     } else if (ev.type === 'parry') {
       const p = playerOf(ctx, ev.targetId);
       if (p) onAnswer(p, state.enemies.find((e) => e.id === ev.sourceId), true, 0, ctx);
@@ -298,6 +333,7 @@ export function runPowers(ctx: PowerContext): void {
     } else if (ev.type === 'prayer') {
       const p = playerOf(ctx, ev.actorId);
       if (p && has(p, 'wrath')) ring('holy', p.x, p.y, 3.6, 22, p, ctx);
+      if (p && knows(p, 'p_sanctuary')) lay('holy', ev.x, ev.y, 2.8, p.id, ctx, true);
     } else if (ev.type === 'smite') {
       const p = playerOf(ctx, ev.actorId);
       if (p && has(p, 'hallow')) lay('holy', ev.x, ev.y, 1.9, p.id, ctx);

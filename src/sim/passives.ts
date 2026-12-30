@@ -3,12 +3,12 @@
  * look on at what has happened during the tick, and those that shield someone are reckoned
  * afresh at the start of each. Skills that bear on a movement or a blow itself are in player.ts and combat.ts.
  */
-import { stagger } from './actor';
+import { setAction, stagger } from './actor';
 import { knows } from './build';
 import { harm, hidden } from './combat';
 import { ENEMIES } from './data/enemies';
 import { dist } from './math';
-import { mend, type PowerContext } from './powers';
+import { mend, shadowBurst, type PowerContext } from './powers';
 import type { EnemyState, PlayerState, WorldState } from './types';
 
 /** How near a companion must be to count as beside you, and a foe to be pressing you. */
@@ -35,12 +35,18 @@ export function mindCover(state: WorldState): void {
     if (walls.some(beside)) cover *= 0.9;
     if (shelters.some(beside)) cover *= 0.6;
     if (p.spans.p_steady) cover *= 0.8;
+    if (p.spans.p_aegis) cover *= 0.65;
+    if (p.spans.m_ice_armour) cover *= 0.7;
     if (knows(p, 'w_loyal') && servants.some((e) => e.owner === p.id && e.action !== 'dead' && dist(e.x, e.y, p.x, p.y) <= BESIDE)) cover *= 0.85;
     p.cover = cover;
   }
 }
 
 function onParry(p: PlayerState, by: number, ctx: PowerContext): void {
+  if (knows(p, 'p_aegis')) {
+    for (const o of ctx.state.players) if (up(o)) o.spans.p_aegis = 2.5;
+    ctx.events.push({ type: 'burst', kind: 'holy', x: p.x, y: p.y, r: 2.2 });
+  }
   if (knows(p, 'k_riposte')) p.spans.k_riposte = 2;
   if (knows(p, 'p_steady')) p.spans.p_steady = 2.5;
   if (!knows(p, 'k_jar')) return;
@@ -83,6 +89,11 @@ export function runPassives(ctx: PowerContext): void {
       }
       const foe = enemies.find((e) => e.id === ev.actorId);
       if (!foe) continue;
+      if (foe.doom) {
+        const { by } = foe.doom;
+        foe.doom = null; // each enemy can detonate once, including during a chain of cursed deaths
+        shadowBurst(foe, 2.25, 17, by, ctx);
+      }
       const by = player(ev.by);
       if (by) onKill(by, foe);
       const master = player(servants.find((e) => e.id === ev.by)?.owner ?? -1);
@@ -95,6 +106,14 @@ export function runPassives(ctx: PowerContext): void {
       if (!there(foe)) continue;
       if (knows(p, 'k_challenge')) foe.targetId = p.id;
       if (ev.how === 'heavy' && knows(p, 'w_weak')) foe.weak = 5;
+      if (ev.how === 'heavy' && knows(p, 'w_terror') && !ENEMIES[foe.type].boss && foe.intro <= 0 && foe.action !== 'roar') {
+        foe.weak = Math.max(foe.weak, 2.5);
+        if (!foe.terrorRest) {
+          foe.terrorRest = 4;
+          foe.dread = Math.max(foe.dread, 1.35);
+          if (foe.action === 'attack' || foe.action === 'stagger') setAction(foe, 'idle');
+        }
+      }
       if (ev.how !== 'skill' || p.action !== 'skill') continue;
       if (knows(p, 'a_boot')) p.spans.a_boot = 2;
       if (knows(p, 'a_reel') && foe.action === 'stagger') foe.staggerFor += 0.5;
