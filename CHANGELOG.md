@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.0
+
+- Everyone starts again. Progress from earlier versions is set aside, not carried on, and older save codes no longer count.
+- Your first hero is free and can be of any class. Each one after that costs 250 coins, whatever the class.
+- Gear: before a run, choose a suit, a weapon and an offhand, or what a Warlock raises. It is fixed until the run ends.
+- What you wear earns ranks II and III with use. Each is a choice between two small upgrades.
+- Chests, foes and traders no longer give arms: they give powers, flasks and coins. The bag is gone.
+- New skill trees: three paths for each class, a point every two levels.
+
 ## 1.16.0 (2026-12-29)
 
 - Hits throw what they strike: bone, blood, sparks, stone, crystal or wood, and a staff throws magic. A new Particles setting says how much.

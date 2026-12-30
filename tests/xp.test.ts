@@ -147,7 +147,7 @@ describe('what each class has learned', () => {
   });
 
   it('is nothing in a code from before there were levels', () => {
-    const p = fromCode('SATIS1-WzUwMCwwLDAsMCwiZmZmZmZmZmZmZmJmZiJd.1r9wx59')!;
+    const p = fromCode('SATIS2-WzUwMCwwLDAsMCwiZmZmZmZmZmZmZmJmZiJd.1r9wx59')!;
     // The strongbox and two books that are no longer sold have been paid back: 400, and 70 for each.
     expect([p.coins, p.characters, p.owned.length > 40]).toEqual([500 + 540, [], true]);
   });

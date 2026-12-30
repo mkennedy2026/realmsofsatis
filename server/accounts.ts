@@ -8,7 +8,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { MAX_HEROES, cleanCharacters, keyOf, teach, type Character, type RunWear } from '../src/meta/characters';
-import { cleanProfile, count, fitted, fresh, settle, type Profile } from '../src/meta/profile';
+import { START, cleanProfile, count, fitted, fresh, settle, type Profile } from '../src/meta/profile';
 import type { Book } from '../src/net/room';
 import type { Refusal } from '../src/net/protocol';
 
@@ -60,12 +60,13 @@ export class Accounts implements Book {
     const before = file.replace(/(\.json)?$/, '-before-heroes.json');
     if (!text.includes('"look"') && !existsSync(before)) copyFileSync(file, before);
     const accounts = JSON.parse(text) as Account[];
-    const migrate = accounts.some((a) => a.profile?.gearVersion !== 1);
+    const migrate = accounts.some((a) => a.profile?.gearVersion !== START);
     const gear = file.replace(/(\.json)?$/, '-before-gear.json');
     if (migrate && !existsSync(gear)) copyFileSync(file, gear);
     let recovered = false;
     for (const a of accounts) {
-      const profile = cleanProfile(a.profile);
+      // The name and password stay good. What came before the last fresh start is only in the file set aside.
+      const profile = a.profile?.gearVersion === START ? cleanProfile(a.profile) : fresh();
       // Only a run read from the host's own disk may contain XP. Browser saves journal the purse alone.
       if (profile.run?.classId && profile.run.xp) {
         settle(profile);

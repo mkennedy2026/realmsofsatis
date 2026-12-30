@@ -74,10 +74,11 @@ it('refunds retired purchases and a legacy item without repeating the refund', (
   expect(cleanProfile(p)).toEqual(p);
 });
 
-it('loads original SATIS1 layouts for plain, skilled, and named heroes', () => {
-  const simple = 'SATIS1-WzcsMTIsMywxLCI4Il0.1130hax';
-  const skilled = 'SATIS1-WzksMTUsMiwxLCI4MDAwMDAwMDAwMTBjNCIsWyJoZWF0ZXIiLCJyYXJlIiwiT2xkIFNoaWVsZCIsNC41LHt9LFtdXSx7ImtuaWdodCI6WzkwMCwiQSIsIiJdfV0.094szw7';
-  const named = 'SATIS1-WzUsNiwxLDAsIiIsW10sW1sia25pZ2h0Iiw5MDAsIkEiLCIiLCJoMSIsIkFubiIsWzAsMCwwLDAsMCwwXSxbImFybWluZ3N3b3JkIiwiaGVhdGVyIl1dXV0.1nfds1s';
+it('refuses codes from before the fresh start, and reads every layout of its own', () => {
+  const simple = 'SATIS2-WzcsMTIsMywxLCI4Il0.1130hax';
+  const skilled = 'SATIS2-WzksMTUsMiwxLCI4MDAwMDAwMDAwMTBjNCIsWyJoZWF0ZXIiLCJyYXJlIiwiT2xkIFNoaWVsZCIsNC41LHt9LFtdXSx7ImtuaWdodCI6WzkwMCwiQSIsIiJdfV0.094szw7';
+  const named = 'SATIS2-WzUsNiwxLDAsIiIsW10sW1sia25pZ2h0Iiw5MDAsIkEiLCIiLCJoMSIsIkFubiIsWzAsMCwwLDAsMCwwXSxbImFybWluZ3N3b3JkIiwiaGVhdGVyIl1dXV0.1nfds1s';
+  for (const old of [simple, skilled, named]) expect(fromCode(old.replace('SATIS2', 'SATIS1'))).toBeNull();
   expect(fromCode(simple)).toMatchObject({ coins: 7, owned: ['class:archer'], characters: [] });
   const restored = fromCode(skilled)!;
   expect(restored).toMatchObject({ coins: 909, earned: 15, runs: 2, wins: 1, owned: ['class:archer'], kept: null, characters: [{ classId: 'knight', xp: 900, learned: ['k_health'] }] });
@@ -85,7 +86,7 @@ it('loads original SATIS1 layouts for plain, skilled, and named heroes', () => {
   expect(fromCode(named)).toMatchObject({ characters: [{ id: 'h1', name: 'Ann', learned: ['k_health'], arms: { weapon: 'armingsword', offhand: 'heater' } }] });
 });
 
-it('round-trips extra gear and earned rank choices in SATIS1', () => {
+it('round-trips extra gear and earned rank choices in a code', () => {
   const p = fresh();
   p.owned.push('class:warlock', 'suit:ironcowl', 'raise:brute');
   const c: heroes.Character = { ...knight(), classId: 'warlock', xp: 900 };
@@ -98,7 +99,7 @@ it('round-trips extra gear and earned rank choices in SATIS1', () => {
   expect(heroes.useOf(result.characters[0], 'brute')).toBe(900);
 });
 
-it('backs up and settles an old browser profile only once', async () => {
+it('sets an old browser profile aside and begins again, once', async () => {
   const key = 'realms-of-satis-progress';
   const old = JSON.stringify({ coins: 8, owned: ['perk:satchel'], kept: plain('heater'), characters: [], run: { coins: 12, xp: 60, classId: 'knight' } });
   const store = new Map([[key, old]]);
@@ -107,7 +108,7 @@ it('backs up and settles an old browser profile only once', async () => {
     vi.resetModules();
     const first = await import('../src/client/progress');
     expect(store.get(`${key}-before-gear`)).toBe(old);
-    expect(first.progress).toMatchObject({ coins: 330, run: null, kept: null, characters: [{ classId: 'knight', xp: 60 }] });
+    expect(first.progress).toMatchObject({ coins: 0, run: null, owned: [], characters: [] });
     vi.resetModules();
     const later = await import('../src/client/progress');
     expect(later.progress).toEqual(first.progress);
@@ -141,7 +142,7 @@ it('leaves the old browser record alone if there is not room to back it up', asy
   }
 });
 
-it('backs up old accounts and does not pay their refunds again after reopening', () => {
+it('sets old accounts aside and begins them again, keeping who they are', () => {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'satis-gear-'));
   try {
     const file = join(dir, 'accounts.json');
@@ -150,7 +151,7 @@ it('backs up old accounts and does not pay their refunds again after reopening',
     new Accounts(file);
     expect(readFileSync(join(dir, 'accounts-before-gear.json'), 'utf8')).toBe(old);
     const saved = readFileSync(file, 'utf8');
-    expect(JSON.parse(saved)[0].profile).toMatchObject({ coins: 424, owned: [], kept: null, run: null, characters: [{ xp: 125 }] });
+    expect(JSON.parse(saved)[0]).toMatchObject({ name: 'Ann', profile: { coins: 0, owned: [], kept: null, run: null, characters: [] } });
     new Accounts(file);
     expect(readFileSync(file, 'utf8')).toBe(saved);
     expect(readFileSync(join(dir, 'accounts-before-gear.json'), 'utf8')).toBe(old);

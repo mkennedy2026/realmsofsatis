@@ -1,7 +1,7 @@
 /** The game's menus: title, pause, the camp where coins are spent, the choice of a gift or a power, what is written on a scroll or a tablet, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
-import { characterOf, forget, keyOf, makeHero, nameOf, type Character, type Training } from '../../meta/characters';
-import { fromCode, has, buy, kindOf as unlockKind, type Unlock } from '../../meta/profile';
+import { characterOf, forget, keyOf, nameOf, type Character, type Training } from '../../meta/characters';
+import { fromCode, buy, heroPrice, hire, type Unlock } from '../../meta/profile';
 import { BOONS, boonNote, type BoonId } from '../../sim/data/boons';
 import { CLASSES } from '../../sim/data/classes';
 import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
@@ -93,7 +93,7 @@ export class Menu {
   private screen: MenuScreen | null = null;
   private page: Page = 'main';
   private left = 0;
-  private tab: Tab = 'class';
+  private tab: Tab = 'arm';
   private camp = campState();
   private draft = freshDraft();
   /** Retiring has been asked for once. */
@@ -125,7 +125,7 @@ export class Menu {
   }
 
   /** left: foes still standing, for the defeat screen. */
-  show(screen: MenuScreen, left = 0, tab: Tab = 'class'): void {
+  show(screen: MenuScreen, left = 0, tab: Tab = 'arm'): void {
     this.screen = screen;
     this.page = 'main';
     this.tab = tab;
@@ -264,14 +264,15 @@ export class Menu {
   /** Straight to what can be learned, for whoever has just been played if that is someone else. */
   private toSkills(classId: ClassId = settings.classId): void {
     this.tab = 'skill';
-    if (classId !== settings.classId) this.trade.choose(classId);
+    const other = classId === settings.classId ? undefined : progress.characters.find((c) => c.classId === classId);
+    if (other) this.trade.pick(other);
     this.go('camp');
   }
 
   private make(): void {
     const { name, look, classId } = this.draft;
-    const hero = has(progress, `class:${classId}`) ? change((p) => makeHero(p.characters, { name, look, classId, arms: settings.loadouts[classId] })) : null;
-    if (!hero) return this.say('Give your hero a name.');
+    const hero = change((p) => hire(p, { name, look, classId, arms: settings.loadouts[classId] }));
+    if (!hero) return this.say(progress.coins < heroPrice(progress) ? `Another hero costs ${heroPrice(progress)} coins.` : 'Give your hero a name.');
     askToKeep();
     selectHero(hero);
     this.draft = freshDraft();
@@ -309,7 +310,7 @@ export class Menu {
       page.append(
         el('h1', {}, 'Realms of Satis'),
         el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`),
-        el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => { this.tab = activeHero() ? 'arm' : 'class'; this.go('camp'); } }, `Camp: ${coins(progress.coins)}`),
+        el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => { this.tab = 'arm'; this.go('camp'); } }, `Camp: ${coins(progress.coins)}`),
       );
       const hero = activeHero();
       page.append(heroSlots(hero, (picked) => {
@@ -419,15 +420,11 @@ export class Menu {
       this.draw();
     },
     buy: (what) => this.buy(what),
-    choose: (id) => {
-      this.camp.eyed = null;
-      if (settings.classId === id) return this.draw();
-      const hero = progress.characters.find((c) => c.classId === id);
-      if (hero) selectHero(hero);
-      else if (progress.characters.length) return this.answer(`You have no ${CLASSES[id].name.toLowerCase()} yet. Make one on the title screen.`);
-      else settings.classId = id;
+    pick: (hero) => {
+      selectHero(hero);
       this.settle();
     },
+    make: () => (this.screen === 'title' ? this.go('creator') : this.answer('New heroes are made on the title screen.')),
     wear: (hero, choice, purchase) => this.on.wear(hero, choice, purchase),
     mark: (hero, choice) => this.on.mark(hero, choice),
     train: (order, line) => {
@@ -443,7 +440,7 @@ export class Menu {
     },
     read: (code) => {
       this.camp.found = fromCode(code);
-      this.answer(this.camp.found ? '' : 'That is not a whole code. Copy all of it, from SATIS1 to the last letter.');
+      this.answer(this.camp.found ? '' : 'That is not a whole code. Copy all of it, from SATIS2 to the last letter.');
     },
     accept: (yes) => {
       const { found } = this.camp;
@@ -469,9 +466,6 @@ export class Menu {
   private buy(what: Unlock): void {
     if (!change((p) => buy(p, what))) return this.draw();
     askToKeep();
-    const id = what.slice(what.indexOf(':') + 1);
-    // Whatever has just been bought is what you want to go down as, now.
-    if (unlockKind(what) === 'class' && !progress.characters.length) settings.classId = id as ClassId;
     this.camp.eyed = null;
     this.on.bought();
     this.settle();

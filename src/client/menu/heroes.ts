@@ -1,6 +1,6 @@
 /** The hero slots, the making of a new hero, and the character pages before and during the run. */
 import { LOOKS, LOOK_KEYS, MAX_HEROES, NAME_LENGTH, heldBy, keyOf, nameOf, type Character, type Look } from '../../meta/characters';
-import { has, priceOf } from '../../meta/profile';
+import { heroPrice } from '../../meta/profile';
 import { CURSES } from '../../sim/data/hazards';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
 import { standing } from '../../sim/data/xp';
@@ -52,14 +52,13 @@ export function creatorPage(draft: Draft, said: string, on: { redraw(): void; ma
     });
     return el('div', { class: 'pick', role: 'radiogroup', 'aria-label': LOOK_NAMES[key] }, el('span', { class: 'label' }, LOOK_NAMES[key]), ...choices);
   });
+  const price = heroPrice(progress);
   const classes = CLASS_IDS.map((id) => {
-    const open = has(progress, `class:${id}`);
     const choose = () => {
       draft.classId = id;
       on.redraw();
     };
-    const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(draft.classId === id), 'data-key': `make-${id}`, click: choose, ...(open ? {} : { disabled: '' }) }, portrait(id, settings.loadouts[id]), el('span', {}, CLASSES[id].name, ...(open ? [] : [el('small', {}, `Locked, ${priceOf(`class:${id}`)} coins`)])));
-    if (!open) button.classList.add('locked');
+    const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(draft.classId === id), 'data-key': `make-${id}`, click: choose }, portrait(id, settings.loadouts[id]), el('span', {}, CLASSES[id].name));
     return button;
   });
   return el(
@@ -69,10 +68,11 @@ export function creatorPage(draft: Draft, said: string, on: { redraw(): void; ma
     name,
     ...rows,
     el('p', { class: 'label' }, 'Class. It can never be changed.'),
+    el('p', { class: 'note' }, price ? `Another hero costs ${price} coins, whatever the class. You have ${progress.coins}.` : 'Your first hero is free, whatever the class.'),
     el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' }, ...classes),
     el('p', { class: 'note' }, CLASSES[draft.classId].note),
     el('p', { class: 'said', role: 'status' }, said),
-    el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'make', click: on.make }, `Make this ${CLASSES[draft.classId].name.toLowerCase()}`), el('button', { type: 'button', 'data-key': 'back', click: on.back }, 'Back')),
+    el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'make', click: on.make }, `Make this ${CLASSES[draft.classId].name.toLowerCase()}${price ? ` for ${price} coins` : ''}`), el('button', { type: 'button', 'data-key': 'back', click: on.back }, 'Back')),
   );
 }
 

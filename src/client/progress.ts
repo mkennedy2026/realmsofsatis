@@ -3,7 +3,7 @@ import type { BaseId } from '../sim/data/arms';
 import type { ClassId, Gear, Slot } from '../sim/types';
 import type { Unlocked } from '../sim/world';
 import { characterOf, cleanCharacters, keyOf, wornOf, type Character } from '../meta/characters';
-import { boonsOf, count, cleanProfile, fitted, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
+import { START, boonsOf, count, cleanProfile, fitted, fresh, gearFor, has, perksOf, setOut, settle, type Profile } from '../meta/profile';
 import { saveSettings, settings } from './settings';
 
 const KEY = 'realms-of-satis-progress';
@@ -15,7 +15,7 @@ let account: ((p: Profile) => void) | null = null;
 function beforeGear(saved: string): unknown {
   try {
     const previous = JSON.parse(saved) as Partial<Profile> | null;
-    return previous && typeof previous === 'object' && previous.gearVersion !== 1 ? previous : null;
+    return previous && typeof previous === 'object' && previous.gearVersion !== START ? previous : null;
   } catch {
     return null;
   }
@@ -25,7 +25,7 @@ function backupGear(saved: string): void {
   if (localStorage.getItem(GEAR_BACKUP) === null) localStorage.setItem(GEAR_BACKUP, saved);
 }
 
-/** Save the untouched browser record before migration can rewrite it. */
+/** A record from before the last fresh start is kept under another name, and everyone begins again. */
 function setAside(): void {
   try {
     const saved = localStorage.getItem(KEY);
@@ -34,7 +34,7 @@ function setAside(): void {
     const previous = beforeGear(saved);
     if (previous) {
       backupGear(saved);
-      localStorage.setItem(KEY, JSON.stringify(cleanProfile(previous)));
+      localStorage.setItem(KEY, JSON.stringify(fresh()));
     }
   } catch {
     // Nothing is kept here anyway.
@@ -46,7 +46,7 @@ function read(): Profile | null {
   if (account) return null;
   try {
     const saved = localStorage.getItem(KEY);
-    return saved === null ? null : cleanProfile(JSON.parse(saved));
+    return saved === null || beforeGear(saved) ? null : cleanProfile(JSON.parse(saved));
   } catch {
     return null;
   }

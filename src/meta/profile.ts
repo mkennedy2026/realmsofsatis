@@ -12,10 +12,11 @@ import { TRIUMPH } from '../sim/data/coins';
 import { PERKS, PERK_IDS, type PerkId } from '../sim/data/perks';
 import { cleanItem, plain } from '../sim/items';
 import type { ClassId, Gear, Item, Rarity, Slot } from '../sim/types';
-import { LOOK_KEYS, characterOf, cleanCharacters, cleanRunWear, heldBy, runWear, teach, wornOf, type Character, type RunWear } from './characters';
+import { LOOK_KEYS, characterOf, cleanCharacters, cleanRunWear, heldBy, runWear, teach, wornOf, type Character, type RunWear, makeHero } from './characters';
 
 export interface Profile {
-  gearVersion?: 1;
+  /** Which start this belongs to. Anything saved before the last fresh start is set aside and not carried on. */
+  gearVersion?: number;
   coins: number;
   /** All that was ever brought home. */
   earned: number;
@@ -34,14 +35,16 @@ export type Unlock = `class:${ClassId}` | `arm:${BaseId}` | `power:${PowerId}` |
 export type UnlockKind = 'class' | 'arm' | 'power' | 'perk' | 'suit' | 'raise';
 
 const FREE_POWERS: readonly PowerId[] = ['pitch', 'scorch', 'pyre', 'bite', 'coldwake', 'hardfrost', 'wounds', 'bloodprice', 'fury', 'third', 'quick', 'gathering', 'wave', 'hallow', 'embers', 'ricochet', 'legion'];
-const FREE_CLASS: ClassId = 'knight';
+/** Raise this to start everyone again from nothing. Older saves, accounts and codes then no longer count. */
+export const START = 2;
+/** The first hero may be of any class and costs nothing. Each one after that costs this, whatever the class. */
+export const HERO_PRICE = 250;
 const FREE_ARMS = new Set<BaseId>(CLASS_IDS.flatMap((c) => Object.values(USUAL[c])));
 
 const FREE_SUITS = new Set(Object.values(USUAL_SUIT));
 export const SUITS_FOR_SALE = SUIT_IDS.filter((id) => !FREE_SUITS.has(id));
 export const RAISES_FOR_SALE = RAISE_IDS.filter((id) => id !== 'skeletons');
 
-const CLASS_PRICES: Record<ClassId, number> = { knight: 0, archer: 120, mage: 200, paladin: 300, warlock: 350 };
 /** Lighter and heavier makes of what a class already has, and the plain powers against the ones that tie two families together. */
 const ARM_PRICE = 70;
 const POWER_PRICE = 60;
@@ -74,7 +77,7 @@ const idOf = (u: Unlock): string => u.slice(u.indexOf(':') + 1);
 export function priceOf(u: Unlock): number {
   const id = idOf(u);
   switch (kindOf(u)) {
-    case 'class': return CLASS_PRICES[id as ClassId];
+    case 'class': return 0;
     case 'arm':
     case 'suit':
     case 'raise': return ARM_PRICE;
@@ -85,11 +88,11 @@ export function priceOf(u: Unlock): number {
 
 const retired = (u: Unlock): boolean => u === 'arm:deathshead' || u === 'arm:soullantern' || (kindOf(u) === 'perk' && !!PERKS[idOf(u) as PerkId]?.retired);
 
-export const fresh = (): Profile => ({ gearVersion: 1, coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, characters: [], run: null });
+export const fresh = (): Profile => ({ gearVersion: START, coins: 0, earned: 0, runs: 0, wins: 0, owned: [], kept: null, characters: [], run: null });
 
 const free = (u: Unlock): boolean => {
   const id = idOf(u);
-  return u === `class:${FREE_CLASS}` || (kindOf(u) === 'arm' && FREE_ARMS.has(id as BaseId)) || (kindOf(u) === 'power' && FREE_POWERS.includes(id as PowerId)) ||
+  return kindOf(u) === 'class' || (kindOf(u) === 'arm' && FREE_ARMS.has(id as BaseId)) || (kindOf(u) === 'power' && FREE_POWERS.includes(id as PowerId)) ||
     (kindOf(u) === 'suit' && FREE_SUITS.has(id as SuitId)) || u === 'raise:skeletons';
 };
 export const has = (p: Profile, u: Unlock): boolean => !retired(u) && (free(u) || p.owned.includes(u));
@@ -117,6 +120,15 @@ export function buy(p: Profile, u: Unlock): boolean {
   p.coins -= priceOf(u);
   p.owned.push(u);
   return true;
+}
+
+export const heroPrice = (p: Profile): number => (p.characters.length ? HERO_PRICE : 0);
+/** Makes a hero and pays for them. Null, with nothing spent, if that cannot be done. */
+export function hire(p: Profile, hero: Parameters<typeof makeHero>[1], id?: string): Character | null {
+  const price = heroPrice(p);
+  const made = p.coins < price ? null : makeHero(p.characters, hero, id);
+  if (made) p.coins -= price;
+  return made;
 }
 
 export const classesOf = (p: Profile): ClassId[] => CLASS_IDS.filter((c) => has(p, `class:${c}`));
@@ -209,13 +221,13 @@ export function cleanProfile(raw: unknown): Profile {
   const classId = CLASS_IDS.find((c) => c === run?.classId) ?? null;
   const worn = classId ? cleanRunWear(run?.worn, classId) : undefined;
   return {
-    gearVersion: 1, coins: Math.min(MOST, count(r.coins) + refund), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
+    gearVersion: START, coins: Math.min(MOST, count(r.coins) + refund), earned: count(r.earned), runs: count(r.runs), wins: Math.min(count(r.wins), count(r.runs)),
     owned: owned.filter((u) => !retired(u)), kept: null, characters: cleanCharacters(r.characters, count),
     run: run && { coins: count(run.coins), brought: null, classId, xp: count(run.xp), ...(typeof run.hero === 'string' ? { hero: run.hero.slice(0, 16) } : {}), ...(worn ? { worn } : {}) },
   };
 }
 
-const PREFIX = 'SATIS1-';
+const PREFIX = `SATIS${START}-`;
 
 /** FNV-1a: enough to catch a code with a letter missing. */
 function sum(text: string): string {

@@ -1,16 +1,16 @@
 /**
- * Where coins from past runs are spent: classes, arms, powers and comforts, and the code
+ * Where coins from past runs are spent: heroes, arms, powers and comforts, and the code
  * that carries all of it elsewhere. The same pages open from the title screen and from the
  * trades in the camp outside the dungeon.
  */
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
-import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
+import { CLASSES } from '../../sim/data/classes';
 import { pointsAt } from '../../sim/build';
 import { SKILLS, skillNote } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
-import { characterOf, heldBy, nameOf, xpOf, type Training } from '../../meta/characters';
-import { POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
+import { characterOf, heldBy, nameOf, type Character, type Training } from '../../meta/characters';
+import { HERO_PRICE, POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId } from '../../sim/types';
 import { familiesOf } from '../config';
 import { activeHero, keeping, progress, who } from '../progress';
@@ -18,11 +18,12 @@ import { settings } from '../settings';
 import { portrait } from './portrait';
 import { gearPanel, type GearActions } from './gear';
 import { campTree } from './campTree';
+import { heroSlots } from './heroes';
 import { el } from './el';
 
 export const TABS = ['class', 'skill', 'arm', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { class: 'Classes', skill: 'Skills', arm: 'Gear', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+const TAB_NAMES: Record<Tab, string> = { class: 'Heroes', skill: 'Skills', arm: 'Gear', power: 'Powers', perk: 'Comforts', save: 'Save code' };
 
 export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
 
@@ -32,8 +33,10 @@ export interface CampActions extends GearActions {
   /** Look at something that is still locked. */
   eye(what: Unlock | null): void;
   buy(what: Unlock): void;
-  /** Go down as this class. */
-  choose(classId: ClassId): void;
+  /** Go down as this hero. */
+  pick(hero: Character): void;
+  /** Begin on a new one. */
+  make(): void;
   /** Learn something, put it on the button, or forget it all. line: what to say of it. */
   train(order: Training, line: string): void;
   copy(from: HTMLTextAreaElement): void;
@@ -59,24 +62,6 @@ export function offerLine(what: Unlock, on: CampActions, listed = false): HTMLEl
   if (why === 'class') return el('p', { class: 'short' }, `Unlock the ${CLASSES[wants(progress, what)!].name.toLowerCase()} first.`);
   if (why === 'coins') return el('p', { class: 'short' }, `Costs ${coins(priceOf(what))}${listed ? '' : `. You have ${progress.coins.toLocaleString('en')}.`}`);
   return el('button', { type: 'button', class: 'buy', 'data-key': `buy-${what}`, click: () => on.buy(what) }, `Unlock for ${coins(priceOf(what))}`);
-}
-
-/** Four to choose between, each as they would go down. The ones still locked stand in the dark with their price. */
-export function classPicker(state: CampState, on: CampActions): HTMLElement {
-  const group = el('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' });
-  const eyed = state.eyed && unlockKind(state.eyed) === 'class' ? (state.eyed.slice(6) as ClassId) : null;
-  for (const id of CLASS_IDS) {
-    const what: Unlock = `class:${id}`;
-    const open = has(progress, what);
-    const act = open ? () => on.choose(id) : () => on.eye(what);
-    const words = open ? [CLASSES[id].name, el('small', {}, `Level ${standing(xpOf(progress.characters, who(id))).level}`)] : [CLASSES[id].name, el('small', {}, `Locked, ${coins(priceOf(what))}`)];
-    const button = el('button', { type: 'button', role: 'radio', 'aria-checked': String(settings.classId === id), 'data-key': `class-${id}`, click: act }, portrait(id, settings.loadouts[id]), el('span', {}, ...words));
-    if (!open) button.classList.add('locked');
-    if (eyed === id) button.classList.add('eyed');
-    group.append(button);
-  }
-  const shown = eyed ?? settings.classId;
-  return el('fieldset', {}, group, el('p', { class: 'note' }, CLASSES[shown].note), ...(eyed ? [offerLine(`class:${eyed}`, on)] : []));
 }
 
 const familyClass = (id: BoonId): string => familiesOf(id).join(' ');
@@ -232,7 +217,7 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
 export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
   const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
   const hero = activeHero();
-  const body = tab === 'class' ? [el('p', {}, 'Classes are unlocked here. A hero’s class is for good: picking one goes to your hero of it.'), classPicker(state, on)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [el('p', {}, `Gear for ${nameOf(hero)}.`), gearPanel(hero, progress, on)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  const body = tab === 'class' ? [el('p', {}, `Choose who goes in. ${progress.characters.length ? `Another hero costs ${coins(HERO_PRICE)}, whatever the class.` : 'Your first hero is free, whatever the class.'}`), heroSlots(hero, on.pick, on.make)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [el('p', {}, `Gear for ${nameOf(hero)}.`), gearPanel(hero, progress, on)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
   return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
 }
 

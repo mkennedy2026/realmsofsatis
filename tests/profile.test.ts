@@ -1,6 +1,6 @@
 /** What is kept between runs: earning it, spending it, losing nothing, and carrying it somewhere else in a code. */
 import { describe, expect, it } from 'vitest';
-import { ARMS_FOR_SALE, POWERS_FOR_SALE, RAISES_FOR_SALE, ROLL, SUITS_FOR_SALE, boonsOf, buy, carry, classesOf, cleanProfile, finish, fresh, fromCode, gearFor, has, perksOf, priceOf, refusal, setOut, settle, toCode, unlockName, wants, type Profile, type Unlock } from '../src/meta/profile';
+import { ARMS_FOR_SALE, POWERS_FOR_SALE, RAISES_FOR_SALE, ROLL, SUITS_FOR_SALE, boonsOf, buy, carry, classesOf, cleanProfile, finish, fresh, fromCode, gearFor, has, heroPrice, hire, perksOf, priceOf, refusal, setOut, settle, toCode, unlockName, wants, type Profile, type Unlock } from '../src/meta/profile';
 import { BASE_IDS, USUAL } from '../src/sim/data/arms';
 import { BOONS, GIFT_IDS, POWER_IDS } from '../src/sim/data/boons';
 import { CLASS_IDS } from '../src/sim/data/classes';
@@ -34,7 +34,7 @@ describe('what can be unlocked', () => {
     expect(ROLL.length).toBe(66);
     expect([ROLL[0], ROLL[17], ROLL[43], ROLL[53], ROLL[54]]).toEqual(['class:archer', 'power:backdraft', 'perk:strongbox', 'perk:satchel', 'suit:scoutmail']);
     for (const u of ROLL) {
-      expect(priceOf(u), u).toBeGreaterThan(0);
+      if (!u.startsWith('class:')) expect(priceOf(u), u).toBeGreaterThan(0);
       expect(unlockName(u).length, u).toBeGreaterThan(2);
     }
     expect(ARMS_FOR_SALE).toHaveLength(16);
@@ -42,7 +42,7 @@ describe('what can be unlocked', () => {
 
   it('leaves enough for a first run: a class, its arms, every gift and powers of all four families', () => {
     const p = fresh();
-    expect(classesOf(p)).toEqual(['knight']);
+    expect(classesOf(p)).toEqual(CLASS_IDS);
     expect(perksOf(p)).toEqual([]);
     const known = boonsOf(p);
     for (const id of GIFT_IDS) expect(known).toContain(id);
@@ -55,30 +55,54 @@ describe('what can be unlocked', () => {
   });
 
   it('costs what it says, and no more than there is', () => {
-    const p = rich(priceOf('class:archer') - 1);
-    expect([buy(p, 'class:archer'), refusal(p, 'class:archer')]).toEqual([false, 'coins']);
+    const p = rich(priceOf('arm:buckler') - 1);
+    expect([buy(p, 'arm:buckler'), refusal(p, 'arm:buckler')]).toEqual([false, 'coins']);
     p.coins++;
-    expect([buy(p, 'class:archer'), p.coins, has(p, 'class:archer')]).toEqual([true, 0, true]);
+    expect([buy(p, 'arm:buckler'), p.coins, has(p, 'arm:buckler')]).toEqual([true, 0, true]);
     p.coins = 999;
-    expect([buy(p, 'class:archer'), refusal(p, 'class:archer'), p.coins]).toEqual([false, 'had', 999]);
+    expect([buy(p, 'arm:buckler'), refusal(p, 'arm:buckler'), p.coins]).toEqual([false, 'had', 999]);
     expect(buy(p, 'power:nonsense' as Unlock)).toBe(false);
     expect(p.coins).toBe(999);
   });
 
-  it('does not sell anyone what they have no use for yet', () => {
+  it('sells arms for every class from the start, and no classes', () => {
     const p = rich();
-    expect([refusal(p, 'arm:maul'), wants(p, 'arm:maul')]).toEqual(['class', 'paladin']);
-    expect(refusal(p, 'power:volley')).toBe('class');
-    expect(refusal(p, 'arm:buckler')).toBeNull();
-    buy(p, 'class:paladin');
+    // Any hero may be of any class, so there is a use for all of it. A class is not a thing to be bought.
+    expect([refusal(p, 'arm:maul'), wants(p, 'arm:maul')]).toEqual([null, null]);
+    expect([refusal(p, 'class:paladin'), buy(p, 'class:paladin'), p.owned]).toEqual(['had', false, []]);
     expect(buy(p, 'arm:maul')).toBe(true);
   });
 
   it('can all be had in the end, and then every power is known', () => {
     const p = all();
-    expect(p.owned).toHaveLength(ROLL.length - 5); // Five retired unlocks retain their code positions.
+    expect(p.owned).toHaveLength(ROLL.length - 9); // Five retired unlocks and four classes retain their code positions.
     expect(classesOf(p)).toEqual(CLASS_IDS);
     expect(boonsOf(p)).toHaveLength(POWER_IDS.length + GIFT_IDS.length);
+  });
+});
+
+describe('heroes', () => {
+  const look = { face: 0, hair: 0, beard: 0, skin: 0, hairColour: 0, cloth: 0 };
+  it('are free the first time, of any class, and 250 coins each after that', () => {
+    for (const classId of CLASS_IDS) {
+      const p = fresh();
+      expect(heroPrice(p)).toBe(0);
+      expect(hire(p, { name: 'One', classId, look }, 'h1')).toMatchObject({ classId, xp: 0 });
+      expect([heroPrice(p), hire(p, { name: 'Two', classId, look }, 'h2')]).toEqual([250, null]);
+      p.coins = 249;
+      expect([hire(p, { name: 'Two', classId: 'knight', look }, 'h2'), p.coins, p.characters.length]).toEqual([null, 249, 1]);
+      p.coins = 600;
+      expect(hire(p, { name: 'Two', classId: 'warlock', look }, 'h2')).not.toBeNull();
+      expect(hire(p, { name: '  ', classId: 'mage', look }, 'h3')).toBeNull();
+      expect(p.coins).toBe(350);
+    }
+  });
+
+  it('can always be begun again by someone who has none left', () => {
+    const p = fresh();
+    hire(p, { name: 'One', classId: 'mage', look }, 'h1');
+    p.characters.length = 0;
+    expect(hire(p, { name: 'Next', classId: 'archer', look }, 'h2')).not.toBeNull();
   });
 });
 
@@ -138,7 +162,7 @@ describe('a save code', () => {
       if (i % 3 === 0) p.kept = { ...item(i + 1), id: 0 };
       const code = toCode(p);
       expect(fromCode(code)).toEqual(cleanProfile(p));
-      expect(code).toMatch(/^SATIS1-[\w-]+\.[0-9a-z]{7}$/);
+      expect(code).toMatch(/^SATIS2-[\w-]+\.[0-9a-z]{7}$/);
     }
     expect(toCode(fresh()).length).toBeLessThan(50);
     expect(toCode({ ...all(), coins: 12345 }).length).toBeLessThan(80);
@@ -147,7 +171,7 @@ describe('a save code', () => {
   it('puts up with being wrapped and padded, but not with being wrong', () => {
     const code = toCode(rich(321));
     expect(fromCode(`  ${code.slice(0, 20)}\n${code.slice(20)} \r\n`)?.coins).toBe(321);
-    for (const bad of ['', 'SATIS1-', 'hello', code.slice(0, -1), code.slice(1), code.replace('SATIS1', 'SATIS2'), `${code}.x`, code.slice(0, 15) + code.slice(16)]) expect(fromCode(bad), bad).toBeNull();
+    for (const bad of ['', 'SATIS2-', 'hello', code.slice(0, -1), code.slice(1), code.replace('SATIS2', 'SATIS1'), `${code}.x`, code.slice(0, 15) + code.slice(16)]) expect(fromCode(bad), bad).toBeNull();
     for (let i = 7; i < code.length; i++) {
       const c = code[i] === 'a' ? 'b' : 'a';
       expect(fromCode(code.slice(0, i) + c + code.slice(i + 1)), `letter ${i}`).toBeNull();
