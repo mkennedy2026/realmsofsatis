@@ -16,14 +16,30 @@ export const NAME_LENGTH = 16;
 /** What can be chosen about how a hero looks. Only the numbers are kept. */
 export const LOOKS = {
   face: ['I', 'II', 'III', 'IV'],
-  hair: ['Shaved', 'Cropped', 'Long', 'Braided'],
-  beard: ['None', 'Stubble', 'Full', 'Forked'],
+  hair: ['Shaved', 'Cropped', 'Long', 'Braided', 'Original'],
+  beard: ['None', 'Stubble', 'Full', 'Forked', 'Original'],
   skin: ['#f1cfae', '#d9a47c', '#a9744f', '#70452c', '#45291b'],
   hairColour: ['#e2c27a', '#8a5a2b', '#3b2416', '#151210', '#8d8d8d', '#8f2f1c'],
   cloth: ['#7d1f1f', '#1f3d6b', '#2f5433', '#4b2d63', '#2b2b2b', '#b08a3e'],
 } as const;
 export type Look = Record<keyof typeof LOOKS, number>;
 export const LOOK_KEYS = Object.keys(LOOKS) as (keyof Look)[];
+
+/** The unmodified art. Classes currently use the same indices. */
+export function defaultLook(_classId: ClassId): Look {
+  return { face: 0, hair: 4, beard: 4, skin: 1, hairColour: 2, cloth: 0 };
+}
+
+/** Keep only own, integral palette indices; missing or invalid choices use the original art. */
+export function cleanLook(raw: unknown, classId: ClassId): Look {
+  const look = defaultLook(classId);
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return look;
+  for (const key of LOOK_KEYS) {
+    const value = Object.getOwnPropertyDescriptor(raw, key)?.value;
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < LOOKS[key].length) look[key] = value;
+  }
+  return look;
+}
 
 export interface Character extends Build {
   /** Missing for the hero that a class's old record became. */
@@ -149,10 +165,6 @@ export function teach(all: Character[], who: string, xp: number, worn?: RunWear)
 }
 
 const cleanName = (v: unknown): string => (typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, NAME_LENGTH).trim() : '');
-const cleanLook = (v: unknown): Look => {
-  const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
-  return Object.fromEntries(LOOK_KEYS.map((k) => [k, LOOKS[k][raw[k] as number] === undefined ? 0 : (raw[k] as number)])) as Look;
-};
 function cleanArms(v: unknown, classId: ClassId): Record<Slot, BaseId> | null {
   const raw = (typeof v === 'object' && v !== null ? v : {}) as Record<Slot, unknown>;
   const weapon = armFor(raw.weapon, classId, 'weapon') ? raw.weapon : undefined;
@@ -161,10 +173,10 @@ function cleanArms(v: unknown, classId: ClassId): Record<Slot, BaseId> | null {
 }
 
 /** A new hero, put in the next slot. Null if the slots are full or there is no name. */
-export function makeHero(all: Character[], { name, classId, look, arms }: { name: string; classId: ClassId; look: Look; arms?: Record<Slot, BaseId> }, id = `h${Math.random().toString(36).slice(2, 10)}`): Character | null {
+export function makeHero(all: Character[], { name, classId, look, arms }: { name: string; classId: ClassId; look?: Look; arms?: Record<Slot, BaseId> }, id = `h${Math.random().toString(36).slice(2, 10)}`): Character | null {
   if (all.length >= MAX_HEROES || !cleanName(name) || !isClass(classId) || all.some((c) => keyOf(c) === id)) return null;
   const held = cleanArms(arms, classId);
-  const hero: Character = { ...blank(classId), id, name: cleanName(name), look: cleanLook(look), ...(held ? { arms: held } : {}) };
+  const hero: Character = { ...blank(classId), id, name: cleanName(name), look: cleanLook(look, classId), ...(held ? { arms: held } : {}) };
   all.push(hero);
   return hero;
 }
@@ -211,7 +223,7 @@ export function cleanCharacters(raw: unknown, count: (v: unknown) => number): Ch
     const name = cleanName(c.name) || (id ? CLASSES[classId].name : '');
     const suit = suitFor(c.suit, classId) ? c.suit : undefined;
     const raise = raiseFor(c.raise, classId) ? c.raise : undefined;
-    const hero: Character = { ...(id ? { id } : {}), classId, xp, ...cleanBuild(classId, xp, c), ...(name ? { name } : {}), ...(id || c.look ? { look: cleanLook(c.look) } : {}), ...(arms ? { arms } : {}), ...(suit ? { suit } : {}), ...(raise ? { raise } : {}) };
+    const hero: Character = { ...(id ? { id } : {}), classId, xp, ...cleanBuild(classId, xp, c), ...(name ? { name } : {}), ...(Object.hasOwn(c, 'look') && c.look != null ? { look: cleanLook(c.look, classId) } : {}), ...(arms ? { arms } : {}), ...(suit ? { suit } : {}), ...(raise ? { raise } : {}) };
     if (typeof c.mastery === 'object' && c.mastery !== null) {
       for (const [key, row] of Object.entries(c.mastery)) {
         const id = key as WornId;

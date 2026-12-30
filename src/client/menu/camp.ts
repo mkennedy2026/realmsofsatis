@@ -153,7 +153,7 @@ function skillsPage(on: CampActions): HTMLElement[] {
   }, `Refund all (${points(refund)})`)] : [];
   return [
     el('div', { class: 'skill-summary' },
-      portrait(classId, heldBy(hero)),
+      portrait(classId, heldBy(hero), hero.look),
       el('div', {}, el('h3', { ...(!refund ? { 'data-key': 'forget', tabindex: '-1' } : {}) }, name),
         el('p', { class: 'skill-identity' }, `${CLASSES[classId].name} · Level ${level}`),
         el('p', { class: 'skill-active' }, 'Active ability: ', el('strong', {}, active ? SKILLS[active].name : 'None')),

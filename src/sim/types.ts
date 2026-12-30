@@ -3,6 +3,7 @@
  * send it to clients, and a client can save and restore it.
  */
 
+import type { Look } from '../meta/characters';
 import type { BaseId, StatId, TraitId } from './data/arms';
 import type { BoonId } from './data/boons';
 import type { NoteId } from './data/notes';
@@ -121,6 +122,8 @@ export interface PlayerState extends Actor {
   kind: 'player';
   playerId: PlayerId;
   classId: ClassId;
+  /** The selected hero's appearance. Older snapshots may omit it. */
+  look?: Look;
   stamina: number;
   maxStamina: number;
   /** Seconds before stamina starts to come back. */

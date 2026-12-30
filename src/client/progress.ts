@@ -171,10 +171,15 @@ const fittedHero = (classId: ClassId): Character => {
 export const startingGear = (classId: ClassId): Gear => gearFor(progress, classId, fittedHero(classId).arms!);
 
 /** What they have unlocked and learned that the game itself needs to know of. */
-export function unlocked(classId: ClassId = settings.classId): Unlocked {
+export function unlocked(classId: ClassId = settings.classId): Omit<Unlocked, 'look'> {
   const c = fittedHero(classId);
   const { xp, learned, ability } = c;
   return { known: boonsOf(progress), perks: perksOf(progress), xp, skills: { learned, ability }, worn: wornOf(c) };
+}
+
+/** In solo the browser keeps the selected hero's record; in multiplayer the host does. */
+export function localKit(classId: ClassId = settings.classId): Unlocked {
+  return { ...unlocked(classId), look: characterOf(progress.characters, who(classId)).look };
 }
 
 /** The host has said what each class has learned. It is the host's to keep, so it is only taken note of here. */

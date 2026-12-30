@@ -679,7 +679,15 @@ export class Menu {
     if (tagName === 'TEXTAREA' && e.code !== 'Escape') return void e.stopPropagation(); // someone is typing
     this.on.touched();
     const typing = tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'text';
-    if (typing && e.code !== 'Escape') return void e.stopPropagation();
+    if (typing && e.code !== 'Escape') {
+      // This listener captures keydown before it reaches the name field.
+      if (this.page === 'creator' && e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        if (!e.repeat) this.make();
+      }
+      e.stopPropagation();
+      return;
+    }
     const slider = tagName === 'INPUT';
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;

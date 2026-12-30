@@ -1,5 +1,6 @@
 /** One figure in the world. What it does comes from the rules; how it gets from one pose to the next is worked out here. */
 import * as THREE from 'three';
+import type { Look } from '../../meta/characters';
 import { BREATH, CHAINS, MOUNTAIN } from '../../sim/kingSpecials';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
@@ -11,10 +12,13 @@ import { RAISES, type RaiseId } from '../../sim/data/worn';
 import { kitOf } from '../../sim/items';
 import { readyTime } from '../../sim/player';
 import type { Entity, Gear, PlayerState, Slot } from '../../sim/types';
+import { HERO_MODEL_CLASSES } from '../assets';
 import { ELITE_COLORS } from '../config';
 import { type Arms, type Cast, type Glaze, clad } from './cast';
 import { between, entrance } from './entrance';
 import { type Foot, Gait, type Walk } from './gait';
+import { CLOTH_DYE, dye, HeroLook } from './heroLook';
+import type { Skin } from './load';
 import { AT, type Air, type ClothShape, POSE_SIZE, type Pose, Rig, drape, mix } from './rig';
 
 /** Poses in wind-up, blow and recovery, for an ordinary blow and for the other way some have of reaching you. */
@@ -150,6 +154,7 @@ export class Figure {
   private readonly skeleton: THREE.Skeleton;
   private readonly cloths: { mesh: THREE.Mesh; shape: ClothShape; points: Float32Array }[] = [];
   private readonly metals: THREE.MeshStandardMaterial[] = [];
+  private readonly heroLook?: HeroLook;
   private iron: THREE.MeshStandardMaterial | null = null;
   private readonly held: Partial<Record<Slot, Held>> = {};
   private readonly tracks = new Map<string, Track>();
@@ -200,7 +205,8 @@ export class Figure {
   constructor(
     readonly cast: Cast,
     private readonly arms: Arms | null,
-    e: { facing: number; kind?: string; elite?: string | null; champion?: true; raise?: RaiseId },
+    e: { facing: number; kind?: string; elite?: string | null; champion?: true; raise?: RaiseId; look?: Look },
+    studio = false,
   ) {
     this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
@@ -221,7 +227,8 @@ export class Figure {
     upright.rotation.x = -Math.PI / 2;
     upright.scale.setScalar(cast.scale * this.grown);
     for (const b of this.bones) upright.add(b);
-    const own = this.metal(clad(cast.skin, cast.env, this.glaze));
+    const makeMaterial = (skin: Skin) => this.metal(clad(skin, cast.env, this.glaze, studio));
+    const own = makeMaterial(cast.skin);
     const body = new THREE.SkinnedMesh(cast.body, own);
     const low = new THREE.SkinnedMesh(cast.low, shade);
     for (const m of [body, low]) {
@@ -230,9 +237,14 @@ export class Figure {
       upright.add(m);
     }
     body.receiveShadow = true;
+    body.castShadow = studio;
+    low.visible = !studio;
     low.castShadow = true;
+    const hero = cast.head && HERO_MODEL_CLASSES.find(id => id === cast.name);
+    let clothDye: ((colour?: string) => void) | undefined;
     if (cast.cloth) {
-      const wool = this.metal(clad(cast.cloth, cast.env, this.glaze));
+      const wool = makeMaterial(cast.cloth);
+      if (hero) clothDye = dye(wool, CLOTH_DYE, true);
       wool.side = THREE.DoubleSide;
       wool.shadowSide = THREE.DoubleSide;
       cast.cloths.forEach((shape, k) => {
@@ -240,11 +252,16 @@ export class Figure {
         const points = new Float32Array((shape.nu + 1) * (shape.nv + 1) * 3);
         g.setAttribute('position', new THREE.BufferAttribute(points, 3).setUsage(THREE.DynamicDrawUsage));
         const mesh = new THREE.Mesh(g, wool);
+        mesh.name = 'cloth';
         mesh.frustumCulled = false;
         mesh.castShadow = mesh.receiveShadow = true;
         this.bones[cast.bones.indexOf(shape.bone)].add(mesh);
         this.cloths.push({ mesh, shape, points });
       });
+    }
+    if (hero && cast.head) {
+      this.heroLook = new HeroLook(hero, cast.head, this.bones[cast.bones.indexOf('head')], makeMaterial, clothDye);
+      this.heroLook.set(e.look);
     }
     if (cast.name === 'dutchman') this.drag = { x: 0, y: 0 };
     this.group.add(upright);
@@ -882,6 +899,7 @@ export class Figure {
    * One frame on. late: how long ago the rules' last tick was due to be shown in full, so that poses move between ticks as places do.
    */
   update(e: Entity, pos: Where, seconds: number, dt: number, late = 0): void {
+    if (e.kind === 'player') this.heroLook?.set(e.look);
     const t = Math.max(0, e.actionTime - late);
     const { cast, want, shown, gap } = this;
     const was = this.clip;
@@ -1183,6 +1201,7 @@ export class Figure {
 
   dispose(): void {
     this.group.removeFromParent();
+    this.heroLook?.dispose();
     for (const m of this.metals) m.dispose();
     for (const c of this.cloths) c.mesh.geometry.dispose();
     this.bow?.line.geometry.dispose();

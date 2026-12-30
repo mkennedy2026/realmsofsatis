@@ -180,7 +180,7 @@ export class Room {
     }
   }
 
-  /** Always build gear, use credit, and skills from the host's record, never from the loadout message. */
+  /** Always build gear, use credit, skills and appearance from the host's record, never from the loadout message. */
   private kit(seat: Seat): { brought: ReturnType<typeof gearFor>; unlocked: Unlocked } {
     const all = this.book.of(seat.token);
     // A hero's class is for good, whatever the browser says of it.
@@ -193,7 +193,7 @@ export class Room {
     const { xp, learned, ability } = c;
     seat.worn = runWear(c);
     const unlocks = account ? { known: boonsOf(account), perks: perksOf(account) } : seat.loadout.unlocked;
-    return { brought: gearFor(profile, c.classId, c.arms!), unlocked: { ...unlocks, xp, skills: { learned, ability }, worn: wornOf(c) } };
+    return { brought: gearFor(profile, c.classId, c.arms!), unlocked: { ...unlocks, xp, skills: { learned, ability }, worn: wornOf(c), look: c.look } };
   }
 
   private playerOf(seat: Seat): PlayerState | undefined {

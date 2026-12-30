@@ -3,6 +3,7 @@
  * network: give it everyone's input once per tick and it moves the world on.
  * A multiplayer server would run exactly this.
  */
+import { cleanLook, type Look } from '../meta/characters';
 import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, raiseOf, updateServant } from './servants';
 import { slideFromKnockback, stagger } from './actor';
 import { miracleTarget, partyHealth, partyMight, placeStone, raiseByPrayer, raiseFallen } from './revive';
@@ -77,6 +78,8 @@ export interface Unlocked {
   skills?: Partial<Build>;
   /** Suit, raise and marks. Without it, what everyone begins with. */
   worn?: Worn;
+  /** Appearance from the selected character record. */
+  look?: Look;
 }
 
 export class Simulation {
@@ -245,7 +248,7 @@ export class Simulation {
    * pass muster is left at the door. The last argument is the rest of what they have: the boons they may be offered,
    * if not all of them, comforts from the camp, what they have learned and what they wear.
    */
-  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [], xp = 0, skills = {}, worn: wanted }: Unlocked = {}): PlayerState {
+  addPlayer(playerId: PlayerId, classId: ClassId = 'knight', brought: Partial<Record<Slot, unknown>> = {}, { known = BOON_IDS, perks = [], xp = 0, skills = {}, worn: wanted, look }: Unlocked = {}): PlayerState {
     if (this.state.players.some((p) => p.playerId === playerId)) throw new Error(`Player ${playerId} already joined`);
     const gear = outfit(classId, brought);
     const { learned, ability } = cleanBuild(classId, xp, skills);
@@ -259,6 +262,7 @@ export class Simulation {
       kind: 'player',
       playerId,
       classId,
+      look: cleanLook(look, classId),
       stamina: cls.maxStamina,
       maxStamina: cls.maxStamina,
       staminaDelay: 0,

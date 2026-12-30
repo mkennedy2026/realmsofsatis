@@ -1,12 +1,14 @@
 /** What a party sees besides: everyone's likeness and health, who you are watching, and a companion being raised. */
+import { defaultLook, LOOK_KEYS, type Look } from '../../meta/characters';
 import { choices } from '../../sim/data/arms';
 import { CLASS_IDS } from '../../sim/data/classes';
 import { RITE_TIME } from '../../sim/revive';
-import type { PlayerState } from '../../sim/types';
-import { ASSETS, assetName } from '../assets';
+import type { ClassId, PlayerState } from '../../sim/types';
+import { ASSETS, HERO_MODEL_CLASSES, assetName } from '../assets';
 import type { Member } from '../../net/protocol';
 import type { Game } from '../game';
 import { type Pen, Words } from './pen';
+import { heroPortrait } from '../world/heroPortrait';
 
 interface Spot {
   x: number;
@@ -18,8 +20,15 @@ interface Spot {
 
 const inside = (s: Spot, x: number, y: number): boolean => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
 
+interface Bust {
+  classId: ClassId;
+  look?: Look;
+  image?: HTMLImageElement;
+}
+
 export class PartyView {
   private readonly sheet = new Image();
+  private readonly busts = new Map<PlayerState['id'], Bust>();
   /** Words kept between frames, by what they are for. */
   private readonly words = new Map<string, Words>();
   /** What on the screen answers to a tap, as last drawn. */
@@ -57,8 +66,33 @@ export class PartyView {
     return this.memberOf(p)?.name ?? '';
   }
 
-  /** The likeness, cut from the same picture the menus use: the figure, then the weapon and what is in the other hand. */
+  private playerBust(p: PlayerState): HTMLImageElement | undefined {
+    if (!HERO_MODEL_CLASSES.includes(p.classId)) return;
+    const { look, classId } = p;
+    const previous = this.busts.get(p.id);
+    if (previous?.classId === classId && (look ? previous.look && LOOK_KEYS.every((k) => previous.look![k] === look[k]) : !previous.look)) return previous.image;
+
+    const bust: Bust = { classId, look: look && { ...look } };
+    this.busts.set(p.id, bust);
+    // Render once for this snapshot, not once per frame. A failed render leaves the sprite in place.
+    void heroPortrait(classId, bust.look ?? defaultLook(classId)).then((src) => {
+      if (!src || this.busts.get(p.id) !== bust) return;
+      const image = new Image();
+      image.src = src;
+      bust.image = image;
+    }, () => {});
+  }
+
+  /** The assembled model bust or, while it loads, figure and equipment cut from the old sheet. */
   private face(p: PlayerState, x: number, y: number, w: number, h: number): void {
+    const bust = this.playerBust(p);
+    if (bust?.complete && bust.naturalWidth) {
+      const { naturalWidth: cw, naturalHeight: ch } = bust;
+      const sw = Math.min(cw, ch * w / h);
+      const sh = Math.min(ch, cw * h / w);
+      this.ctx.drawImage(bust, (cw - sw) / 2, 0, sw, sh, x, y, w, h);
+      return;
+    }
     if (!this.sheet.complete || !this.sheet.naturalWidth) return;
     const [weapons, offhands] = [choices(p.classId, 'weapon'), choices(p.classId, 'offhand')];
     const rows = [0, 1 + weapons.indexOf(p.gear.weapon.base), 1 + weapons.length + offhands.indexOf(p.gear.offhand.base)];
@@ -70,6 +104,7 @@ export class PartyView {
   row(x: number, y: number, wide: number, u: number): number {
     this.spots = [];
     const { players } = this.world.session.state;
+    for (const id of this.busts.keys()) if (!players.some((p) => p.id === id)) this.busts.delete(id);
     const me = this.world.me();
     const watched = this.world.watchedPlayer();
     const step = Math.min(46 * u, (wide + 4 * u) / 5);

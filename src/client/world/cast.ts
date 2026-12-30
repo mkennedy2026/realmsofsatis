@@ -1,6 +1,7 @@
 /** The figures as they were made: their shapes, what they are clad in, their poses, and what they can hold. Each is fetched once. */
 import * as THREE from 'three';
 import type { ClassId, EnemyTypeId } from '../../sim/types';
+import { HERO_MODEL_CLASSES } from '../assets';
 import type { Walk } from './gait';
 import { type Model, type Skin, model, skin } from './load';
 import { AT, type ClothShape, type Pose, type Raw, type RigShape, toPose } from './rig';
@@ -31,6 +32,7 @@ export interface Cast {
   body: THREE.BufferGeometry;
   low: THREE.BufferGeometry;
   skin: Skin;
+  head?: HeroHead;
   cloth: Skin | null;
   /** The weave of each cloth; its points are worked out anew all the time. */
   weave: THREE.BufferGeometry[];
@@ -47,6 +49,11 @@ export interface Cast {
   /** What part of its weapon cuts the air, along the bone that holds it. */
   edge: [number, number];
   env: THREE.Texture;
+}
+
+export interface HeroHead {
+  model: Model<unknown>;
+  skin: Skin;
 }
 
 /** What someone wears down in the fight, and what they shine with: shared by a figure and all it holds. */
@@ -67,8 +74,9 @@ const RIM = /* glsl */ `
 	{ float rim = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ); totalEmissiveRadiance += aura * ( rim * rim * rim ); }`;
 
 /** Skin, steel or wool, as it was painted. */
-export function clad(s: Skin, env: THREE.Texture, g: Glaze): THREE.MeshStandardMaterial {
-  return lit(new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughnessMap: s.detail, metalnessMap: s.detail, roughness: 1, metalness: 1, envMap: env, envMapIntensity: 1.5 }), {
+export function clad(s: Skin, env: THREE.Texture, g: Glaze, studio = false): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughnessMap: s.detail, metalnessMap: s.detail, roughness: 1, metalness: 1, envMap: env, envMapIntensity: studio ? 0.75 : 1.5 });
+  return studio ? material : lit(material, {
     off: 0.13,
     glows: true,
     shines: true,
@@ -103,14 +111,19 @@ function endOf(g: THREE.BufferGeometry, bone: number): number {
   return far;
 }
 
-async function load(name: CastId, env: THREE.Texture): Promise<Cast> {
+/** Portraits use the same packed assets, but must not register their studio environment in the world. */
+export async function loadCast(name: CastId, env: THREE.Texture): Promise<Cast> {
+  const enabled = HERO_MODEL_CLASSES.some(id => id === name);
+  const head = enabled
+    ? model(`${name}_head`).then(async model => ({ model, skin: await skin(`${name}_head`, { sharp: 8 }) })).catch(() => undefined)
+    : undefined;
   const m = await model<Meta>(name);
-  const [own, cloth] = await Promise.all([skin(name, { sharp: 8 }), m.meta.cloth?.length ? skin(`${name}_cloth`) : null]);
-  return assemble(name, m, own, cloth, env);
+  const [own, cloth, topper] = await Promise.all([skin(name, { sharp: 8 }), m.meta.cloth?.length ? skin(`${name}_cloth`) : null, head]);
+  return assemble(name, m, own, cloth, env, topper);
 }
 
 /** A figure from what was fetched for it. */
-export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | null, env: THREE.Texture): Cast {
+export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | null, env: THREE.Texture, head?: HeroHead): Cast {
   const { meta } = m;
   const cloths = meta.cloth ?? [];
   const poses = (ps: (Raw | number)[]) => ps.filter((p): p is Raw => typeof p !== 'number').map((p) => toPose(p, meta.base));
@@ -135,11 +148,24 @@ export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | 
   });
   const body = m.geometry('body');
   const tip = body.attributes.skinIndex ? endOf(body, meta.bones.indexOf('weapon')) : 0;
+  const at = meta.bones.indexOf('head');
+  // These are rigid, bone-local parts. Verify their indices before attaching directly to the named joint.
+  if (head && at >= 0 && head.model.parts.face && head.model.parts.eyes) {
+    for (const part of Object.keys(head.model.parts)) {
+      const g = head.model.geometry(part);
+      const index = g.attributes.skinIndex;
+      if (!index || index.count !== g.attributes.position.count) throw new Error(`${name}_head: ${part} has no bone indices`);
+      for (let i = 0; i < index.count; i++) {
+        if (index.getX(i) !== at) throw new Error(`${name}_head: ${part} is not bound to the existing head bone (${at})`);
+      }
+    }
+  } else head = undefined;
   return {
     name,
     body,
     low: m.geometry('low'),
     skin: own,
+    head,
     cloth,
     weave,
     bones: meta.bones,
@@ -162,7 +188,7 @@ const here = new Map<CastId, Cast>();
 export function cast(name: CastId, env: THREE.Texture): Promise<Cast> {
   let p = casts.get(name);
   if (!p) {
-    p = load(name, env).then((c) => {
+    p = loadCast(name, env).then((c) => {
       here.set(name, c);
       return c;
     });

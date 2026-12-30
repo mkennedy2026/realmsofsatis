@@ -6,6 +6,12 @@ Five classes, one drowned keep in a black pine wood, and everything in it trying
 See [CHANGELOG.md](CHANGELOG.md) for what is in this release and
 [ROADMAP.md](ROADMAP.md) for the way to online co-op.
 
+## Hero portraits and appearance
+
+New heroes use their class sculpt by default. Select Original to restore its hair, beard or dyes. Saved heroes keep their previous choices. The host supplies the selected appearance to the party.
+
+Heads adapt [Infinite, 3D Head Scan by Lee Perry-Smith](https://www.triplegangers.com/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via [Three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith). Changes include facial structure, skin, eyelids, eye globes, hair, retopology and texture baking.
+
 ## Play
 
 | Action | Keys |

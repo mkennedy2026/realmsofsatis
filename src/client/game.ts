@@ -15,7 +15,7 @@ import { type Mood, Sound } from './audio/sound';
 import { Hud } from './hud/hud';
 import { Controls } from './input/controls';
 import type { Homecoming } from './menu/menu';
-import { change, depart, progress, startingGear, unlocked, who } from './progress';
+import { change, depart, localKit, progress, startingGear, unlocked, who } from './progress';
 import { saveSettings, settings } from './settings';
 import type { CastId } from './world/cast';
 import { dropsIn } from './world/figure';
@@ -59,7 +59,7 @@ export class Game {
     /** Set when the game is being played on a host program. */
     readonly online?: OnlineSession,
   ) {
-    this.session = online ?? new LocalSession(playableRealm(new URLSearchParams(location.search).get('realm')), settings.classId, startingGear(settings.classId), unlocked());
+    this.session = online ?? new LocalSession(playableRealm(new URLSearchParams(location.search).get('realm')), settings.classId, startingGear(settings.classId), localKit());
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
@@ -276,7 +276,7 @@ export class Game {
       return;
     }
     if (begun(this.session.state)) return;
-    this.session.refit(settings.classId, depart(settings.classId), unlocked());
+    this.session.refit(settings.classId, depart(settings.classId), localKit());
     this.knew = xpOf(progress.characters, who());
     this.show();
   }
@@ -284,7 +284,7 @@ export class Game {
   private async begin(gear: Gear): Promise<void> {
     this.paused = false;
     this.knew = xpOf(progress.characters, who());
-    this.session.restart(settings.difficulty, settings.classId, gear, unlocked());
+    this.session.restart(settings.difficulty, settings.classId, gear, localKit());
     await this.enter();
   }
 

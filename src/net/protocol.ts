@@ -21,7 +21,8 @@ export interface Loadout {
   /** Which of their heroes. Without it, the class's own old record. */
   hero?: string;
   brought?: Partial<Gear>;
-  unlocked?: Unlocked;
+  /** Appearance comes from the host's record for the selected hero, not this message. */
+  unlocked?: Omit<Unlocked, 'look'>;
 }
 
 export type ToHost =
