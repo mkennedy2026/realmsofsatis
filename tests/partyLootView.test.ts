@@ -5,6 +5,22 @@ import type { Marks } from '../src/client/world/marks';
 import { Hud } from '../src/client/hud/hud';
 import { arena } from './arena';
 
+it('animates alternate bars before the party entrance', () => {
+  const s = arena({ locks: true, foes: [['bandit', 24, 10]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+  const other = s.sim.addPlayer('p2');
+  const bars = s.d.barriers.map(({ id }) => ({ id, roomId: s.room, down: 0, falling: 0, mesh: { visible: false, position: { y: 0 } }, dye: { thin: { value: 0 } } }));
+  const animate = () => Reflect.get(Fixtures.prototype, 'moveBars').call({ bars }, s.sim.state, 0.3);
+
+  s.step(0.1);
+  animate();
+  expect(bars.map((b) => b.mesh.visible)).toEqual([false, true]);
+
+  Object.assign(other, { x: 18, y: 8 });
+  s.step(0.1);
+  animate();
+  expect(bars.map((b) => b.mesh.visible)).toEqual([true, true]);
+});
+
 it('shows personal coin gains only to their recipient, and shared gains to the party', () => {
   const me = { id: 2, action: 'idle' };
   const hud = { world: { session: {}, me: () => me }, float: vi.fn() };

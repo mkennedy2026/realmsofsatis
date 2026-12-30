@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RISE_TIME } from '../../sim/ai';
 import { attackOf, attackPhase, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
+import { LOOKS, type Look } from '../../meta/characters';
 import { ENEMIES } from '../../sim/data/enemies';
 import { SKILLS, type AbilityKind } from '../../sim/data/skills';
 import type { Dungeon } from '../../sim/dungeon/types';
@@ -93,6 +94,8 @@ export class WorldView {
   private field: Field | null = null;
   private dungeon: Dungeon | null = null;
   private readonly figures = new Map<number, ActorFigure>();
+  private localPlayerId: number | null = null;
+  private playerLook: Look | undefined;
   private seconds = 0;
   private readonly traders: { figure: Figure; pack: THREE.Object3D | null; x: number; y: number }[] = [];
   /** Lamps lit since the level was put up. */
@@ -100,6 +103,10 @@ export class WorldView {
 
   constructor(canvas: HTMLCanvasElement) {
     this.stage = new Stage(canvas);
+  }
+
+  setPlayerLook(look: Look | undefined): void {
+    this.playerLook = look;
   }
 
   /** Everything but the figures. */
@@ -236,7 +243,8 @@ export class WorldView {
       if (this.beast) made = new MimicFigure(this.beast.model, this.beast.skin, this.stage.env, e as EnemyState);
     } else {
       const c = present(name);
-      if (c) made = c.joints ? new DepthsFigure(c, e as EnemyState) : new Figure(c, this.arms, e);
+      const tone = e.kind === 'player' && e.id === this.localPlayerId && this.playerLook ? LOOKS.skin[this.playerLook.skin] : undefined;
+      if (c) made = c.joints ? new DepthsFigure(c, e as EnemyState) : new Figure(c, this.arms, e, tone);
     }
     if (!made) return null;
     this.stage.scene.add(made.group);
@@ -247,6 +255,7 @@ export class WorldView {
   update(m: Moment, dt: number): void {
     const { stage, effects, marks, over, level } = this;
     const { state, me } = m;
+    this.localPlayerId = me.id;
     this.seconds += dt;
     const { seconds } = this;
     const eye = m.at(m.watched ?? me);
@@ -481,7 +490,7 @@ export class WorldView {
       case 'locked':
         effects.after(0.22, () => {
           for (const b of this.dungeon!.barriers) {
-            if (b.kind !== 'bars' || b.roomId !== ev.roomId) continue;
+            if (b.kind !== 'bars' || b.roomId !== ev.roomId || (ev.barrierIds && !ev.barrierIds.includes(b.id))) continue;
             for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) effects.thud(x + 0.5, y + 0.5, 6);
           }
           stage.jolt(0.55);

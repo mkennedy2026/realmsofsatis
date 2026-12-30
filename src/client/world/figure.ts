@@ -197,6 +197,7 @@ export class Figure {
     readonly cast: Cast,
     private readonly arms: Arms | null,
     e: { facing: number; kind?: string; elite?: string | null; champion?: true },
+    skinTone?: string,
   ) {
     this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
@@ -217,6 +218,7 @@ export class Figure {
     upright.scale.setScalar(cast.scale * this.grown);
     for (const b of this.bones) upright.add(b);
     const own = this.metal(clad(cast.skin, cast.env, this.glaze));
+    if (skinTone) own.color.set(skinTone);
     const body = new THREE.SkinnedMesh(cast.body, own);
     const low = new THREE.SkinnedMesh(cast.low, shade);
     for (const m of [body, low]) {

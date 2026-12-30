@@ -12,7 +12,7 @@ import { decide, owe, settle } from './offers';
 import { HANDLED, handle, soundNear } from './puzzles';
 import { GIRTH, clearRelics, leaveRelic, thingNear, useThing } from './things';
 import { isValve, pullValve } from './valves';
-import type { Chest, Drop, EnemyState, EnemyTypeId, PlayerInput, PlayerState, SimEvent, Thing, WorldState } from './types';
+import type { Chest, Drop, EnemyState, EnemyTypeId, PlayerInput, PlayerState, RoomState, SimEvent, Thing, WorldState } from './types';
 
 /** Pieces the captain's key was broken into. */
 export const FRAGMENTS = 3;
@@ -81,12 +81,17 @@ export function explored(state: WorldState, d: Dungeon): { found: number; all: n
   return { found: known.filter((r) => r.entered).length, all: known.length };
 }
 
+/** The same per-door rule drives collision and the rendered bars. */
+export function barsDown(room: RoomState, id: number): boolean {
+  return room.locked && (!room.admitting || id !== room.entranceDoor);
+}
+
 /** Tells the map which doors stand and where the chests are. Call it whenever either changes. */
 export function updateOpenings(state: WorldState, map: CollisionMap): void {
   const { width, barriers } = map.dungeon;
   const closed: number[] = [];
   for (const b of barriers) {
-    if (b.kind === 'bars' ? !state.rooms[b.roomId!].locked : state.opened.includes(b.id)) continue;
+    if (b.kind === 'bars' ? !barsDown(state.rooms[b.roomId!], b.id) : state.opened.includes(b.id)) continue;
     for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) closed.push(y * width + x);
   }
   for (const t of state.things) if (t.kind === 'block') closed.push(Math.floor(t.y) * width + Math.floor(t.x));

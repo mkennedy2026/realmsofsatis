@@ -19,7 +19,7 @@ import { DEEPER, ELITES, ELITE_SIZE } from './data/hazards';
 import { PERK_IDS, REROLLS, type PerkId } from './data/perks';
 import { DIFFICULTIES, type DifficultyId } from './data/difficulty';
 import { furnish } from './dungeon/furnish';
-import type { Dungeon, EnemySpawn } from './dungeon/types';
+import type { Dungeon, EnemySpawn, Room } from './dungeon/types';
 import { learn } from './experience';
 import { enter, leaveSpoils, mindBag } from './gear';
 import { along, earthbreak, runGround } from './ground';
@@ -125,7 +125,7 @@ export class Simulation {
       stonePlaced: false,
       read: [],
       exitOpen: false,
-      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false, shut: false, introduced: false })),
+      rooms: dungeon.rooms.map((r) => ({ id: r.id, entered: false, cleared: false, locked: false, sprung: false, admitting: false, entranceDoor: null, shut: false, introduced: false })),
     };
     for (const b of dungeon.barriers) if (b.kind === 'bars' && !dungeon.forks.some((f) => f.includes(b.roomId!))) this.barred.add(b.roomId!);
     this.hall = dungeon.exit ? (dungeon.rooms.find((r) => inRoom(r, dungeon.exit!.x, dungeon.exit!.y))?.id ?? -1) : -1;
@@ -402,9 +402,16 @@ export class Simulation {
     for (const p of s.players) drift.set(p.id, { x: (p.x - before.get(p.id)!.x) / dt, y: (p.y - before.get(p.id)!.y) / dt });
     runIntros(s, this.dungeon, events, dt);
     const ai: AiContext = { state: s, map: this.map, nav: this.nav, events, dt, drift, raise };
+    const admitting = s.rooms.filter((r) => r.admitting).map((r) => this.dungeon.rooms[r.id]);
+    const guarded = new Map<EnemyState, { room: Room; x: number; y: number }>();
     const wards = s.enemies.filter((e) => e.elite === 'warding' && e.action !== 'dead' && !hidden(e));
     for (const e of s.enemies) e.warded = wards.some((w) => w !== e && w.roomId === e.roomId && !e.elite && dist(w.x, w.y, e.x, e.y) < WARD);
-    for (const e of [...s.enemies]) updateEnemy(e, ai);
+    for (const e of [...s.enemies]) {
+      const room = e.action !== 'dead' && admitting.find((r) => inRoom(r, e.x, e.y));
+      if (room) guarded.set(e, { room, x: e.x, y: e.y });
+      updateEnemy(e, room ? { ...ai, bounds: room } : ai);
+    }
+    this.holdAdmittingFoes(guarded);
     for (const e of s.servants) updateServant(e, ai);
     s.servants = s.servants.filter(lingering);
     runPuzzles({ ...loot, dt, heading, raise });
@@ -414,6 +421,7 @@ export class Simulation {
     const living = everyone.filter((a) => a.action !== 'dead');
     for (const a of everyone) slideFromKnockback(a, this.map, dt);
     this.separate(living);
+    this.holdAdmittingFoes(guarded);
     this.resolveSwings(living, events, loot);
     this.resolveSkills(living, events, { state: s, map: this.map, events, dt });
     runAbilities({
@@ -423,6 +431,7 @@ export class Simulation {
       bind: (p) => this.bind(p, events),
     });
     runTraps(s, this.map, living, events);
+    this.holdAdmittingFoes(guarded);
     this.dropShells(living, dt, events, loot);
     runGround(s, this.map, living, events, dt);
     const powers: PowerContext = { state: s, map: this.map, events, dt };
@@ -451,6 +460,25 @@ export class Simulation {
     gatherPhials(s, events);
     learn(s, this.dungeon, events);
     return events;
+  }
+
+  /** Raised bars let players walk in, but foes already inside cannot chase or be pushed out. */
+  private holdAdmittingFoes(guarded: Map<EnemyState, { room: Room; x: number; y: number }>): void {
+    for (const [e, last] of guarded) {
+      if (e.action === 'dead') continue;
+      const { room, x, y } = last;
+      const r = e.radius;
+      if (!inRoom(room, e.x, e.y, r)) {
+        const nx = clamp(e.x, room.x0 + r, room.x1 + 1 - r);
+        const ny = clamp(e.y, room.y0 + r, room.y1 + 1 - r);
+        // Keep movement along the threshold unless that would put the foe in a wall or a prop.
+        if (this.map.isFree(nx, ny, r)) [e.x, e.y] = [nx, ny];
+        else [e.x, e.y] = [x, y];
+        if (dist(e.x, e.y, x, y) < 1e-6) e.moving = false;
+      }
+      last.x = e.x;
+      last.y = e.y;
+    }
   }
 
   /** Someone comes up out of the floor in the middle of a fight. */
@@ -927,29 +955,61 @@ export class Simulation {
     }
   }
 
-  /** Bars come down behind whoever walks well into a room that locks, and stay down while there is anyone to fight and anyone to fight them. */
+  /** Bars come down behind whoever walks well into a room that locks; first admit the living party, then hold the fight. */
   private mindBars(room: RoomState, events: SimEvent[]): void {
     const s = this.state;
     const rect = this.dungeon.rooms[room.id];
-    const guests = s.players.filter((p) => p.action !== 'dead' && inRoom(rect, p.x, p.y));
+    const living = s.players.filter((p) => p.action !== 'dead');
+    const guests = living.filter((p) => inRoom(rect, p.x, p.y));
     const hosts = s.enemies.filter((e) => e.roomId === room.id && e.action !== 'dead');
+    const ready = () => {
+      const entrance = this.dungeon.barriers.find((b) => b.id === room.entranceDoor);
+      return guests.length === living.length && (!entrance || guests.every((p) => distanceTo(entrance, p.x, p.y) >= p.radius));
+    };
     if (room.locked) {
-      if (guests.length && hosts.some((e) => inRoom(rect, e.x, e.y, -0.5))) return;
+      // If every survivor retreats during admission, they can still return through the raised entrance.
+      const contested = room.admitting
+        ? living.length > 0 && hosts.length > 0
+        : guests.length > 0 && hosts.some((e) => inRoom(rect, e.x, e.y, -0.5));
+      if (contested) {
+        if (room.admitting && ready()) {
+          const id = room.entranceDoor;
+          room.admitting = false;
+          room.entranceDoor = null;
+          updateOpenings(s, this.map);
+          for (const a of [...s.players, ...s.enemies]) if (a.action !== 'dead') this.map.pushOut(a);
+          if (id !== null) events.push({ type: 'locked', roomId: room.id, barrierIds: [id] });
+        }
+        return;
+      }
       room.locked = false;
-      // If everyone who was in there is dead, it can happen again to whoever comes for them.
-      room.sprung = guests.length > 0;
+      room.admitting = false;
+      room.entranceDoor = null;
+      // A cleared fight stays open, even if the last foe was killed from outside.
+      room.sprung = hosts.length === 0 || guests.length > 0;
       updateOpenings(s, this.map);
       events.push({ type: 'unlocked', roomId: room.id });
       return;
     }
-    if (room.sprung || !hosts.length) return;
+    if (room.sprung || !hosts.length || !guests.length) {
+      room.entranceDoor = null;
+      return;
+    }
     const doors = this.dungeon.barriers.filter((b) => b.kind === 'bars' && b.roomId === room.id);
+    // Remember the door before the first entrant walks far enough in to spring the bars.
+    const [first] = guests;
+    room.entranceDoor ??= doors.sort((a, b) => distanceTo(a, first.x, first.y) - distanceTo(b, first.x, first.y))[0]?.id ?? null;
     if (!guests.some((p) => doors.every((b) => distanceTo(b, p.x, p.y) > CLEAR_OF_BARS))) return;
     room.locked = true;
+    room.admitting = !ready();
+    if (!room.admitting) room.entranceDoor = null;
     updateOpenings(s, this.map);
-    // Nobody is left standing in the doorway.
+    // Nobody is left standing in the doorway; the entrance stays passable during admission.
     for (const a of [...s.players, ...s.enemies]) if (a.action !== 'dead') this.map.pushOut(a);
-    events.push({ type: 'locked', roomId: room.id });
+    if (room.admitting) {
+      const barrierIds = doors.filter((b) => b.id !== room.entranceDoor).map((b) => b.id);
+      if (barrierIds.length) events.push({ type: 'locked', roomId: room.id, barrierIds, admitting: true });
+    } else events.push({ type: 'locked', roomId: room.id });
   }
 
   private rally(mends: number, events: SimEvent[]): void {

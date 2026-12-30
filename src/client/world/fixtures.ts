@@ -4,6 +4,7 @@ import { anchorAt, attackOf } from '../../sim/combat';
 import { RARITY_IDS } from '../../sim/data/arms';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import { type Barrier, type Dungeon, Tile, inSecret } from '../../sim/dungeon/types';
+import { barsDown } from '../../sim/loot';
 import { bladeAt, machineryOf, spikesAt } from '../../sim/traps';
 import type { Chest, ClassId, Drop, Entity, WorldState } from '../../sim/types';
 import { RARITY_COLORS } from '../config';
@@ -55,6 +56,7 @@ interface Box {
   open: number;
 }
 interface Bars {
+  id: number;
   roomId: number;
   mesh: THREE.InstancedMesh;
   dye: Dyed;
@@ -243,12 +245,12 @@ export class Fixtures {
     slots.computeBoundingSphere();
     mesh.visible = false;
     this.group.add(mesh, slots);
-    this.bars.push({ roomId: b.roomId!, mesh, dye, down: 0, falling: 0 });
+    this.bars.push({ id: b.id, roomId: b.roomId!, mesh, dye, down: 0, falling: 0 });
   }
 
   private moveBars(state: WorldState, dt: number): void {
     for (const b of this.bars) {
-      const { locked } = state.rooms[b.roomId];
+      const locked = barsDown(state.rooms[b.roomId], b.id);
       if (b.down === (locked ? 1 : 0)) continue;
       if (locked) {
         b.falling += dt / FALL;

@@ -1,6 +1,6 @@
 /** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
 import { playableRealm } from '../sim/dungeon/levels';
-import { xpOf } from '../meta/characters';
+import { keyOf, xpOf } from '../meta/characters';
 import { carry, finish, settle } from '../meta/profile';
 import type { OnlineSession } from '../net/online';
 import { LocalSession, type Session } from '../net/session';
@@ -60,6 +60,7 @@ export class Game {
     readonly online?: OnlineSession,
   ) {
     this.session = online ?? new LocalSession(playableRealm(new URLSearchParams(location.search).get('realm')), settings.classId, startingGear(settings.classId), unlocked());
+    this.view.setPlayerLook(progress.characters.find((c) => keyOf(c) === who())?.look);
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.0 (2026-12-30)
+
+- Heroes: create and manage a roster of persistent characters, customize their look, and build class-specific progression with tier choices and equipped abilities.
+- Hosted play saves hero progression and loadouts; XP display and Champion summon scaling are improved.
+- Gate rooms in multiplayer now keep the first entrant's doorway open while alternate exits seal, then close the entrance after all living players enter.
+
 ## 1.16.0 (2026-12-29)
 
 - Hits throw what they strike: bone, blood, sparks, stone, crystal or wood, and a staff throws magic. A new Particles setting says how much.

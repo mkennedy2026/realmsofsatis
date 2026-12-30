@@ -484,6 +484,10 @@ export interface RoomState {
   locked: boolean;
   /** The bars have been down before, and do not come down again. */
   sprung: boolean;
+  /** Alternate exits are barred while the party is still entering. */
+  admitting: boolean;
+  /** The first entrant's door, which stays raised until the party is inside. */
+  entranceDoor: number | null;
   /** One of two vaults, and the other has been chosen. */
   shut: boolean;
   /** Its boss has made his entrance, and does not make it again. */
@@ -591,7 +595,8 @@ export type SimEvent =
   /** Someone has picked a flask up off the floor. */
   | { type: 'flask'; actorId: number; x: number; y: number }
   /** The bars come down, and go up again. */
-  | { type: 'locked' | 'unlocked'; roomId: number }
+  | { type: 'locked'; roomId: number; barrierIds?: number[]; admitting?: true }
+  | { type: 'unlocked'; roomId: number }
   /** The last room anyone could find has been found. */
   | { type: 'explored' }
   | { type: 'rise'; actorId: number; x: number; y: number }
