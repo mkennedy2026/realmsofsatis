@@ -2,7 +2,7 @@
 import type { ClassId } from '../sim/types';
 
 /** Only classes with approved, separately baked heads use the new presentation. */
-export const HERO_MODEL_CLASSES: readonly ClassId[] = ['knight', 'mage', 'warlock', 'paladin'];
+export const HERO_MODEL_CLASSES: readonly ClassId[] = ['knight', 'mage', 'warlock', 'paladin', 'archer'];
 
 declare const __STAMPED__: Record<string, string> | undefined;
 
