@@ -18,6 +18,8 @@ export interface AiContext {
   nav: Nav;
   events: SimEvent[];
   dt: number;
+  /** A raised party entrance is not a way out for foes already inside. */
+  bounds?: Room;
   /** Which way each player is going, and how fast, metres per second. */
   drift: ReadonlyMap<number, Vec>;
   /** Brings one more foe up out of the ground. */

@@ -9,7 +9,7 @@ import type { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { heldShut, inReach, placeChests, updateOpenings } from '../src/sim/loot';
 import { CONSOLATION } from '../src/sim/offers';
 import { stock } from '../src/sim/things';
-import type { EnemyState } from '../src/sim/types';
+import { NO_INPUT, type EnemyState } from '../src/sim/types';
 import { arena, count, only, type Foe, type Setting } from './arena';
 
 const EAST = 0;
@@ -478,6 +478,94 @@ describe('the lesser bosses', () => {
 });
 
 describe('a den', () => {
+  it('keeps the first player’s entrance open until the whole living party is inside', () => {
+    const s = arena({ locks: true, foes: [['bandit', 24, 10]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+    const other = Object.assign(s.sim.addPlayer('p2'), { x: 18, y: 23 });
+    Object.assign(s.me, { x: 18, y: 17 });
+    expect(only(s.step(0.1), 'locked')).toEqual([{ type: 'locked', roomId: s.room, barrierIds: [s.d.barriers[1].id], admitting: true }]);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: true, admitting: true });
+    expect(s.sim.map.isOpen(17, 21)).toBe(true);
+    expect(s.sim.map.isOpen(6, 13)).toBe(false);
+
+    const events = [];
+    for (let i = 0; i < 120 && s.sim.map.isOpen(17, 21); ++i) {
+      events.push(...s.sim.step({ p2: { ...NO_INPUT, moveY: -1 } }));
+    }
+    expect(other.y + other.radius).toBeLessThanOrEqual(21);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: true, admitting: false });
+    expect(s.sim.map.isOpen(17, 21)).toBe(false);
+    expect(only(events, 'locked')).toEqual([{ type: 'locked', roomId: s.room, barrierIds: [s.d.barriers[0].id] }]);
+  });
+
+  it('raises alternate bars if the room is cleared before the others arrive', () => {
+    const s = arena({ locks: true, foes: [['bandit', 24, 10]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+    s.sim.addPlayer('p2');
+    s.step(0.1);
+    expect(s.sim.map.isOpen(6, 13)).toBe(false);
+
+    kill(s, s.foes[0]);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ cleared: true, locked: false, admitting: false });
+    expect(s.sim.map.isOpen(6, 13)).toBe(true);
+  });
+
+  it('keeps alternate bars down when the first entrant retreats and closes the entrance on re-entry', () => {
+    const s = arena({ locks: true, foes: [['bandit', 24, 10]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+    const other = Object.assign(s.sim.addPlayer('p2'), { x: 17, y: 23 });
+    Object.assign(s.me, { x: 18, y: 17 });
+    s.step(0.1);
+    expect(s.sim.map.isOpen(6, 13)).toBe(false);
+
+    const retreat = s.step(1.4, { moveY: 1 });
+    expect(s.me.y - s.me.radius).toBeGreaterThan(21);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: true, admitting: true, cleared: false, sprung: false });
+    expect(s.sim.map.isOpen(17, 21)).toBe(true);
+    expect(s.sim.map.isOpen(6, 13)).toBe(false);
+    expect(count(retreat, 'unlocked')).toBe(0);
+    expect(count(retreat, 'roomCleared')).toBe(0);
+
+    const admission = [];
+    for (let i = 0; i < 180 && s.sim.map.isOpen(17, 21); ++i) {
+      admission.push(...s.sim.step({ p1: { ...NO_INPUT, moveY: -1 }, p2: { ...NO_INPUT, moveY: -1 } }));
+    }
+    expect(other.y + other.radius).toBeLessThanOrEqual(21);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: true, admitting: false, cleared: false });
+    expect(s.sim.map.isOpen(17, 21)).toBe(false);
+    expect(only(admission, 'locked')).toEqual([{ type: 'locked', roomId: s.room, barrierIds: [s.d.barriers[0].id] }]);
+
+    const cleared = kill(s, s.foes[0]);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: false, admitting: false, cleared: true, sprung: true });
+    expect(s.sim.map.isOpen(17, 21)).toBe(true);
+    expect(s.sim.map.isOpen(6, 13)).toBe(true);
+    expect(count(cleared, 'unlocked')).toBe(1);
+    expect(count(cleared, 'roomCleared')).toBe(1);
+  });
+
+  it('raises the bars when the last foe dies while all survivors are outside during admission', () => {
+    const s = arena({ locks: true, foes: [['bandit', 18, 20.5]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+    s.sim.addPlayer('p2');
+    s.step(0.1);
+    Object.assign(s.me, { x: 18, y: 21.7 });
+    s.foes[0].hp = 1;
+    expect(only(s.step(0.1), 'unlocked')).toEqual([]);
+
+    const events = s.press({ aim: -Math.PI / 2, attack: true }, 0.45);
+    expect(s.me.y).toBeGreaterThan(21);
+    expect(only(events, 'unlocked')).toEqual([{ type: 'unlocked', roomId: s.room }]);
+    expect(only(events, 'roomCleared')).toHaveLength(1);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: false, admitting: false, cleared: true, sprung: true });
+    expect(s.sim.map.isOpen(6, 13)).toBe(true);
+  });
+
+  it('does not wait for a dead party member at the entrance', () => {
+    const s = arena({ locks: true, foes: [['bandit', 24, 10]], still: true, build: (b, room) => b.barrier('bars', 6, 11, 6, 14, room) });
+    const other = s.sim.addPlayer('p2');
+    Object.assign(other, { x: 18, y: 30, hp: 0, action: 'dead' });
+    Object.assign(s.me, { x: 18, y: 17 });
+    s.step(0.1);
+    expect(s.sim.state.rooms[s.room]).toMatchObject({ locked: true, admitting: false });
+    expect(s.sim.map.isOpen(6, 13)).toBe(false);
+  });
+
   it('leaves a power behind once it is cleared, and no other room does, locked or not', () => {
     const cleared = (locks: boolean, role?: 'lair') => {
       const s = arena({ foes: [['bandit', 20, 13]], still: true, locks, role });

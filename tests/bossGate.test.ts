@@ -23,17 +23,25 @@ it.each([[1, 1], [2, 1], [2, 2], [2, 5]])('level %i with a party of %i begins at
   expect(s.enemies.some((e) => e.action === 'intro')).toBe(true);
 }, 30000);
 
-it.each([2, 5])('brings in the whole party of %i when only one of them walks up to the king', (size) => {
+it.each([2, 5])('keeps the way in to the king open for a party of %i until all of them have walked in', (size) => {
   const room = new Room('v', 'key', () => 4242, 2, undefined, true);
   const sends: Send[] = Array.from({ length: size }, () => () => {});
   sends.forEach((send, i) => room.receive(send, { t: 'hello', version: 'v', token: `g${i}`, hostKey: i ? undefined : 'key', classId: 'knight' }));
   room.receive(sends[0], { t: 'start', difficulty: 'knight' });
   const s = room.state;
-  for (let i = 0; i < 60 * 8 && !s.rooms.some((r) => r.locked); i++) {
-    room.receive(sends[0], { t: 'input', seq: i, input: { ...NO_INPUT, moveY: -1 } });
-    room.tick();
-  }
-  expect(s.rooms.some((r) => r.locked)).toBe(true);
-  const [lead] = s.players;
-  for (const p of s.players) expect(Math.hypot(p.x - lead.x, p.y - lead.y)).toBeLessThan(4);
+  const walk = (who: Send[], until: () => boolean) => {
+    for (let i = 0; i < 60 * 8 && !until(); i++) {
+      // Only the way in is on trial here, not the fight.
+      for (const p of s.players) p.hp = p.maxHp;
+      for (const send of who) room.receive(send, { t: 'input', seq: seq++, input: { ...NO_INPUT, moveY: -1 } });
+      room.tick();
+    }
+  };
+  let seq = 0;
+  walk(sends.slice(0, 1), () => s.rooms.some((r) => r.locked));
+  const hall = s.rooms.find((r) => r.locked)!;
+  expect(hall.admitting).toBe(true);
+  room.receive(sends[0], { t: 'input', seq: seq++, input: NO_INPUT });
+  walk(sends.slice(1), () => !hall.admitting);
+  expect([hall.admitting, hall.locked]).toEqual([false, true]);
 }, 30000);

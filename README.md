@@ -12,6 +12,12 @@ New heroes use their class sculpt by default. Select Original to restore its hai
 
 Heads adapt [Infinite, 3D Head Scan by Lee Perry-Smith](https://www.triplegangers.com/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via [Three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith). Changes include facial structure, skin, eyelids, eye globes, hair, retopology and texture baking.
 
+## Heroes
+
+A roster holds persistent characters, each with a class, appearance, experience and progression.
+Choose one hero for a run; class-specific tier choices and equipped abilities shape its build.
+In hosted play, hero progress and loadouts are saved by hero identity.
+
 ## Play
 
 | Action | Keys |

@@ -1,13 +1,13 @@
 # Changelog
 
-## 1.18.0 (2026-12-30) — local playtest
+## 1.18.0 (2026-12-30)
 
 - Knight, Paladin, Mage, Archer and Warlock now use the approved outfits and individual faces. Archer and Warlock are hoodless. Existing gear and action tracks still drive the models.
 - See your appearance in the creator, portraits, hero slots, character sheet and in play. Original hair and beard are the defaults for new heroes. The host checks saved choices and shares them with the party. Extra faces and grooms are previews for review.
 - Includes the host realm switch, party gate and entrance fixes, timed prize puzzles, party scaling and King Dong’s expanded moves from the gear branch.
 - No new suit, grave brute or wraith art.
 
-## 1.17.0
+## 1.17.0 (2026-12-30)
 
 - Everyone starts again. Progress from earlier versions is set aside, not carried on, and older save codes no longer count.
 - Your first hero is free and can be of any class. Each one after that costs 250 coins, whatever the class.
@@ -15,6 +15,9 @@
 - What you wear earns ranks II and III with use. Each is a choice between two small upgrades.
 - Chests, foes and traders no longer give arms: they give powers, flasks and coins. The bag is gone.
 - New skill trees: three paths for each class, a point every two levels.
+- Heroes: create and manage a roster of persistent characters, customize their look, and build class-specific progression with tier choices and equipped abilities.
+- Hosted play saves hero progression and loadouts; XP display and Champion summon scaling are improved.
+- Gate rooms in multiplayer now keep the first entrant's doorway open while alternate exits seal, then close the entrance after all living players enter.
 
 ## 1.16.0 (2026-12-29)
 

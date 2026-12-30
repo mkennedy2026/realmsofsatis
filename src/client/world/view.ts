@@ -546,7 +546,7 @@ export class WorldView {
       case 'locked':
         effects.after(0.22, () => {
           for (const b of this.dungeon!.barriers) {
-            if (b.kind !== 'bars' || b.roomId !== ev.roomId) continue;
+            if (b.kind !== 'bars' || b.roomId !== ev.roomId || (ev.barrierIds && !ev.barrierIds.includes(b.id))) continue;
             for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) effects.thud(x + 0.5, y + 0.5, 6);
           }
           stage.jolt(0.55);

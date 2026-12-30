@@ -137,18 +137,50 @@ describe('pursuit', () => {
     expect(dist(run.foes[0].x, run.foes[0].y, b.x, b.y)).toBeLessThan(5);
   });
 
-  it('turns to one it can get at when bars come between it and its quarry', () => {
+  it('keeps pursuing its quarry without crossing the open party entrance', () => {
     const run = start([['skeleton', 10, 9], ['skeleton', 12, 12]], HERE, { barrier: 'bars' }, 2);
-    const [inside, outside] = run.players;
+    const outside = run.players[1];
     Object.assign(outside, FAR);
     for (const e of run.foes) rouse(e, outside);
-    run.step(2);
-    expect(run.sim.state.rooms[run.home].locked).toBe(true);
-    expect(run.foes.map((e) => e.targetId)).toEqual([inside.id, inside.id]);
+    let furthest = 0;
+    run.step(10, () => { furthest = Math.max(furthest, ...run.foes.map((e) => e.x + e.radius)); });
+    expect(run.sim.state.rooms[run.home]).toMatchObject({ locked: true, admitting: true });
+    expect(run.sim.map.isOpen(18, 9)).toBe(true);
+    expect(furthest).toBeLessThanOrEqual(18 + 1e-6);
+    expect(run.foes.map((e) => e.targetId)).toEqual([outside.id, outside.id]);
+  });
+
+  it('does not let knockback send a boss through the open party entrance', () => {
+    const run = start([['warlord', 12, 9]], HERE, { barrier: 'bars' }, 2);
+    Object.assign(run.players[1], FAR);
+    run.step(0.1);
+    const [boss] = run.foes;
+    expect(run.sim.state.rooms[run.home]).toMatchObject({ locked: true, admitting: true });
+    expect(run.sim.map.isOpen(18, 9)).toBe(true);
+    Object.assign(boss, { x: 18 - boss.radius, y: 9.5, kx: 30 });
+    let furthest = 0;
+    const events = run.step(1, () => { furthest = Math.max(furthest, boss.x + boss.radius); });
+    expect(furthest).toBeLessThanOrEqual(18 + 1e-6);
+    expect(run.sim.state.rooms[run.home]).toMatchObject({ locked: true, admitting: true, cleared: false });
+    expect(events.some((ev) => ev.type === 'unlocked')).toBe(false);
   });
 });
 
 describe('a crawler far from home', () => {
+  it('cannot surface outside an entrance raised for the party', () => {
+    const run = start([['crystalcrawler', 12, 9]], HERE, { barrier: 'bars' }, 2);
+    const [, outside] = run.players;
+    Object.assign(outside, { x: 25, y: 9.5 });
+    run.step(0.1);
+    expect(run.sim.state.rooms[run.home]).toMatchObject({ locked: true, admitting: true });
+    const [e] = run.foes;
+    rouse(e, outside);
+    Object.assign(e, { x: 17, y: 9.5, action: 'vanish', actionTime: 0.9 });
+    const rise = run.step(1 / 60).find((ev) => ev.type === 'rise' && ev.actorId === e.id);
+    expect(rise).toMatchObject({ x: e.x, y: e.y });
+    expect(inHome(e)).toBe(true);
+  });
+
   it('goes to ground and comes up somewhere else near its quarry', () => {
     const run = start([['crystalcrawler', 10, 9]], FAR);
     const [e] = run.foes;
@@ -163,7 +195,7 @@ describe('a crawler far from home', () => {
 });
 
 describe('bars and a chase', () => {
-  it('go up when the last inside dies, and whoever was drawn out stays after the living', () => {
+  it('keep the entrance open but guard the room if the last entrant dies during admission', () => {
     const run = start([['skeleton', 10, 9]], HERE, { barrier: 'bars' }, 2);
     const [a, b] = run.players;
     Object.assign(b, FAR);
@@ -171,8 +203,9 @@ describe('bars and a chase', () => {
     expect(run.sim.state.rooms[run.home].locked).toBe(true);
     slay(a);
     run.step(30);
-    expect(run.sim.state.rooms[run.home].locked).toBe(false);
-    expect(dist(run.foes[0].x, run.foes[0].y, b.x, b.y)).toBeLessThan(5);
+    expect(run.sim.state.rooms[run.home]).toMatchObject({ locked: true, admitting: true, cleared: false });
+    expect(run.sim.map.isOpen(18, 9)).toBe(true);
+    expect(inHome(run.foes[0])).toBe(true);
   });
 
   it('do not wait on the first wave to die before the second comes, if the first is shut out', () => {

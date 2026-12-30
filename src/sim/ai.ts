@@ -569,7 +569,8 @@ function comeUp(e: EnemyState, ctx: AiContext): void {
   for (let i = 0; i < 24; i++) {
     const [turn, far] = [between(ctx, 0, TAU), between(ctx, AWAY[0], AWAY[1])];
     const [x, y] = [from.x + Math.cos(turn) * far, from.y + Math.sin(turn) * far];
-    // Not through a shut door, and so not anywhere there is no walking to.
+    // Not through a shut door, or out through one raised for the party.
+    if (ctx.bounds && !inRoom(ctx.bounds, x, y, e.radius)) continue;
     if (!ctx.map.isFree(x, y, e.radius) || walk(x, y) < 0 || !ctx.map.lineOfSight(x, y, from.x, from.y)) continue;
     [e.x, e.y] = [x, y];
     break;

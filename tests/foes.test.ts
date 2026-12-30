@@ -257,12 +257,12 @@ describe('a room that locks', () => {
     expect(dist(foes[0].x, foes[0].y, me.x, me.y), 'and he does come').toBeLessThan(4);
   });
 
-  it('opens again if whoever was in there dies, for a friend to come and try', () => {
+  it('reopens a fully sealed room if the only fighter dies and a friend has joined outside', () => {
     const { sim, me, step } = start(crowd, { x: 20, y: 13 }, { locks: true });
+    step(1);
+    expect(sim.state.rooms[1]).toMatchObject({ locked: true, admitting: false });
     const friend = sim.addPlayer('p2', 'paladin');
     Object.assign(friend, { x: 20, y: 34 });
-    step(1);
-    expect(sim.state.rooms[1].locked).toBe(true);
     Object.assign(me, { hp: 0, maxHp: 0, action: 'dead' });
     for (let i = 0; i < 6; i++) sim.step({});
     expect(sim.state.rooms[1].locked).toBe(false);

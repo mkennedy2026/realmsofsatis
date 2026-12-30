@@ -405,6 +405,7 @@ export class Hud {
       this.announce('', `${barred ? 'The gates go up.' : 'The room is yours.'}${ev.mends ? ' You catch your breath, and some of your wounds close.' : ''}`);
     } else if (ev.type === 'locked') {
       const { name, mod, role } = room!;
+      if (ev.admitting) return this.announce(name, 'The other gates drop. Follow the first player through the open entrance.');
       this.announce(name, `The gates drop. ${mod ? MODS[mod].note : role === 'lair' && NOTES[name] ? NOTES[name] : 'Nobody leaves until one side is dead.'}`);
     } else if (ev.type === 'explored') {
       this.announce('Every room found', wordsFor(dungeon).explored);
