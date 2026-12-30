@@ -1,7 +1,7 @@
 /** A shared, offscreen portrait studio. It uses the same rig, packed art and dyes as the world. */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { cleanLook, LOOK_KEYS, type Look } from '../../meta/characters';
+import { cleanLook, defaultLook, LOOK_KEYS, type Look } from '../../meta/characters';
 import { choices } from '../../sim/data/arms';
 import { CLASS_IDS } from '../../sim/data/classes';
 import type { ClassId } from '../../sim/types';
@@ -75,7 +75,7 @@ class Studio {
       const camera = this.camera;
       Object.assign(camera, { left: -wide, right: wide, top: half, bottom: -half });
       camera.updateProjectionMatrix();
-      camera.position.copy(target).add(new THREE.Vector3(2.6, 0.22, 0.72));
+      camera.position.copy(target).add(new THREE.Vector3(2.6, 0.06, 1.42));
       camera.lookAt(target);
       this.key.target.position.copy(face);
       this.key.position.copy(face).add(new THREE.Vector3(2.3, 2.0, 1.9));
@@ -119,8 +119,12 @@ async function legacy(classId: ClassId): Promise<string> {
 }
 
 async function render(classId: ClassId, look: Look, enabled: boolean): Promise<string> {
-  if (typeof document === 'undefined') return '';
-  // Non-enabled classes still use their original pictures. An unavailable knight bust returns
+  if (typeof document === 'undefined' || !document.baseURI) return '';
+  // Use a capture of this exact studio for the unmodified class buttons. Opening the
+  // creator should not require downloading five complete animated figures.
+  const original = defaultLook(classId);
+  if (enabled && LOOK_KEYS.every(k => look[k] === original[k])) return assetHref(`bust_${classId}.webp`);
+  // Non-enabled classes still use their original pictures. An unavailable bust returns
   // an empty string, allowing menu/HUD callers to keep the original layered equipment sprite.
   if (!enabled) {
     try { return await legacy(classId); } catch { sprite = undefined; return ''; }

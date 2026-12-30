@@ -2,6 +2,7 @@
  * The host program: run this on one computer and everyone plays on it. It serves the built game
  * to browsers and runs the rules for them all. `npm run host` builds the game and starts it.
  */
+import { gzip } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -63,8 +64,17 @@ const server = createServer((req, res) => {
     res.writeHead(404);
     return res.end('Not found');
   }
-  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path === '/' || path.endsWith('.html') ? 'no-store' : 'max-age=3600' });
-  res.end(readFileSync(file));
+  const bytes = readFileSync(file);
+  const headers = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path === '/' || path.endsWith('.html') ? 'no-store' : 'max-age=3600', vary: 'Accept-Encoding' };
+  // Packed mesh JSON is mostly base64. Compress off the simulation thread, never recompress WebP.
+  if (bytes.length > 32768 && /\.(json|js)$/.test(file) && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] ?? '')) {
+    return gzip(bytes, { level: 3 }, (error, data) => {
+      res.writeHead(200, error ? headers : { ...headers, 'content-encoding': 'gzip' });
+      res.end(error ? bytes : data);
+    });
+  }
+  res.writeHead(200, headers);
+  res.end(bytes);
 });
 
 const sockets = new WebSocketServer({ server, path: '/party', maxPayload: 16 * 1024, perMessageDeflate: { threshold: 256 } });

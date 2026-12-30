@@ -229,6 +229,8 @@ export class Figure {
     for (const b of this.bones) upright.add(b);
     const makeMaterial = (skin: Skin) => this.metal(clad(skin, cast.env, this.glaze, studio));
     const own = makeMaterial(cast.skin);
+    // Open fabric folds and rolled collars need their lining from the overhead camera.
+    if (cast.head) own.side = THREE.DoubleSide;
     const body = new THREE.SkinnedMesh(cast.body, own);
     const low = new THREE.SkinnedMesh(cast.low, shade);
     for (const m of [body, low]) {

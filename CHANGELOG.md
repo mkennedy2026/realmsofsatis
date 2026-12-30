@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.0 (2026-12-30) — local playtest
+
+- Knight, Paladin, Mage, Archer and Warlock now use the approved outfits and individual faces. Archer and Warlock are hoodless. Existing gear and action tracks still drive the models.
+- See your appearance in the creator, portraits, hero slots, character sheet and in play. Original hair and beard are the defaults for new heroes. The host checks saved choices and shares them with the party. Extra faces and grooms are previews for review.
+- Includes the host realm switch, party gate and entrance fixes, timed prize puzzles, party scaling and King Dong’s expanded moves from the gear branch.
+- No new suit, grave brute or wraith art.
+
 ## 1.17.0
 
 - Everyone starts again. Progress from earlier versions is set aside, not carried on, and older save codes no longer count.

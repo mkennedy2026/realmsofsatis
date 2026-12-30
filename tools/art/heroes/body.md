@@ -7,7 +7,7 @@ python -B tools/art/heroes/body.py knight /path/to/approved/knight.blend
 python -B tools/art/heroes/body_check.py knight
 ```
 
-The source is the read-only Satis-Hero-Samples-4 study. Both scripts accept `--out` for staging and `--revision` for the original game asset (default `623e741`). Never feed the new output back as the original. `--size 0` omits textures for geometry development only; re-bake textures after any topology or UV changes. `STYLES` maps each enabled class to its source panels and drape definitions. Only knight is configured.
+The source is the read-only Satis-Hero-Samples-4 study. Both scripts accept `--out` for staging and `--revision` for the original game asset (default `623e741`). Never feed the new output back as the original. `--size 0` omits textures for geometry development only; re-bake textures after any topology or UV changes. `STYLES` maps each enabled class to its source panels and drape definitions. All five are configured. Use `--size 1536`, then run `python -B tools/art/heroes/compact.py CLASS` after the head bake. The checker chooses each class's handheld items. Paladin uses 20 mm rather than 14 mm of left glove offset.
 
 The bake keeps the shipped metadata and the original dynamic skirt, appending a dynamic tabard and cloak in that order. The three equal-width cloth UV tiles are mail, brocade with gold embroidery and bordered brocade. The game supplies all weapons/shields. Approved fists are fitted in hand space using the idle equipment axes, not a baked world pose. The left glove sits 14 mm farther forward against the heater's unhandled back. The wrist turns with the forearm, not independently with the weapon during swings. The original flask is re-created with the existing `characters.flask` builder.
 
