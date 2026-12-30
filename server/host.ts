@@ -17,7 +17,7 @@ import { playableRealm } from '../src/sim/dungeon/levels';
 import { TICK_RATE } from '../src/sim/world';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const dist = join(root, 'dist');
+const dist = process.env.SATIS_DIST ? normalize(process.env.SATIS_DIST) : join(root, 'dist');
 const port = Number(process.env.PORT) || 8080;
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
 

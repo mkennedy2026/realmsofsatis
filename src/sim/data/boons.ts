@@ -91,7 +91,7 @@ const LIST: BoonDef[] = [
   own('knight', 'wave', 'Cutting Wind', 'A parry sends a cutting wave out ahead of you, through everyone in its way.'),
   own('knight', 'whirl', 'Full Circle', 'Your heavy blow goes all the way round you.'),
   own('knight', 'relentless', 'Relentless', 'Every third ordinary blow you land does 60% more damage.'),
-  own('paladin', 'hallow', 'Hallowed Ground', 'Your smite leaves holy ground that mends you and burns foes.'),
+  own('paladin', 'hallow', 'Hallowed Ground', 'When your smite strikes a foe, it leaves holy ground that mends you and burns foes.'),
   own('paladin', 'wrath', 'Wrath', 'Your prayer also strikes every foe near you.'),
   own('paladin', 'iron', 'Iron Answer', 'Whoever strikes your shield takes 8 damage, and blocking costs a third less stamina.'),
   own('mage', 'embers', 'Three Embers', 'You throw three small embers at a time, in a fan.'),

@@ -3,7 +3,6 @@ import type { EnemyState } from '../../sim/types';
 
 /** Never start a local clock: culling a figure or joining mid-reveal must not replay it. */
 export function entrance(e: EnemyState): number {
-  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 1;
   const duration = ENEMIES[e.type].intro;
   return e.action === 'intro' && duration ? Math.max(0, Math.min(1, 1 - e.intro / duration)) : 1;
 }

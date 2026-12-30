@@ -334,7 +334,7 @@ export function runPowers(ctx: PowerContext): void {
       const p = playerOf(ctx, ev.actorId);
       if (p && has(p, 'wrath')) ring('holy', p.x, p.y, 3.6, 22, p, ctx);
       if (p && knows(p, 'p_sanctuary')) lay('holy', ev.x, ev.y, 2.8, p.id, ctx, true);
-    } else if (ev.type === 'smite') {
+    } else if (ev.type === 'smitten') {
       const p = playerOf(ctx, ev.actorId);
       if (p && has(p, 'hallow')) lay('holy', ev.x, ev.y, 1.9, p.id, ctx);
     }

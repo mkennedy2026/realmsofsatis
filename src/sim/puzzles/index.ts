@@ -19,13 +19,14 @@
  * pairs   stones turned over two at a time until all match; a wrong one turns them all back.
  * skulls  bones brought back to their box from other rooms.
  */
+import type { PuzzleSpot } from '../dungeon/types';
 import type { LootContext } from '../loot';
 import { angleDiff, dist } from '../math';
 import { GIRTH } from '../things';
 import type { ThingKind } from '../dungeon/types';
-import type { PlayerState, Thing, WorldState } from '../types';
+import type { PlayerState, Thing, WorldState, PuzzleState } from '../types';
 import { mindCount, mindEcho, strikeBell } from './bells';
-import type { PuzzleContext } from './common';
+import { inside, type PuzzleContext } from './common';
 import { laySkulls, mindPairs, strikeStatue, takeSkull, turnSlab } from './finds';
 import { mindFloor, mindSteps, mindWaves } from './floors';
 import { mindLamps, strikeHearth, strikeLamp } from './fires';
@@ -46,6 +47,7 @@ export function sound(t: Thing, ctx: LootContext, by = -1): void {
   const spot = ctx.map.dungeon.puzzles[t.of];
   if (!spot) return;
   const now = ctx.state.puzzles[spot.id];
+  if (now.failed) return;
   if (t.kind === 'lamp') strikeLamp(spot, now, t, ctx, by);
   else if (t.kind === 'bell') strikeBell(spot, now, t, ctx);
   else if (t.kind === 'mirror') strikeMirror(spot, now, t, ctx);
@@ -69,7 +71,7 @@ export function handles(t: Thing, state: WorldState): boolean {
   const now = state.puzzles[t.of];
   if (!now) return false;
   if (t.kind === 'scrap') return true;
-  if (now.solved) return false;
+  if (now.solved || now.failed) return false;
   if (t.kind === 'slab') return !t.on && now.rest <= 0;
   if (t.kind === 'ossuary') return now.round > 0;
   return true;
@@ -78,7 +80,7 @@ export function handles(t: Thing, state: WorldState): boolean {
 export function handle(t: Thing, p: PlayerState, ctx: LootContext): void {
   const spot = ctx.map.dungeon.puzzles[t.of];
   const now = ctx.state.puzzles[t.of];
-  if (!spot || !now) return;
+  if (!spot || !now || (now.failed && t.kind !== 'scrap')) return;
   if (t.kind === 'scrap') ctx.events.push({ type: 'scrap', actorId: p.id, puzzle: spot.id, mark: t.mark });
   else if (t.kind === 'slab') turnSlab(spot, now, t, ctx);
   else if (t.kind === 'skull') takeSkull(spot, now, t, ctx);
@@ -91,9 +93,37 @@ export function handle(t: Thing, p: PlayerState, ctx: LootContext): void {
   }
 }
 
+/** Seconds to do a puzzle that has a prize behind it. One that holds a piece of the key may take as long as it takes. */
+export const PRIZE_TIME = 60;
+
+/**
+ * Starts when someone is in the room with no foe left in it, and does not stop if they leave. The bells wait until the
+ * order has been read, and the ossuary until every skull has been picked up, since those are in other rooms.
+ */
+function mindTime(spot: PuzzleSpot, now: PuzzleState, ctx: PuzzleContext): void {
+  if (now.solved || now.failed) return;
+  if (now.limit === undefined) {
+    const { chests, enemies } = ctx.state;
+    if (!chests.some((c) => c.roomId === spot.roomId) || chests.some((c) => c.roomId === spot.roomId && c.kind === 'fragment')) return;
+    if (spot.kind === 'bells' && !now.known && !now.step) return;
+    if (spot.kind === 'skulls' && ctx.state.things.some((t) => t.kind === 'skull' && t.of === spot.id)) return;
+    if (enemies.some((e) => e.roomId === spot.roomId && e.action !== 'dead') || !inside(spot, ctx).length) return;
+    now.limit = PRIZE_TIME;
+    ctx.events.push({ type: 'timed', puzzle: spot.id });
+    return;
+  }
+  now.limit = Math.max(0, now.limit - ctx.dt);
+  if (now.limit > 0) return;
+  now.failed = true;
+  now.left = now.rest = 0;
+  ctx.events.push({ type: 'expired', puzzle: spot.id });
+}
+
 export function runPuzzles(ctx: PuzzleContext): void {
   for (const spot of ctx.map.dungeon.puzzles) {
     const now = ctx.state.puzzles[spot.id];
+    mindTime(spot, now, ctx);
+    if (now.failed) continue;
     switch (spot.kind) {
       case 'plates':
       case 'signs':

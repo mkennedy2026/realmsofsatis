@@ -43,6 +43,8 @@ const FURNACE: Tone = [1, 0.36, 0.08];
 const STEEL: Tone = [0.92, 0.89, 0.83];
 /** Room around the screen within which people are kept up, in metres. */
 const ROOM = 2.5;
+/** How near a boss, in metres, someone still outside his room is shown his entrance. */
+const BESIDE_HALL = 26;
 
 /** What the picture is made from, once a frame. */
 export interface Moment {
@@ -342,7 +344,8 @@ export class WorldView {
     // those in that room; ease back while the party still has its safe interval.
     let lead = m.lead;
     for (const e of state.enemies) {
-      if (e.action !== 'intro' || !this.dungeon || !inRoom(this.dungeon.rooms[e.roomId], eye.x, eye.y)) continue;
+      // Whoever comes in behind the first is shown it too.
+      if (e.action !== 'intro' || !this.dungeon || !(inRoom(this.dungeon.rooms[e.roomId], eye.x, eye.y) || Math.hypot(e.x - eye.x, e.y - eye.y) < BESIDE_HALL)) continue;
       const p = entrance(e);
       // Allow for the full overhead swing beneath the nameplate before pulling back.
       const raised = e.type === 'minerboss' || e.type === 'kingdong';

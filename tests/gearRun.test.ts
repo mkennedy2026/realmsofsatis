@@ -37,10 +37,10 @@ const POWER = lucks.find(brings)!;
 const PLAIN = lucks.find((f) => !brings(f))!;
 
 describe('a chest that used to hold arms', () => {
-  it('holds a power more often than coins and a flask', () => {
+  it('holds a power about one time in three, and otherwise coins and a flask', () => {
     const share = lucks.filter(brings).length / lucks.length;
-    expect(share).toBeGreaterThan(0.6);
-    expect(share).toBeLessThan(0.9);
+    expect(share).toBeGreaterThan(0.25);
+    expect(share).toBeLessThan(0.5);
   });
 
   it('gives each of a party their own choice of power, once', () => {

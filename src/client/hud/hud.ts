@@ -457,6 +457,10 @@ export class Hud {
       this.announce('', 'The flame has died.');
     } else if (ev.type === 'solved') {
       this.announce('Solved', 'The chest is unsealed.');
+    } else if (ev.type === 'timed') {
+      this.announce('One minute', 'Solve this before the time runs out, or lose the prize.');
+    } else if (ev.type === 'expired') {
+      this.announce('Too late', 'The chest has sealed for good.');
     } else if (ev.type === 'shown') {
       this.announce('', 'Remember the way.');
     } else if (ev.type === 'undone') {
@@ -496,6 +500,7 @@ export class Hud {
       case 'foes': return 'It will not open while anything in this room still moves.';
       case 'fragments': return `The lock has three sockets. You have ${state.fragments} of ${FRAGMENTS} fragments.`;
       case 'sealed': return 'It is sealed. Something in this room will open it.';
+      case 'late': return 'The time ran out. It has sealed for good.';
       case 'shut': return 'This one shut for good when you opened the other.';
       case 'coins': return `You have ${coins(me.coins)}, and that is not enough.`;
       case 'cursed': return 'You are cursed already. One at a time.';
@@ -827,17 +832,20 @@ export class Hud {
     this.tallyLabel.setVisible(false);
     if (visible && this.screen === 'none' && !prompt && me.action !== 'dead') {
       const tally = dungeon.puzzles.find(p => {
-        if (p.kind !== 'count' || state.puzzles[p.id].solved) return false;
+        const now = state.puzzles[p.id];
+        if ((p.kind !== 'count' && now.limit === undefined) || now.solved || now.failed) return false;
         const r = dungeon.rooms[p.roomId];
         return me.x >= r.x0 && me.x < r.x1 + 1 && me.y >= r.y0 && me.y < r.y1 + 1;
       });
       if (tally) {
-        const { step, left } = state.puzzles[tally.id];
-        const line = step ? `${step} strike${step === 1 ? '' : 's'}  ·  Checking in ${left.toFixed(1)}s` : 'One strike per lit candle group. Then wait.';
+        const { step, left, limit } = state.puzzles[tally.id];
+        const clock = limit === undefined ? '' : `${Math.ceil(limit)}s left for the prize`;
+        const counting = tally.kind !== 'count' ? '' : step ? `${step} strike${step === 1 ? '' : 's'}  ·  Checking in ${left.toFixed(1)}s` : 'One strike per lit candle group. Then wait.';
+        const line = [counting, clock].filter(Boolean).join('  ·  ');
         const y = height - (controls.touch ? 0.36 * height : 70 * u);
-        const w = Math.min(382 * u, width - 12 * u);
+        const w = Math.min((counting && clock ? 620 : 382) * u, width - 12 * u);
         this.bars.fillStyle(0x100d08, 0.87).fillRect((width - w) / 2, y - 17 * u, w, 34 * u);
-        this.tallyLabel.setVisible(true).setPosition(width / 2, y).setFontSize(Math.min(15 * u, w / 23)).setText(line);
+        this.tallyLabel.setVisible(true).setPosition(width / 2, y).setFontSize(Math.min(15 * u, w / (counting && clock ? 38 : 23))).setText(line);
       }
     }
     this.drawOrder(width, u, visible && this.screen === 'none');

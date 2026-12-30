@@ -15,7 +15,7 @@ export const EXPLORED = 60;
 export const CHEST_COINS = 8;
 export const CURSED_COINS = 30;
 /** Of the chests that might hold a power, the share that do; and the coins that come with a flask in the rest, and in the vault that stands beside the relic. */
-export const ARMS_POWER = 0.75;
+export const ARMS_POWER = 0.35;
 export const ARMS_COINS = 12;
 export const VAULT_COINS = 60;
 

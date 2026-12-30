@@ -394,6 +394,9 @@ export interface PuzzleState {
   known: boolean;
   /** echo: how long the tune is now. ember: whose weapon carries the flame. pairs: the second slab. skulls: how many are in hand. wisp: 1 once it has set off. */
   round: number;
+  /** Only where there is a prize and no piece of the key: seconds left to do it in, once begun, and whether they ran out. */
+  limit?: number;
+  failed?: true;
 }
 
 /** Ground that does something to whoever stands on it. */
@@ -540,6 +543,10 @@ export type SimEvent =
   /** A skill has gone out, and struck so many; a smite has met the ground. */
   | { type: 'skill'; actorId: number; struck: number }
   | { type: 'smite'; actorId: number; x: number; y: number }
+  /** That smite has met a foe: once for each, however many it met. */
+  | { type: 'smitten'; actorId: number; x: number; y: number }
+  /** A puzzle with a prize behind it has begun to run out, or has. */
+  | { type: 'timed' | 'expired'; puzzle: number }
   /** An ability is begun, and a moment later goes off: where, and how far it reaches. */
   | { type: 'readied'; actorId: number; kind: AbilityKind }
   | { type: 'ability'; actorId: number; kind: AbilityKind; x: number; y: number; r: number; dir: number }
@@ -590,7 +597,7 @@ export type SimEvent =
   | { type: 'offer'; actorId: number; options: BoonId[] }
   | { type: 'boon'; actorId: number; id: BoonId }
   | { type: 'mimic'; actorId: number; x: number; y: number }
-  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'sealed' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
+  | { type: 'denied'; actorId: number; why: 'foes' | 'fragments' | 'sealed' | 'late' | 'shut' | 'coins' | 'cursed' | 'blood' | 'whole' | 'begun' | 'stone' | 'flasks' }
   | { type: 'revived'; actorId: number; by: number }
   | { type: 'stone'; actorId: number }
   /** The recipient's player id, or -1 for a payment to the whole standing party. */

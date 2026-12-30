@@ -5,7 +5,7 @@
  */
 import { BOUND_HEALTH, GRAVEBOUND, beside, friend, lingering, mostFor, raiseOf, updateServant } from './servants';
 import { slideFromKnockback, stagger } from './actor';
-import { miracleTarget, partyHealth, placeStone, raiseByPrayer, raiseFallen } from './revive';
+import { miracleTarget, partyHealth, partyMight, placeStone, raiseByPrayer, raiseFallen } from './revive';
 import { aimedGround, runAbilities } from './abilities';
 import { updateEnemy } from './ai';
 import { cleanBuild, knows, type Build } from './build';
@@ -147,9 +147,11 @@ export class Simulation {
     const now = Math.max(1, party);
     if (now === s.party) return;
     const by = partyHealth(now) / partyHealth(s.party);
+    const harder = partyMight(now) / partyMight(s.party);
     s.party = now;
     for (const e of s.enemies) {
       if (e.action === 'dead') continue;
+      e.might *= harder;
       e.maxHp = Math.round(e.maxHp * by);
       e.hp = Math.max(1, Math.round(e.hp * by));
     }
@@ -183,7 +185,7 @@ export class Simulation {
       unseen: 0,
       move: 0,
       chain: 0,
-      might: level.might * (elite?.might ?? 1) * (1 + DEEPER.might * deep),
+      might: level.might * (elite?.might ?? 1) * (1 + DEEPER.might * deep) * partyMight(this.state.party),
       guns: 0,
       chill: 0,
       burn: 0,
@@ -557,7 +559,7 @@ export class Simulation {
         if (a.action === 'dead' || untouchable(a) || (a.kind === 'enemy' && ENEMIES[a.type].boss)) continue;
         if (dist(a.x, a.y, shell.x, shell.y) - a.radius >= shell.r) continue;
         if (shell.body && a.kind === 'enemy' && ENEMIES[a.type].style === 'caller') continue;
-        hurt(a, (shell.body ? BODY.damage : (shell.damage ?? SHELL_DAMAGE)) * DIFFICULTIES[this.state.difficulty].might, Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
+        hurt(a, (shell.body ? BODY.damage : (shell.damage ?? SHELL_DAMAGE)) * DIFFICULTIES[this.state.difficulty].might * partyMight(this.state.party), Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
       }
       return false;
     });
@@ -584,6 +586,7 @@ export class Simulation {
         if (a.action !== 'attack') break; // parried halfway through
         if (friend(b) === friend(a) || b.action === 'dead' || a.struck.includes(b.id) || untouchable(b)) continue;
         if (!inSwing(a, b, def) || !this.map.lineOfSight(a.x, a.y, b.x, b.y)) continue;
+        if (a.kind === 'player' && def.shape === 'slam' && !a.struck.some((id) => id >= 0)) events.push({ type: 'smitten', actorId: a.id, x: a.x + Math.cos(a.facing) * def.ahead!, y: a.y + Math.sin(a.facing) * def.ahead! });
         a.struck.push(b.id);
         if (this.strike(a, b, events) === 'parried' && b.kind === 'player') this.mend(b, events);
         if (a.kind === 'enemy' && a.owner !== undefined && b.kind === 'enemy') this.turn(b, a);

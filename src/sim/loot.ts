@@ -23,7 +23,7 @@ const ARMS = 0.5;
 /** Of the same chests, the share that are cursed, once there are enough of them. */
 const CURSED = 0.2;
 /** How many plain chests in a level give a gift. */
-export const GIFT_CHESTS = 4;
+export const GIFT_CHESTS = 2;
 const CHEST_RADIUS = 0.42;
 /** How far your hand reaches past the thing's own edge. */
 const REACH = 1.15;
@@ -149,8 +149,9 @@ export function guarded(state: WorldState, chest: Chest): boolean {
 }
 
 /** Why a chest will not open yet, or ever, if there is a reason. */
-export function heldShut(state: WorldState, d: Dungeon, chest: Chest): 'shut' | 'sealed' | 'foes' | null {
+export function heldShut(state: WorldState, d: Dungeon, chest: Chest): 'shut' | 'sealed' | 'late' | 'foes' | null {
   if (state.rooms[chest.roomId].shut) return 'shut';
+  if (d.puzzles.some((p) => p.roomId === chest.roomId && state.puzzles[p.id].failed)) return 'late';
   if (guarded(state, chest)) return 'foes';
   return d.puzzles.some((p) => p.roomId === chest.roomId && !state.puzzles[p.id].solved) ? 'sealed' : null;
 }

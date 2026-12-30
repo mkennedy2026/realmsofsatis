@@ -273,7 +273,7 @@ describe('a game in a new dungeon', () => {
     const { state, seconds } = play(seed, classId, false);
     expect(state.phase).toBe('victory');
     expect(seconds).toBeGreaterThan(240);
-    expect(seconds).toBeLessThan(620);
+    expect(seconds).toBeLessThan(720);
   });
 
   it('can be seen from one end to the other', { timeout: 60_000 }, () => {

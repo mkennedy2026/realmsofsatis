@@ -25,9 +25,12 @@ export function raiseByPrayer(target: PlayerState, fraction: number, events: Sim
   events.push({ type: 'raised', actorId: target.id, x: target.x, y: target.y });
 }
 /** What each companion past the first adds to every foe's health, as a share of what one alone would face. */
-export const PER_ALLY = 0.6;
+export const PER_ALLY = 0.9;
+/** The same for how hard they hit. */
+export const MIGHT_PER_ALLY = 0.12;
 
 export const partyHealth = (party: number): number => 1 + PER_ALLY * (Math.max(1, party) - 1);
+export const partyMight = (party: number): number => 1 + MIGHT_PER_ALLY * (Math.max(1, party) - 1);
 
 /** What this player could bring someone back with, the rite first since it costs the party nothing. */
 export function means(p: PlayerState, state: WorldState): 'rite' | 'stone' | null {

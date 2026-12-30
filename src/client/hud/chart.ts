@@ -173,7 +173,7 @@ export class Chart {
       if (!seen && !charted) continue;
       if (room.role === 'merchant') yield { room, seen, draw: purse };
       else if (room.role === 'lair' && !cleared) yield { room, seen, draw: skull };
-      else if (this.d.puzzles.some((p) => p.roomId === room.id && !state.puzzles[p.id].solved)) yield { room, seen, draw: riddle };
+      else if (this.d.puzzles.some((p) => p.roomId === room.id && !state.puzzles[p.id].solved && !state.puzzles[p.id].failed)) yield { room, seen, draw: riddle };
     }
   }
 
