@@ -18,6 +18,9 @@ export const AVALANCHE = { windup: 0.82, active: 1.75, rest: 1.1, speed: 11, dam
 
 export const MOUNTAIN = { windup: 0.58, air: 1.5, lock: 0.5, fall: 0.33, r: 1.85, ring: 4.2, damage: 21, rest: 1.15 };
 
+export const ROOF = { windup: 0.76, interval: 0.47, fuses: [1.04, 1.16, 1.28], r: 1.17, damage: 17, rest: 1.0 };
+const ROOF_SEEN = 1;
+
 function cue({ e, ctx }: Bout, s: KingSpecial, phase: KingSpecial['phase']): void {
   s.phase = phase;
   ctx.events.push({ type: 'kingSpecial', kind: s.kind, phase, actorId: e.id, x: e.x, y: e.y });
@@ -35,12 +38,14 @@ export function beginSpecial(b: Bout): boolean {
     .sort((a, z) => dist(e.x, e.y, z.x, z.y) - dist(e.x, e.y, a.x, a.y))[0];
   const prey = inside(b.target) ? b.target : ctx.state.players.find(inside);
   const charge = far && e.lastSpecial !== 'charge' && (e.lastSpecial === 'drop' || nextRandom(ctx.state) < 0.84);
-  const kind = charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
-  const aimed = charge ? far : prey;
+  const roof = e.stage >= 2 && e.lastSpecial !== 'roof' && (!((e.specialsSeen ?? 0) & ROOF_SEEN) || nextRandom(ctx.state) < 0.27);
+  const kind = roof ? 'roof' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
+  const aimed = kind === 'charge' ? far : prey;
   if (!aimed || !kind) return false;
   const facing = Math.atan2(aimed.y - e.y, aimed.x - e.x);
   e.special = { kind, target: aimed.id, facing, phase: 'warn' };
   e.lastSpecial = kind;
+  if (kind === 'roof') e.specialsSeen = (e.specialsSeen ?? 0) | ROOF_SEEN;
   e.specialIn = 7 + 3 * nextRandom(ctx.state);
   e.facing = facing;
   e.struck = [];
@@ -121,10 +126,28 @@ function mountain(b: Bout, s: KingSpecial): void {
   recover(b, s);
 }
 
+function fallingRoof(b: Bout, s: KingSpecial): void {
+  const { e, hall, ctx: { map, state, dt } } = b;
+  const { windup, interval, fuses, r, damage } = ROOF;
+  for (let wave = 0; wave < fuses.length; wave++) {
+    const at = windup + interval * wave;
+    if (e.actionTime + 1e-8 < at || e.actionTime - dt + 1e-8 >= at) continue;
+    if (wave === 0) cue(b, s, 'active');
+    // Unchanging rows, with 4.2 m spacing, guarantee a walkable aisle between wave footprints.
+    for (let y = hall.y0 + 2, row = 0; y < hall.y1; y += 4.2, row++) {
+      for (let x = hall.x0 + 3, col = 0; x < hall.x1; x += 4, col++) {
+        if ((row + Math.floor(col / 2)) % fuses.length !== wave || !map.isFree(x, y, 0.35)) continue;
+        state.shells.push({ id: state.nextId++, x, y, r, left: fuses[wave] + dt, total: fuses[wave], body: false, damage: damage * e.might, kingRock: e.id });
+      }
+    }
+  }
+  if (e.actionTime >= windup + interval * 2 + fuses[2]) recover(b, s);
+}
+
 export function runSpecial(b: Bout, s: KingSpecial): void {
   const { e } = b;
   if (s.phase === 'rest') {
-    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : AVALANCHE.rest)) {
+    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : AVALANCHE.rest)) {
       delete e.special;
       setAction(e, 'idle');
       e.cooldown = 0.25;
@@ -132,5 +155,6 @@ export function runSpecial(b: Bout, s: KingSpecial): void {
     return;
   }
   if (s.kind === 'drop') mountain(b, s);
+  else if (s.kind === 'roof') fallingRoof(b, s);
   else avalanche(b, s);
 }

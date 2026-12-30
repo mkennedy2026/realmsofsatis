@@ -193,6 +193,7 @@ export function compose(e: EnemyState, def: EnemyDef): void {
   if (def.style === 'king') {
     delete e.special;
     delete e.lastSpecial;
+    delete e.specialsSeen;
     e.specialIn = 6.8;
   }
   Object.assign(e, { enraged: false, stage: def.style === 'king' ? 1 : 0, molten: false, exposed: 0, guns: 0, chain: 0 });

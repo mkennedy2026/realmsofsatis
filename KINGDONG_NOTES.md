@@ -8,6 +8,8 @@
 
 - Mountain drop: airborne pose, one tracking shadow that locks half a second before landing, then a short shock and recovery.
 
+- Falling roof: roar before three staggered rows of roof debris with recurring clear aisles.
+
 ## Checked
 - Focused Depths signals and boss tests, TypeScript.
 
@@ -17,4 +19,4 @@
 - Hosted captures, full suite, solo outcome matrix, stress.
 
 ## Next
-- Falling roof, then chains and furnace breath. Capture after the attack set is in place.
+- Chains, then furnace breath. Capture after the attack set is in place.

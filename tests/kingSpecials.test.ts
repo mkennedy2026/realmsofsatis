@@ -70,3 +70,36 @@ it('the drop hurts both players who stay in the shadow, but not someone outside 
   expect(hits.map(e => e.targetId).sort()).toEqual([a.me.id, near.id].sort());
   expect(clear.hp).toBe(clear.maxHp);
 });
+
+
+it('the stage-two roof gives warning, drops three spaced waves and leaves a safe aisle for the party', () => {
+  const a = hall({ x: 9, y: 7 });
+  Object.assign(a.king, { stage: 2, enraged: true });
+  const neighbor = a.guest(13, 7);
+  const safe = a.guest(13, 9.2);
+  expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'roof', phase: 'warn' })]));
+  expect(only(a.step(0.69), 'hit')).toHaveLength(0);
+  expect(a.sim.state.shells).toHaveLength(0);
+  const waves = new Set<number>();
+  const damage = only(a.step(3, {}, () => {
+    for (const sh of a.sim.state.shells) {
+      expect(sh.r).toBeLessThan(1.4);
+      expect(Math.abs(sh.y - safe.y)).toBeGreaterThan(sh.r + safe.radius);
+      waves.add(Math.round(sh.total * 10));
+    }
+  }), 'hit');
+  expect(waves.size).toBe(3);
+  expect(damage.map(h => h.targetId)).toEqual(expect.arrayContaining([a.me.id, neighbor.id]));
+  expect(safe.hp).toBe(safe.maxHp);
+  expect(a.king.special?.phase).toBe('rest');
+});
+
+it('a roof shadow leaves time to walk into a safe aisle', () => {
+  const a = hall({ x: 9, y: 7 });
+  a.king.stage = 2;
+  a.step(0.86);
+  expect(a.sim.state.shells.some(s => Math.hypot(s.x - a.me.x, s.y - a.me.y) < s.r && s.left > 0.7)).toBe(true);
+  a.step(0.58, { moveY: 1 });
+  a.step(2.5);
+  expect(a.me.hp).toBe(a.me.maxHp);
+});

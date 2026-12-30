@@ -552,6 +552,13 @@ export class Figure {
         return 0.14;
       case 'kingSpecial': {
         if (e.kind !== 'enemy' || !e.special) return idle();
+        if (e.special.kind === 'roof') {
+          this.clip = 'roar';
+          const rest = e.special.phase === 'rest' ? between(t - (e.special.restAt ?? t), 0, 0.75) : 0;
+          mix(this.want, clips.roar[0], clips.roar[1], 0.5 - 0.5 * Math.cos(t * 9));
+          mix(this.want, this.want, clips.idle[0], rest);
+          return 0.13;
+        }
         if (e.special.kind === 'drop') {
           const { windup, air, fall } = MOUNTAIN;
           const since = t - windup;

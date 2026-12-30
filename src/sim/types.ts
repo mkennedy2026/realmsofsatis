@@ -236,6 +236,7 @@ export interface EnemyState extends Actor {
   special?: KingSpecial;
   specialIn?: number;
   lastSpecial?: KingSpecialKind;
+  specialsSeen?: number;
   kind: 'enemy';
   /** The player this one is bound to, for a warlock's servant. */
   owner?: number;
@@ -364,6 +365,8 @@ export interface Shell {
   meteor?: { by: number; origin: { x: number; y: number } };
   /** King Dong has his own falling body; this shell supplies only its shadow. */
   kingDrop?: number;
+  /** Roof debris only hurts the party. Damage is already scaled by its caster. */
+  kingRock?: number;
 }
 
 /** Something to be used, struck, stood on or pushed. */

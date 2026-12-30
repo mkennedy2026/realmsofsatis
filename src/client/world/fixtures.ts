@@ -99,6 +99,7 @@ export class Fixtures {
   private readonly worksIron?: THREE.MeshStandardMaterial;
   private readonly tineIron?: THREE.MeshStandardMaterial;
   private readonly balls: THREE.InstancedMesh;
+  private readonly roofRocks: THREE.InstancedMesh;
   private readonly links: THREE.InstancedMesh;
   private readonly anchors = new Map<number, THREE.Mesh>();
   private readonly wakes = new Map<number, number>();
@@ -178,6 +179,11 @@ export class Fixtures {
       return mesh;
     };
     this.balls = many('ball', 24);
+    this.roofRocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.57), new THREE.MeshStandardMaterial({ color: 0x62534a, roughness: 1, flatShading: true }), 36);
+    this.roofRocks.count = 0;
+    this.roofRocks.frustumCulled = false;
+    this.roofRocks.name = 'falling roof rocks';
+    group.add(this.roofRocks);
     this.links = many('link', 90);
   }
 
@@ -277,6 +283,8 @@ export class Fixtures {
   }
 
   dispose(): void {
+    this.roofRocks.geometry.dispose();
+    (this.roofRocks.material as THREE.Material).dispose();
     this.clear();
     this.group.removeFromParent();
     this.group.traverse((o) => {
@@ -421,7 +429,7 @@ export class Fixtures {
 
   private showShells(state: WorldState, dt: number, marks: Marks): void {
     const m = new THREE.Matrix4();
-    let n = 0;
+    let n = 0, rocks = 0;
     for (const s of state.shells) {
       if (s.body) {
         // The dead burst where they lie: they smoulder first.
@@ -434,11 +442,21 @@ export class Fixtures {
       const t = 1 - s.left / s.total;
       marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (0.3 + 0.7 * t), s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.55 + 0.3 * t, false);
       marks.shining(false).disc(s.x, s.y, s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, this.d.realm === 'depths' ? 0.141 : 0.015);
-      if (s.kingDrop !== undefined || s.left > BALL_SEEN || n >= this.balls.instanceMatrix.count) continue;
+      if (s.kingDrop !== undefined || s.left > BALL_SEEN) continue;
       const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
+      if (s.kingRock !== undefined) {
+        if (rocks >= this.roofRocks.instanceMatrix.count) continue;
+        m.makeRotationFromEuler(new THREE.Euler(h * 0.24 + s.id, h * 0.29, h * 0.17)).scale(new THREE.Vector3(1.05, 0.82, 0.9)).setPosition(s.x, h + 0.17, s.y);
+        this.roofRocks.setMatrixAt(rocks++, m);
+        if (dt > 0 && Math.random() < dt * 24) this.specks.burst('dust', 1, s.x, h + 0.3, s.y);
+        continue;
+      }
+      if (n >= this.balls.instanceMatrix.count) continue;
       this.balls.setMatrixAt(n++, m.makeScale(1.5, 1.5, 1.5).setPosition(s.x, h, s.y));
       this.specks.burst('soot', 1, s.x, h + 0.3, s.y);
     }
+    this.roofRocks.count = rocks;
+    this.roofRocks.instanceMatrix.needsUpdate = true;
     this.balls.count = n;
     this.balls.instanceMatrix.needsUpdate = true;
   }

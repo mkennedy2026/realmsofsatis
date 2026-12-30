@@ -544,6 +544,7 @@ export class Simulation {
 
   private dropShells(living: Entity[], dt: number, events: SimEvent[], loot: LootContext): void {
     this.state.shells = this.state.shells.filter((shell) => {
+      if (shell.kingRock !== undefined && !this.state.enemies.some(e => e.id === shell.kingRock && e.action !== 'dead' && e.mode !== 'return')) return false;
       if (shell.kingDrop !== undefined && !this.state.enemies.some(e => e.id === shell.kingDrop && e.action === 'kingSpecial' && e.special?.airborne)) return false;
       shell.left -= dt;
       if (shell.left > 0) return true;
@@ -560,6 +561,10 @@ export class Simulation {
       for (const a of living) {
         if (a.action === 'dead' || untouchable(a) || (a.kind === 'enemy' && ENEMIES[a.type].boss)) continue;
         if (dist(a.x, a.y, shell.x, shell.y) - a.radius >= shell.r) continue;
+        if (shell.kingRock !== undefined) {
+          if (friend(a) && this.map.clearShot(shell.x, shell.y, a.x, a.y)) hurt(a, shell.damage!, Math.atan2(a.y - shell.y, a.x - shell.x), 5, events);
+          continue;
+        }
         if (shell.body && a.kind === 'enemy' && ENEMIES[a.type].style === 'caller') continue;
         hurt(a, (shell.body ? BODY.damage : (shell.damage ?? SHELL_DAMAGE)) * DIFFICULTIES[this.state.difficulty].might * partyMight(this.state.party), Math.atan2(a.y - shell.y, a.x - shell.x), 7, events);
       }
