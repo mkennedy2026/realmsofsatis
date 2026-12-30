@@ -84,7 +84,7 @@ export function heroPage(hero: Character, arms: HTMLElement, free: number, retir
     { class: 'wide heroes' },
     el('h2', {}, nameOf(hero)),
     el('p', {}, levelLine(hero)),
-    el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level' }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` })),
+    el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level', 'aria-valuemin': '0', 'aria-valuemax': String(next || 1), 'aria-valuenow': String(next ? into : 1) }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` })),
     el('p', { class: 'note' }, next ? `${into} of ${next} XP to level ${level + 1}` : 'This is the highest level there is.'),
     el('div', { class: 'sheet' }, el('div', {}, face(hero), ...(looks.length ? [el('dl', { class: 'keys' }, ...looks)] : [])), el('div', {}, arms, el('p', { class: 'label' }, 'Armor'), el('p', { class: 'note' }, 'To come.'))),
     el(

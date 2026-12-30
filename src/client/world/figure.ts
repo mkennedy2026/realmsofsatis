@@ -196,11 +196,11 @@ export class Figure {
   constructor(
     readonly cast: Cast,
     private readonly arms: Arms | null,
-    e: { facing: number; kind?: string; elite?: string | null },
+    e: { facing: number; kind?: string; elite?: string | null; champion?: true },
   ) {
     this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
-    this.grown = e.elite ? GROWN : 1;
+    this.grown = e.champion ? 1.55 : e.elite ? GROWN : 1;
     this.gait = new Gait(cast.rig, cast.scale * this.grown, e.kind === 'player');
     this.tall = (cast.rig.hip_h + cast.rig.spine + cast.rig.neck[2] + 0.34) * cast.scale * this.grown;
     this.bones = cast.bones.map(() => {

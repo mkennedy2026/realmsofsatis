@@ -92,6 +92,15 @@ it('renders seven different articulated silhouettes, walking and striking from r
   expect(shapes.size).toBe(depths.length);
 });
 
+it('matches the Champion summon’s visual height to its larger body', () => {
+  const [e] = arena({ foes: [['skeleton', 16, 11]] }).foes;
+  const regular = original(e).figure;
+  const champion = original({ ...e, champion: true }).figure;
+  expect(champion.tall).toBeCloseTo(regular.tall * 1.55);
+  regular.dispose();
+  champion.dispose();
+});
+
 // Read the actual joints and poses, omitting only the textures and surfaces that need a browser.
 function original(e: EnemyState) {
   const data = JSON.parse(readFileSync(`public/assets/${e.type}.json`, 'utf8'));

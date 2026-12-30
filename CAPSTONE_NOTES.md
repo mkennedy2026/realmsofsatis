@@ -29,6 +29,6 @@
 - Terror lets a full hex apply 2.5 s Weakness and 1.35 s fear without the Weakness skill, with 4 s re-trigger protection per non-boss; Dread also weakens when equipped. Doom curses non-bosses for 6 s on hex hits or Dread; any finishing blow triggers a 17 damage, 2.25 m shadow burst. Each marked enemy can detonate once, including in a chain.
 
 ## Visual and verification scope
-- No renderer or menu changes. Champion has a larger collision radius and reach but the existing renderer still draws a normal-size skeleton; Ghost reuses that friendly skeleton and rise cue. Meteor reuses a cannonball model under the falling-shadow cue. Black sun and Doom reuse bone burst particles with shadow hit effects. These are presentation gaps, not absent sim mechanics.
+- Champion renders at 1.55× scale to match its radius. Ghost reuses the friendly skeleton and rise cue. Meteor reuses a cannonball model under the falling-shadow cue. Black sun and Doom reuse bone burst particles with shadow hit effects. These are presentation gaps, not absent sim mechanics.
 - Tests cover all 30 capstones with all four combinations of the two earlier choice tiers. Meteor tests compare identical continuation events and state after a JSON snapshot/restore. A real host/guest state-delta test confirms Blink twice's charge sets and clears across JSON. No additional wire format or presentation code was needed.
 - Balance values are initial tuning; no live client or campaign balance playthrough was performed in this simulation-only scope.

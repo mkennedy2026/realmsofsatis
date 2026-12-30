@@ -1319,6 +1319,14 @@
   gap: 18px;
   align-items: start;
 }
+/* The sheet shares its width with a portrait even on desktop. */
+#menu .sheet .three button {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 #menu .sheet > div > .face {
   display: block;
   width: min(100%, 220px);
