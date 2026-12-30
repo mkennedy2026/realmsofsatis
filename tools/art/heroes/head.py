@@ -218,6 +218,8 @@ class Groom:
                 p += fall * t**3 * [-23, 0, -84]
                 p[:, :, 1] *= 1 + .14*fall[:, :, 0]*t[:, :, 0]**2
             result.append(self.locks(p, 9 if crop else 11))
+        if 'Fringe' in self.guides and style == 4:
+            result.append(self.locks(self.sample('Fringe', 380, 7), 4.8))
         if style == 3:
             # Interwoven temple plaits with alternating over/under crossings.
             t = np.linspace(0, 1, 64)
@@ -266,6 +268,12 @@ def build(source, hero, bone):
     detail = np.full_like(colour, [0, 155, 0])
     dermis(head.data, colour, normal, detail, rng)
     fibres(colour, normal, detail, rng)
+    tint = {'mage':[160,151,141], 'paladin':[107,74,48], 'archer':[99,62,37], 'warlock':[43,32,43]}
+    if hero in tint:
+        colour[256:,1024:] *= np.array(tint[hero]) / [66,44,34]
+    if hero == 'mage':
+        detail[:, :1024, 1] = np.maximum(164, detail[:, :1024, 1])
+        normal[:, :1024, :2] = 128 + (normal[:, :1024, :2]-128)*.67
     face = skin(head, .0055, neck=True)
     lids = [skin(o, .065) for o in bpy.data.objects if o.name.startswith('Lid')]
     add(model, bone, 'face', [face] + lids)
@@ -274,6 +282,11 @@ def build(source, hero, bone):
     globes, centers = zip(*(globe(o, i, colour, detail) for i, o in enumerate(eyes)))
     add(model, bone, 'eyes', globes, eyeCenters=centers)
     groom = Groom(face, rng)
+    if hero in ('paladin','mage'):
+        for key, strands in groom.guides.items():
+            # Remove looping guides that turn back on themselves.
+            travel = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum(1)
+            groom.guides[key] = strands[np.linalg.norm(strands[:, -1]-strands[:, 0],axis=1) > travel*.59]
     brow = groom.sample('Brow', 490, 3)
     brow = brow[(brow[:, :, 2].max(1) < 185) & (brow[:, :, 2].min(1) > 171)]
     add(model, bone, 'brows', [groom.base(['Brow'], 1.1, 1.9), groom.locks(brow, 1.65),
@@ -289,7 +302,7 @@ def build(source, hero, bone):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
-    parser.add_argument('--hero', choices=['knight'], default='knight')
+    parser.add_argument('--hero', choices=['knight','paladin','archer','mage','warlock'], default='knight')
     parser.add_argument('--bone', default=3, type=int)
     args = parser.parse_args()
     build(args.source, args.hero, args.bone)

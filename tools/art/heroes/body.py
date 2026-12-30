@@ -24,7 +24,24 @@ KNIGHT = dict(cloth=[('tailored.043', 155), ('tailored.046', 43), ('tailored.047
               extra=[dict(kind='tabard', bone='pelvis', nu=12, nv=16),
                      dict(kind='cloak', bone='chest', nu=30, nv=22, width=.285, flare=.21,
                           collar=.55, top=[-.188, 0, .186], length=1.24, tatter=.06)])
-STYLES = {'knight': KNIGHT}
+def style(first, tabard, existing_cloak, widths):
+    key = lambda i: f'tailored.{i:03d}'
+    cloak = (key(first+3+int(tabard)), 121)
+    cloth = [(key(first), 155)] + ([cloak] if existing_cloak else [])
+    extra = []
+    if tabard:
+        cloth.append((key(first+3), 43))
+        extra.append(KNIGHT['extra'][0])
+    if not existing_cloak:
+        cloth.append(cloak)
+        extra.append(KNIGHT['extra'][1])
+    return dict(cloth=cloth, plates={key(first+1), key(first+2)},
+                widths={key(i): w for i,w in widths.items()}, extra=extra)
+
+STYLES = {'knight': KNIGHT, 'paladin': style(44, True, True, {}),
+          'mage': style(33, False, False, {43:135}),
+          'archer': style(39, True, True, {47:25,51:135}),
+          'warlock': style(34, False, True, {44:135})}
 
 
 def sample_indices(n, count):
@@ -90,6 +107,9 @@ def reduce_part(o, style, bone, low):
         return kit.ellipsoid('stud', r, o.active_material, seg=5 if small else 10, rings=3 if small else 6).data
     if bone.startswith('fist'):
         return bake.evaluated(o, .002 if low else .018)
+    if o.name.split('.')[0] in {'shaft','vane','lip','quiver','belt','pages','front','back','strap','spine','clasp','corner','eye','jaw','band','face','link'}:
+        # The kit supplies the equipped book and quiver instead of the studio props.
+        return None
     raise ValueError(f'Unclassified body object {o.name} on {bone}')
 
 
@@ -157,7 +177,7 @@ def cloth_atlas(style, name):
             for u in (.041, .092, .905, .96) if tile == 1 else (.01, .99):
                 draw.line([point(u, 0), point(u, 1)], colour, max(1, size // 180))
             draw.line([point(0, .99), point(1, .99)], colour, max(1, size // 180))
-            if tile == 1:
+            if tile == 1 and name == 'knight':
                 for v in .145 + .085 * np.arange(9):
                     draw.ellipse([point(.324, v + .046), point(.676, v - .046)], outline=colour, width=max(1, size // 170))
         im.save(path, quality=95, method=6)

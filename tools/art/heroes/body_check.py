@@ -51,7 +51,11 @@ def check(name, folder, revision):
             visible.append(bake.apply(rig.M[b], p[tags == b]))
         v = np.concatenate(visible)
         print(part, len(p), 'vertices', len(idx), 'tris; idle bounds', v.min(0).round(4), v.max(0).round(4))
-        assert -.015 < v[:, 2].min() < .015 and 1.4 < v[:, 2].max() < 1.6
+        if name == 'archer':
+            for b in set(tags) - {'flask'}:
+                top = bake.apply(rig.M[b], p[tags == b])[:, 2].max()
+                if top > 1.55: print('high point', b, top)
+        assert -.015 < v[:, 2].min() < .015 and 1.4 < v[:, 2].max() < (1.68 if name == 'archer' else 1.6)
         assert np.max(np.abs(v[:, :2])) < .8
         if part == 'body':
             assert np.ptp(uv, axis=0).min() > .85
@@ -86,7 +90,14 @@ def check(name, folder, revision):
             assert (rig.M['hand' + side].translation - rig.M[slot].translation).length < 1e-5
     print(len(frames), 'frames: hand pivots match both equipment slots')
     weapons = json.loads((bake.OUT / 'arms.json').read_bytes())
-    for slot, names in [('weapon', ['shortsword', 'armingsword', 'broadsword']), ('off', ['heater', 'tower', 'buckler'])]:
+    loadouts = {
+        'knight': [('weapon', ['shortsword', 'armingsword', 'broadsword']), ('off', ['heater', 'tower', 'buckler'])],
+        'paladin': [('weapon', ['cudgel','mace','maul']), ('off',['crossed','tower','buckler'])],
+        'archer': [('off',['shortbow','longbow','warbow'])],
+        'mage': [('weapon',['wand','staff','stave'])],
+        'warlock': [('weapon',['bonerod','skullcrook','reaper'])],
+    }
+    for slot, names in loadouts[name]:
         for key in names:
             assert weapons['parts'][key]['bone'] == slot
             points, _, _, faces, _ = decode(weapons, key)

@@ -63,4 +63,6 @@ def check(path, bone):
 
 
 if __name__ == '__main__':
-    check(Path(__file__).resolve().parents[3] / 'public/assets/knight_head.json', 3)
+    import sys
+    for name in sys.argv[1:] or ['knight']:
+        check(Path(__file__).resolve().parents[3] / f'public/assets/{name}_head.json', 3)
