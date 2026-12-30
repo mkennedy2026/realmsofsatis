@@ -77,11 +77,24 @@ export class Accounts implements Book {
     if (migrate || recovered) this.write();
   }
 
+  /** Set while a write that failed waits to be tried again. */
+  private again: ReturnType<typeof setTimeout> | null = null;
+
   private write(): void {
     mkdirSync(dirname(this.file), { recursive: true });
     // Whole or not at all.
     writeFileSync(`${this.file}.new`, JSON.stringify([...this.all.values()], null, 1), { mode: 0o600 });
-    renameSync(`${this.file}.new`, this.file);
+    // Something else on the computer may have the file open for a moment. It is all still in memory: the next change writes it again.
+    for (let tries = 1; ; tries++) {
+      try {
+        return renameSync(`${this.file}.new`, this.file);
+      } catch (e) {
+        if (tries < 5) continue;
+        console.error('Progress could not be written just now:', e instanceof Error ? e.message : e);
+        if (!this.again) this.again = setTimeout(() => { this.again = null; this.write(); }, 500);
+        return;
+      }
+    }
   }
 
   async signIn({ name, password, key, create }: { name: unknown; password?: unknown; key?: unknown; create?: unknown }): Promise<Signed> {

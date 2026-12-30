@@ -41,8 +41,8 @@ const TYPES: Record<string, string> = {
 
 /** A new one each time, unless the same link is to go on working after a restart. */
 const hostKey = /^[a-f0-9]{12}$/.test(process.env.SATIS_HOST_KEY ?? '') ? process.env.SATIS_HOST_KEY! : randomBytes(6).toString('hex');
-const accounts = new Accounts(join(root, 'saves', 'accounts.json'));
-const room = new Room(version, hostKey, undefined, playableRealm(process.env.SATIS_REALM), accounts);
+const accounts = new Accounts(process.env.SATIS_SAVES || join(root, 'saves', 'accounts.json'));
+const room = new Room(version, hostKey, undefined, playableRealm(process.env.SATIS_REALM), accounts, process.env.SATIS_BOSS === '1');
 /** Who is signed in now: one seat to an account. */
 const present = new Set<string>();
 

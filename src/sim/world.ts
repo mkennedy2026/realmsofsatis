@@ -26,7 +26,8 @@ import { along, earthbreak, runGround } from './ground';
 import { cleanInput } from './input';
 import { runIntros } from './intros';
 import { cleanWorn, kitOf, outfit } from './items';
-import { distanceTo, explored, flaskHeal, inReach, placeChests, pierce, plunder, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { FRAGMENTS, distanceTo, explored, flaskHeal, inReach, placeChests, pierce, plunder, strikeSpot, strikeThings, updateOpenings, useThings, type LootContext } from './loot';
+import { owe } from './offers';
 import { angleDiff, clamp, dist, type Vec } from './math';
 import { Nav } from './nav';
 import { mindCover, runPassives } from './passives';
@@ -320,6 +321,21 @@ export class Simulation {
     this.state.players.pop();
     this.state.players.splice(at, 0, now);
     return now;
+  }
+
+  /** For trying out a boss alone: his gate stands open, nobody else is about, and whoever this is stands before it with powers to choose. */
+  atTheGate(p: PlayerState): void {
+    const s = this.state;
+    const gate = this.dungeon.barriers.find((b) => b.kind === 'gate');
+    if (!gate) return;
+    s.fragments = FRAGMENTS;
+    if (!s.opened.includes(gate.id)) s.opened.push(gate.id);
+    const hall = this.dungeon.rooms.find((r) => r.role === 'hall')!.id;
+    s.enemies = s.enemies.filter((e) => e.roomId === hall);
+    updateOpenings(s, this.map);
+    const at = s.players.indexOf(p);
+    Object.assign(p, { x: (gate.x0 + gate.x1 + 1) / 2 + (at % 2 ? 0.45 : -0.45), y: gate.y1 + 1.6 + Math.floor(at / 2) * 0.9, facing: -Math.PI / 2 });
+    for (const kind of ['power', 'gift', 'power', 'gift', 'power', 'power'] as const) owe(p, kind, s, []);
   }
 
   removePlayer(playerId: PlayerId): void {
