@@ -549,6 +549,16 @@ export class Figure {
         this.clip = 'attack2';
         mix(this.want, clips.attack2[1], clips.attack2[2], 0.5 - 0.5 * Math.cos(t * 13));
         return 0.14;
+      case 'kingSpecial': {
+        if (e.kind !== 'enemy' || !e.special) return idle();
+        this.clip = 'kneel';
+        const active = e.special.phase === 'active';
+        mix(this.want, clips.idle[0], clips.kneel[0], active ? 0.43 : e.special.phase === 'warn' ? between(t, 0, 0.43) : 1 - between(t - (e.special.restAt ?? t), 0, 0.6));
+        this.want[AT.chest_pitch] += active ? 28 : 12;
+        this.want[AT.chest_roll] -= active ? 15 : 8;
+        if (active) this.walkAs('walk', 0.82);
+        return 0.09;
+      }
       case 'charge': {
         if (!player) return idle();
         this.clip = 'heavy';

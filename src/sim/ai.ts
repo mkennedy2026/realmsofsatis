@@ -105,7 +105,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   const { mod } = given.map.dungeon.rooms[e.roomId];
   const quick = (e.elite === 'swift' ? SWIFT : 1) * (mod === 'frenzied' ? FRENZIED : 1) * (e.type === 'twin' && e.enraged ? BEREFT : 1);
   const pace = cold * quick;
-  const ctx = pace === 1 ? given : { ...given, dt: given.dt * pace };
+  const ctx = pace === 1 || e.action === 'kingSpecial' ? given : { ...given, dt: given.dt * pace };
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;

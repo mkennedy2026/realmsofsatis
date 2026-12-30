@@ -304,6 +304,8 @@ export class WorldView {
         sparks.push(spark(lamp.x, lamp.y, lamp.z, GILT, 17 * figure.glaze.heat!.value, 2.85));
       }
       if (e.kind === 'enemy' && e.type === 'furnaceguard' && figure instanceof Figure) sparks.push(this.hearth(figure));
+      if (e.kind === 'enemy' && e.action === 'kingSpecial' && e.special?.kind === 'charge' && dt > 0 &&
+        Math.random() < dt * (e.special.phase === 'active' ? 42 : 12)) effects.specks.burst('dust', 3, x, 0.19, y, e.facing + Math.PI, 2.2);
       effects.watch(e);
       if (e.kind === 'enemy') {
         if (e.burn > 0) flames.push({ x: x + 0.05, y: 0.7, z: y, size: 0.62, seed: (e.id * 0.31) % 1 }, { x: x - 0.12, y: 1.15, z: y - 0.05, size: 0.4, seed: (e.id * 0.71) % 1 });

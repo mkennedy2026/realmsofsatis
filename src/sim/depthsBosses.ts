@@ -4,6 +4,7 @@ import { attackDuration, attackOf, attackPhase } from './combat';
 import { DRILL, PICK, POUND, RIFT, SWING, type EnemyDef } from './data/enemies';
 import type { Room } from './dungeon/types';
 import { along, shock, spoil } from './ground';
+import { beginSpecial, runSpecial } from './kingSpecials';
 import { angleDiff, clamp, dist, nextRandom, turnTowards, type Vec } from './math';
 import { approach, between, onGuard, rest, whoosh, type AiContext } from './senses';
 import type { EnemyState, PlayerState } from './types';
@@ -189,6 +190,11 @@ const CRACK = { far: 13, r: 0.5, warn: 0.8, left: 3, damage: 10 };
 /** Puts one who fights in stages back to the first of them. */
 export function compose(e: EnemyState, def: EnemyDef): void {
   if (def.style !== 'king' && def.style !== 'delver') return;
+  if (def.style === 'king') {
+    delete e.special;
+    delete e.lastSpecial;
+    e.specialIn = 6.8;
+  }
   Object.assign(e, { enraged: false, stage: def.style === 'king' ? 1 : 0, molten: false, exposed: 0, guns: 0, chain: 0 });
 }
 
@@ -246,6 +252,9 @@ function split(b: Bout, x: number, y: number): void {
 export function king(b: Bout): void {
   const { e, target, def, ctx, inside } = b;
   const { dt, map, events, state } = ctx;
+  e.specialIn = (e.specialIn ?? 6.8) - dt;
+  if (e.action === 'kingSpecial' && e.special) return runSpecial(b, e.special);
+  delete e.special;
   // Whatever else may have shaken him meanwhile, he is down until his core has caught again.
   if (e.exposed > 0) return stagger(e, e.exposed);
   if (e.stage === 3 && !e.molten) {
@@ -292,6 +301,7 @@ export function king(b: Bout): void {
     return;
   }
 
+  if (e.cooldown <= 0 && (e.specialIn ?? 0) <= 0 && beginSpecial(b)) return;
   e.guns -= dt;
   if (e.cooldown <= 0 && inside(target) && Math.abs(angleDiff(to, e.facing)) < 0.5) {
     if (e.stage > 1 && e.guns <= 0) {

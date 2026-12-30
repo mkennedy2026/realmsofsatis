@@ -80,6 +80,7 @@ export type Action =
   | 'skill'
   /** The ability from their skill tree. */
   | 'ability'
+  | 'kingSpecial'
   | 'roar'
   | 'stagger'
   | 'dead'
@@ -220,7 +221,20 @@ export interface PlayerState extends Actor {
 /** startle: has just noticed you. hold: waits for you to come. flee: has had enough for the moment. */
 export type AiMode = 'idle' | 'startle' | 'chase' | 'circle' | 'retreat' | 'hold' | 'flee' | 'return';
 
+export type KingSpecialKind = 'charge' | 'drop' | 'roof' | 'chains' | 'breath';
+
+export interface KingSpecial {
+  kind: KingSpecialKind;
+  phase: 'warn' | 'active' | 'rest';
+  target: number;
+  facing: number;
+  restAt?: number;
+}
+
 export interface EnemyState extends Actor {
+  special?: KingSpecial;
+  specialIn?: number;
+  lastSpecial?: KingSpecialKind;
   kind: 'enemy';
   /** The player this one is bound to, for a warlock's servant. */
   owner?: number;
@@ -589,6 +603,7 @@ export type SimEvent =
   /** The last room anyone could find has been found. */
   | { type: 'explored' }
   | { type: 'rise'; actorId: number; x: number; y: number }
+  | { type: 'kingSpecial'; kind: KingSpecialKind; phase: KingSpecial['phase']; actorId: number; x: number; y: number }
   | { type: 'vanished'; actorId: number; x: number; y: number }
   | { type: 'appear'; actorId: number; x: number; y: number }
   | { type: 'broadside'; actorId: number }
