@@ -234,7 +234,7 @@ export interface KingSpecial {
 }
 
 export interface EnemyState extends Actor {
-  special?: KingSpecial;
+  special?: KingSpecial | null;
   specialIn?: number;
   lastSpecial?: KingSpecialKind;
   specialsSeen?: number;

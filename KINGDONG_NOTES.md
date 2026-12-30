@@ -12,6 +12,8 @@
 
 - Chains: visible flight, party-wide catch with cover and roll checks, reel-in, then a separate slow pound and recovery.
 
+- Furnace breath: planted windup, two-second fire sweep, pillar occlusion, and recovery.
+
 ## Checked
 - Focused Depths signals and boss tests, TypeScript.
 
@@ -21,4 +23,4 @@
 - Hosted captures, full suite, solo outcome matrix, stress.
 
 ## Next
-- Furnace breath, then full validation and captures. Capture after the attack set is in place.
+- Full suite against a verified solo mage seed, then hosted captures and tuning. Capture after the attack set is in place.

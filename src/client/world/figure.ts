@@ -1,6 +1,6 @@
 /** One figure in the world. What it does comes from the rules; how it gets from one pose to the next is worked out here. */
 import * as THREE from 'three';
-import { CHAINS, MOUNTAIN } from '../../sim/kingSpecials';
+import { BREATH, CHAINS, MOUNTAIN } from '../../sim/kingSpecials';
 import { RISE_TIME, SINK_TIME } from '../../sim/ai';
 import { FADE_TIME } from '../../sim/bosses';
 import { attackOf, attackPhase, servantSize } from '../../sim/combat';
@@ -552,6 +552,15 @@ export class Figure {
         return 0.14;
       case 'kingSpecial': {
         if (e.kind !== 'enemy' || !e.special) return idle();
+        if (e.special.kind === 'breath') {
+          const draw = between(t, 0.08, BREATH.windup);
+          const out = e.special.phase === 'rest' ? between(t - (e.special.restAt ?? t), 0.03, 0.9) : 0;
+          this.clip = 'roar';
+          mix(this.want, clips.kneel[0], clips.roar[1], draw * (1 - out));
+          mix(this.want, this.want, clips.idle[0], out);
+          this.want[AT.chest_pitch] += (e.special.phase === 'active' ? 19 + Math.sin(t * 30) * 2.3 : -17 * draw) * (1 - out);
+          return 0.08;
+        }
         if (e.special.kind === 'chains') {
           this.clip = 'call';
           if (t < CHAINS.reel) {

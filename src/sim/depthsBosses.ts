@@ -191,7 +191,7 @@ const CRACK = { far: 13, r: 0.5, warn: 0.8, left: 3, damage: 10 };
 export function compose(e: EnemyState, def: EnemyDef): void {
   if (def.style !== 'king' && def.style !== 'delver') return;
   if (def.style === 'king') {
-    delete e.special;
+    e.special = null;
     delete e.lastSpecial;
     delete e.specialsSeen;
     e.specialIn = 6.8;
@@ -255,7 +255,7 @@ export function king(b: Bout): void {
   const { dt, map, events, state } = ctx;
   e.specialIn = (e.specialIn ?? 6.8) - dt;
   if (e.action === 'kingSpecial' && e.special) return runSpecial(b, e.special);
-  delete e.special;
+  e.special = null;
   // Whatever else may have shaken him meanwhile, he is down until his core has caught again.
   if (e.exposed > 0) return stagger(e, e.exposed);
   if (e.stage === 3 && !e.molten) {

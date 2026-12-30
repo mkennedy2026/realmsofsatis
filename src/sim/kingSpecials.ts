@@ -2,7 +2,7 @@ import { setAction, stagger } from './actor';
 import { hurt, untouchable } from './combat';
 import type { Room } from './dungeon/types';
 import { shock } from './ground';
-import { clamp, dist, nextRandom } from './math';
+import { angleDiff, clamp, dist, nextRandom, turnTowards } from './math';
 import type { AiContext } from './senses';
 import type { EnemyState, KingSpecial, PlayerState } from './types';
 
@@ -20,7 +20,8 @@ export const MOUNTAIN = { windup: 0.58, air: 1.5, lock: 0.5, fall: 0.33, r: 1.85
 
 export const ROOF = { windup: 0.76, interval: 0.47, fuses: [1.04, 1.16, 1.28], r: 1.17, damage: 17, rest: 1.0 };
 export const CHAINS = { windup: 0.72, travel: 0.29, reel: 1.68, slam: 2.42, range: 9, pull: 7.2, r: 2.72, damage: 20, rest: 1.12 };
-const ROOF_SEEN = 1, CHAINS_SEEN = 2;
+export const BREATH = { windup: 0.98, active: 2, sweep: Math.PI * 44 / 180, half: Math.PI * 16 / 180, reach: 8.5, damage: 21, rest: 1.25 };
+const ROOF_SEEN = 1, CHAINS_SEEN = 2, BREATH_SEEN = 4;
 
 function cue({ e, ctx }: Bout, s: KingSpecial, phase: KingSpecial['phase']): void {
   s.phase = phase;
@@ -42,16 +43,18 @@ export function beginSpecial(b: Bout): boolean {
   const roof = e.stage >= 2 && e.lastSpecial !== 'roof' && (!((e.specialsSeen ?? 0) & ROOF_SEEN) || nextRandom(ctx.state) < 0.27);
   const chains = e.stage >= 2 && e.lastSpecial !== 'chains' && ctx.state.players.some(p => inside(p) && dist(e.x, e.y, p.x, p.y) <= CHAINS.range && ctx.map.clearShot(e.x, e.y, p.x, p.y)) &&
     (!((e.specialsSeen ?? 0) & CHAINS_SEEN) || nextRandom(ctx.state) < 0.24);
-  const kind = chains && ((e.specialsSeen ?? 0) & ROOF_SEEN) ? 'chains' : roof ? 'roof' : chains ? 'chains' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
+  const breath = e.stage === 3 && e.lastSpecial !== 'breath' && (!((e.specialsSeen ?? 0) & BREATH_SEEN) || nextRandom(ctx.state) < 0.31);
+  const kind = breath ? 'breath' : chains && ((e.specialsSeen ?? 0) & ROOF_SEEN) ? 'chains' : roof ? 'roof' : chains ? 'chains' : charge ? 'charge' : e.lastSpecial !== 'drop' ? 'drop' : null;
   const aimed = kind === 'charge' ? far : prey;
   if (!aimed || !kind) return false;
   const facing = Math.atan2(aimed.y - e.y, aimed.x - e.x);
   e.special = { kind, target: aimed.id, facing, phase: 'warn' };
   e.lastSpecial = kind;
+  if (kind === 'breath') e.specialsSeen = (e.specialsSeen ?? 0) | BREATH_SEEN;
   if (kind === 'roof') e.specialsSeen = (e.specialsSeen ?? 0) | ROOF_SEEN;
   if (kind === 'chains') e.specialsSeen = (e.specialsSeen ?? 0) | CHAINS_SEEN;
   e.specialIn = 7 + 3 * nextRandom(ctx.state);
-  e.facing = facing;
+  if (kind !== 'breath') e.facing = facing;
   e.struck = [];
   e.moving = false;
   setAction(e, 'kingSpecial');
@@ -84,7 +87,7 @@ function avalanche(b: Bout, s: KingSpecial): void {
   if (dist(x + dx, y + dy, e.x, e.y) > speed * dt * 0.26) {
     events.push({ type: 'crash', actorId: e.id, x: e.x + Math.cos(s.facing) * e.radius, y: e.y + Math.sin(s.facing) * e.radius });
     cue(b, s, 'rest');
-    delete e.special;
+    e.special = null;
     stagger(e, AVALANCHE.stagger);
     e.cooldown = AVALANCHE.stagger + 0.2;
   } else e.moving = true;
@@ -185,11 +188,31 @@ function drag(b: Bout, s: KingSpecial): void {
   recover(b, s);
 }
 
+function furnace(b: Bout, s: KingSpecial): void {
+  const { e, ctx: { dt, map, state, events }, inside } = b;
+  const { windup, active, sweep, half, reach, damage } = BREATH;
+  const since = e.actionTime - windup;
+  if (since < 0) {
+    e.facing = turnTowards(e.facing, s.facing - sweep, 3.6 * dt);
+    return;
+  }
+  if (since >= active) return recover(b, s);
+  if (s.phase === 'warn') cue(b, s, 'active');
+  const angle = e.facing = s.facing + sweep * (2 * since / active - 1);
+  for (const p of state.players) {
+    if (!inside(p) || untouchable(p) || e.struck.includes(p.id)) continue;
+    const d = dist(e.x, e.y, p.x, p.y);
+    if (d > Math.min(reach, e.radius * 0.89 + 25 * Math.max(0.07, since)) || Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), angle)) > half || !map.clearShot(e.x, e.y, p.x, p.y)) continue;
+    e.struck.push(p.id);
+    hurt(p, damage * e.might, angle, 2.4, events);
+  }
+}
+
 export function runSpecial(b: Bout, s: KingSpecial): void {
   const { e } = b;
   if (s.phase === 'rest') {
-    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : s.kind === 'chains' ? CHAINS.rest : AVALANCHE.rest)) {
-      delete e.special;
+    if (e.actionTime >= (s.restAt ?? e.actionTime) + (s.kind === 'drop' ? MOUNTAIN.rest : s.kind === 'roof' ? ROOF.rest : s.kind === 'chains' ? CHAINS.rest : s.kind === 'breath' ? BREATH.rest : AVALANCHE.rest)) {
+      e.special = null;
       setAction(e, 'idle');
       e.cooldown = 0.25;
     }
@@ -198,5 +221,6 @@ export function runSpecial(b: Bout, s: KingSpecial): void {
   if (s.kind === 'drop') mountain(b, s);
   else if (s.kind === 'roof') fallingRoof(b, s);
   else if (s.kind === 'chains') drag(b, s);
+  else if (s.kind === 'breath') furnace(b, s);
   else avalanche(b, s);
 }

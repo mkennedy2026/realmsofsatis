@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CollisionMap } from '../../sim/collision';
+import { updateOpenings } from '../../sim/loot';
 import type { Dungeon } from '../../sim/dungeon/types';
 import { CREST } from '../../sim/ground';
 import type { WorldState } from '../../sim/types';
@@ -13,7 +14,7 @@ const noise = (n: number) => { const f = Math.sin(n * 12.9898) * 43758.5453; ret
 
 /** One reusable batch of irregular, three-dimensional flagstones, not a projected warning. */
 export class BrokenFloor {
-  private readonly map: CollisionMap;
+  readonly map: CollisionMap;
   private readonly mesh: THREE.InstancedMesh;
   private readonly stone = new THREE.Object3D();
   private readonly tint = new THREE.Color();
@@ -47,15 +48,9 @@ export class BrokenFloor {
   }
 
   update(state: WorldState, v: View, seconds: number, dt: number, specks: Pick<Specks, 'burst'>): void {
-    const openings = `${state.opened}/${state.smashed}/${state.rooms.map(r => Number(r.locked)).join('')}`;
+    const openings = `${state.opened}/${state.smashed}/${state.rooms.map(r => Number(r.locked)).join('')}/${state.things.filter(t => t.kind === 'block').map(t => `${t.x}:${t.y}`).join(',')}`;
     if (openings !== this.openings) {
-      const closed: number[] = [];
-      const { barriers, width } = this.map.dungeon;
-      for (const b of barriers) {
-        if (b.kind === 'bars' ? (b.roomId === undefined || !state.rooms[b.roomId]?.locked) : state.opened.includes(b.id)) continue;
-        for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) closed.push(y * width + x);
-      }
-      this.map.setOpenings(closed, [], state.smashed);
+      updateOpenings(state, this.map);
       this.blocked.clear();
       this.openings = openings;
     }

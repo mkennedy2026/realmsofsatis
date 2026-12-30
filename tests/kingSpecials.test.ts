@@ -140,3 +140,30 @@ it('a roll avoids the throw, and a separate late roll escapes the pound', () => 
   late.step(0.85, t => ({ moveX: 1, dodge: t < 0.04 }));
   expect(late.me.hp).toBe(late.me.maxHp);
 });
+
+
+it('stage three furnace breath sweeps the front, stops at a pillar and wears off before another attack', () => {
+  const a = hall({ x: 17, y: 15.8 }, true);
+  Object.assign(a.king, { stage: 3, molten: true, specialsSeen: 3, lastSpecial: 'chains' });
+  const open = a.guest(17, 12.3);
+  const behind = a.guest(9, 13);
+  const covered = a.guest(20.7, 13);
+  const out = a.guest(23, 18);
+  expect(a.step(1/60)).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'kingSpecial', kind: 'breath', phase: 'warn' })]));
+  expect(only(a.step(0.92), 'hit')).toHaveLength(0);
+  const hits = only(a.step(2.13), 'hit');
+  expect(hits.map(h => h.targetId).sort()).toEqual([a.me.id, open.id].sort());
+  for (const p of [behind, covered, out]) expect(p.hp).toBe(p.maxHp);
+  expect(a.king.special?.phase).toBe('rest');
+  a.step(0.69);
+  expect(a.king.special?.phase).toBe('rest');
+});
+
+it('the furnace windup gives time to sidestep behind the planted king', () => {
+  const a = hall({ x: 15.2, y: 13 });
+  Object.assign(a.king, { stage: 3, molten: true, specialsSeen: 3, lastSpecial: 'chains' });
+  a.step(0.48, { moveY: 1 });
+  a.step(1.3, { moveX: -1 });
+  a.step(1.45);
+  expect(a.me.hp).toBe(a.me.maxHp);
+});

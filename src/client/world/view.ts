@@ -22,6 +22,7 @@ import { Fixtures, type Shown, piece } from './fixtures';
 import { type Flame, Flames } from './flames';
 import type { Foot } from './gait';
 import { Laid } from './laid';
+import { BREATH } from '../../sim/kingSpecials';
 import { BrokenFloor } from './brokenFloor';
 import { Lava } from './lava';
 import { Phials } from './phials';
@@ -318,9 +319,11 @@ export class WorldView {
       this.figures.delete(id);
     }
 
-    if (this.dungeon && (this.brokenFloor || state.hazards.some(h => h.kind !== 'cinders'))) {
+    const breathing = shown.filter(({ e }) => e.kind === 'enemy' && e.action === 'kingSpecial' && e.special?.kind === 'breath');
+    if (this.dungeon && (this.brokenFloor || breathing.length || state.hazards.some(h => h.kind !== 'cinders'))) {
       (this.brokenFloor ??= new BrokenFloor(stage.scene, this.dungeon)).update(state, v, seconds, dt, effects.specks);
     }
+    for (const king of breathing) this.breathe(king, flames, sparks, dt);
     this.moltenGround(state, v, dt, sparks);
     this.valves(state, me, v);
     for (const t of this.traders) {
@@ -453,6 +456,44 @@ export class WorldView {
         over.drop(x + 0.28 * Math.cos(a), 1.25 + 0.28 * Math.sin(a), y, 0.056, water, 1);
       }
       if (Math.hypot(me.x - x, me.y - y) < 3) marks.ring(x, y, 6, 0.055, water, 0.67, 0.035);
+    }
+  }
+
+  /** Burning air from the mouth out to the same cone and cover the host uses. */
+  private breathe({ e, x, y, figure }: Shown, flames: Flame[], lamps: Spark[], dt: number): void {
+    if (e.kind !== 'enemy' || !e.special || e.special.phase === 'rest') return;
+    const map = this.brokenFloor?.map;
+    if (!map) return;
+    const { seconds } = this, a = e.facing;
+    const mouth = figure?.spot('head', 0, 0, 0);
+    const head = mouth ? mouth.y - 0.31 : 2.45;
+    const origin = e.radius * 0.89;
+    const sx = x + Math.cos(a) * origin, sy = y + Math.sin(a) * origin;
+    if (e.special.phase === 'warn') {
+      const k = Math.min(1, e.actionTime / BREATH.windup);
+      flames.push({ x: sx, y: head - 0.1, z: sy, size: 0.15 + 0.52 * k, seed: 0.82, glow: 1.25 });
+      lamps.push(spark(sx, head, sy, [1, 0.33, 0.06], 33 * k, 3.1));
+      if (dt > 0 && Math.random() < dt * 21 * k) this.effects.specks.burst('embers', 2, sx, head, sy, a, 0.8);
+      return;
+    }
+    const since = e.actionTime - BREATH.windup;
+    const far = Math.min(BREATH.reach, origin + 25 * Math.max(0.07, since));
+    for (let ray = -3; ray <= 3; ray++) {
+      const turn = a + ray / 3 * BREATH.half;
+      const cx = Math.cos(turn), cy = Math.sin(turn);
+      const edge = Math.abs(ray) / 3;
+      for (let i = 0; i < 13; i++) {
+        const d = origin + (i + 0.5 + 0.42 * Math.sin(seconds * 16 + i * 1.2 + ray)) * 0.56;
+        if (d > far) break;
+        const px = x + cx * d, py = y + cy * d;
+        if (!map.clearShot(e.x, e.y, px, py)) break;
+        const k = (d - origin) / (BREATH.reach - origin);
+        const height = head * (1 - k) ** 1.37 + 0.08;
+        const size = (0.94 + 0.52 * Math.sin(k * Math.PI)) * (1 - 0.45 * edge) * Math.min(1, (far - d) * 1.65 + 0.22);
+        flames.push({ x: px, y: height, z: py, size, seed: ((i * 37 + (ray + 3) * 53) % 97) / 97, glow: 0.12 });
+        if (ray === 0 && i % 4 === 1) lamps.push(spark(px, height + 0.27, py, [1, 0.39, 0.075], 42, 3.2));
+        if (dt > 0 && Math.random() < dt * (ray === 0 ? 5 : 1.9)) this.effects.specks.burst('embers', 1, px, height, py, turn, 0.8);
+      }
     }
   }
 
