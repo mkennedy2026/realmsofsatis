@@ -386,7 +386,7 @@ export class Game {
       if (who && dropsIn(who, this.view.fixtures.inWater(ev))) setTimeout(() => this.audio.play('stepHeavy', ev, 1.6), RISE_TIME * 980);
     }
     // Noted at every room, so that a page that closes loses very little.
-    if (ev.type === 'coins' || ev.type === 'bought' || ev.type === 'roomEntered' || ev.type === 'roomCleared' || ev.type === 'solved') change((p) => carry(p, me.coins, this.learned()));
+    if (ev.type === 'coins' || ev.type === 'bought' || ev.type === 'roomEntered' || ev.type === 'roomCleared' || ev.type === 'solved' || ev.type === 'xp') change((p) => carry(p, me.coins, this.learned()));
     else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
       this.out = false;
       const learned = this.lesson();

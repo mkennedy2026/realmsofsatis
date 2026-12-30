@@ -618,7 +618,7 @@ export class Simulation {
       const [ux, uy] = [Math.cos(p.facing + off), Math.sin(p.facing + off)];
       this.state.bolts.push({
         id: this.state.nextId++, kind, heavy: p.heavy, might: (volley ? (off === 0 ? 0.82 : 0.48) : three && kind === 'ember' ? 0.55 : 1) * booted * moving, bounce: kind === 'arrow' && !p.heavy && p.boons.includes('ricochet') ? 1 : 0,
-        struck: [], ownerId: p.id, fromPlayer: true, x: p.x + cx * from, y: p.y + cy * from, vx: ux * ranged, vy: uy * ranged, life: reach / ranged,
+        struck: [], ownerId: p.id, fromPlayer: true, ...(off ? { aside: true as const } : {}), x: p.x + cx * from, y: p.y + cy * from, vx: ux * ranged, vy: uy * ranged, life: reach / ranged,
         ...(knows(p, 'm_far_sight') || knows(p, 'a_point_blank') ? { origin: { x: p.x, y: p.y } } : {}),
       });
     }
@@ -818,7 +818,7 @@ export class Simulation {
         if (met) {
           b.struck.push(met.id);
           if (shot?.blast) return burst();
-          sound(met, loot, b.ownerId);
+          if (!b.aside) sound(met, loot, b.ownerId);
           if (!shot?.through) return false;
         }
       }

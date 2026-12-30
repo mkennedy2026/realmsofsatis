@@ -5,8 +5,8 @@ const KEEP = {
   opening: "Three key fragments open the captain's door.",
   door: "The captain's door",
   waiting: 'The captain is waiting.',
-  explored: 'The captain will leave you his best.',
-  improves: 'Every one you find improves what the captain leaves behind.',
+  explored: 'The captain will leave you more coin.',
+  improves: 'Every one you find adds to the coin the captain leaves behind.',
   fallen: ['The Dutchman is drowned', 'Under the great hatch, a stair goes down.'],
 } as const;
 

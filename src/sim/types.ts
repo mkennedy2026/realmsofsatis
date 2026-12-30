@@ -319,6 +319,8 @@ export interface Bolt {
   ownerId: number;
   /** Launch point for range-based capstones. */
   origin?: { x: number; y: number };
+  /** One of the outer ones of three. It strikes foes, but rings and lights nothing: one shot counts once in a puzzle. */
+  aside?: true;
   /** A piercing Black sun can only burst once. */
   burstSpent?: true;
   fromPlayer: boolean;

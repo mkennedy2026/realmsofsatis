@@ -206,6 +206,18 @@ describe('bells', () => {
     expect(s.sim.state.puzzles[0].step).toBe(1);
   });
 
+  it('are struck once by a shot that comes in threes', () => {
+    const s = arena({ build: (b, room) => {
+      b.puzzle('count', room, 18, 12, { order: [1] });
+      b.thing('bell', 18, 8, room, 0);
+    }, classId: 'mage', at: { x: 18, y: 9.1 } });
+    s.me.boons.push('embers');
+    const events = hit(s, 18, 8);
+    expect(events.filter((e) => e.type === 'shot')).toHaveLength(1);
+    expect(count(events, 'rung')).toBe(1);
+    expect(s.sim.state.puzzles[0].step).toBe(1);
+  });
+
   it('the tablet can be read, and is remembered', () => {
     const s = arena({ build: BELLS, at: { x: 24, y: 30 } });
     expect(inReach(s.sim.state, s.d, s.me)).toHaveProperty('thing');

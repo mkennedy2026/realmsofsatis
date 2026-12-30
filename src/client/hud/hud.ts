@@ -60,7 +60,7 @@ const NOTES: Record<string, string> = {
   'The Spiked Floor': 'Stand at the edge and watch. The stones that hold are shown for a moment.',
   "The Trader's Den": 'He takes coins, and asks no questions.',
   'The Relic Vault': 'A power lies here. Open one vault and the other shuts for good.',
-  'The Arms Vault': 'Open one vault and the other shuts for good.',
+  'The Arms Vault': 'Coins and flasks lie here. Open one vault and the other shuts for good.',
   'The Blood Altar': 'It gives a power, and takes a fifth of your health until the run ends.',
   'The Spring': 'Clean water. One drink, and it mends everything.',
   'The Counting Room': 'A thief! Bring him down before he is away with the takings.',
