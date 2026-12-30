@@ -975,6 +975,17 @@ export class Simulation {
     if (room.sprung || !hosts.length) return;
     const doors = this.dungeon.barriers.filter((b) => b.kind === 'bars' && b.roomId === room.id);
     if (!guests.some((p) => doors.every((b) => distanceTo(b, p.x, p.y) > CLEAR_OF_BARS))) return;
+    // A boss is met by the whole party: whoever has left the camp and is up is brought in beside the first, not shut out.
+    if (hosts.some((e) => ENEMIES[e.type].boss)) {
+      const lead = guests.find((p) => doors.every((b) => distanceTo(b, p.x, p.y) > CLEAR_OF_BARS))!;
+      for (const p of s.players) {
+        if (p === lead || p.action === 'dead' || inRoom(this.dungeon.rooms[0], p.x, p.y)) continue;
+        if (inRoom(rect, p.x, p.y) && doors.every((b) => distanceTo(b, p.x, p.y) > CLEAR_OF_BARS)) continue;
+        const spots = [0.9, 1.4, 2].flatMap((far) => [0, Math.PI, 0.6, Math.PI - 0.6, -0.6, Math.PI + 0.6].map((turn) => ({ x: lead.x + Math.cos(turn) * far, y: lead.y + Math.sin(turn) * far })));
+        const at = spots.find(({ x, y }) => inRoom(rect, x, y) && this.map.isFree(x, y, p.radius) && this.map.lineOfSight(lead.x, lead.y, x, y) && s.players.every((o) => o === p || dist(o.x, o.y, x, y) > 0.6)) ?? lead;
+        Object.assign(p, { x: at.x, y: at.y });
+      }
+    }
     room.locked = true;
     updateOpenings(s, this.map);
     // Nobody is left standing in the doorway.

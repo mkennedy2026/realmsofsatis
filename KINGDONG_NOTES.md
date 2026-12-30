@@ -26,3 +26,6 @@
 - Full suite against a verified solo mage seed, then hosted captures and tuning. Capture after the attack set is in place.
 
 - LEAD 00:24: full suite 1032 passed after all five abilities. GPT limit reached here.
+- LEAD 00:30: a boss gate no longer shuts out party members: anyone who has left the camp is brought in beside the first. Full suite 1034 passed.
+- Seen in Chrome with two players: entrance, shock wave, mountain drop shadow. NOT seen in Chrome: avalanche, falling roof, chains, furnace breath, fissures. 500-game stress not run on this version.
+- Balance open: solo bots won 3 of 50 Depths runs before the new abilities (all mage).
