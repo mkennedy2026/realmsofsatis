@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, ImageLoader, NoColorSpace, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
 import { ASSETS, assetName } from '../assets';
 
-type Kind = 'pos' | 'nor' | 'uv' | 'bone' | 'idx';
+type Kind = 'pos' | 'nor' | 'uv' | 'bone' | 'idx' | 'dye';
 export type Part = { n: number; lo: number[]; size: number[] } & Partial<Record<Kind, [offset: number, type: string, count: number]>> & Record<string, unknown>;
 export interface Model<T> {
   parts: Record<string, Part>;
@@ -54,6 +54,8 @@ export function unpack(data: ArrayBuffer, p: Part): BufferGeometry {
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('normal', new BufferAttribute(read('nor'), 4, true));
   g.setAttribute('uv', new BufferAttribute(read('uv'), 2, true));
+  // Which of it is cloth that takes the wearer's colour
+  if (p.dye) g.setAttribute('dyed', new BufferAttribute(read('dye'), 1, true));
   // A weapon's part only names its bone
   if (Array.isArray(p.bone)) {
     const bone = read('bone');

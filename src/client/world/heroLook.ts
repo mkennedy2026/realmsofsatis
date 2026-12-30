@@ -10,26 +10,34 @@ const SKIN = 0.34;
 export const CLOTH_DYE = 0.09;
 
 /** Change the pigment, not the baked texture detail. Neutral choices run the exact original shader math. */
-export function dye(material: THREE.MeshStandardMaterial, reference: number, preserveMetal = false): (colour?: string) => void {
+export function dye(material: THREE.MeshStandardMaterial, reference: number, preserveMetal = false, marked = false): (colour?: string) => void {
   const enabled = { value: 0 };
+  const pigment = { value: new THREE.Color(0xffffff) };
   const compile = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.heroDye = enabled;
+    shader.uniforms.heroPigment = pigment;
+    // Where only some of a mesh is cloth, its vertices say which.
+    if (marked) shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float dyed;\nvarying float vDyed;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDyed = dyed;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float heroDye;')
+      .replace('#include <common>', `#include <common>\nuniform float heroDye; uniform vec3 heroPigment;${marked ? ' varying float vDyed;' : ''}`)
       .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;', `
         float grain = pow(max(dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.001) / ${reference.toFixed(3)}, 0.75);
-        float amount = heroDye;
+        float amount = heroDye${marked ? ' * vDyed' : ''};
         ${preserveMetal ? '#ifdef USE_METALNESSMAP\namount *= 1.0 - smoothstep(0.15, 0.65, texture2D(metalnessMap, vMetalnessMapUv).b);\n#endif' : ''}
-        diffuseColor.rgb = mix(sampledDiffuseColor.rgb, diffuseColor.rgb * grain, amount);
+        // What is not dyed still darkens with the rest of the figure, but not towards the pigment.
+        diffuseColor.rgb = mix(sampledDiffuseColor.rgb * diffuseColor.rgb / max(heroPigment, vec3(0.001)), diffuseColor.rgb * grain, amount);
         diffuseColor.a *= sampledDiffuseColor.a;`));
   };
-  material.customProgramCacheKey = () => `${key} dye ${reference} ${preserveMetal}`;
+  material.customProgramCacheKey = () => `${key} dye ${reference} ${preserveMetal} ${marked}`;
   return colour => {
     enabled.value = colour ? 1 : 0;
     material.color.set(colour ?? 0xffffff);
+    pigment.value.copy(material.color);
     // What cold, fire and wear are laid over, frame by frame.
     material.userData.pigment = colour ? material.color.clone() : undefined;
   };

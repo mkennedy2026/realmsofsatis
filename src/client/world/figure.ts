@@ -110,6 +110,8 @@ const BURNING: ReadonlySet<string> = new Set(['furnaceguard', 'minerboss', 'king
 
 const shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const SPHERE = new THREE.Sphere(new THREE.Vector3(0, 0, 1), 1.9);
+/** Robes are broad and catch much light: dyed this much deeper than they were painted, they match the swatch. */
+const DEEP = 2.2;
 const string = new THREE.LineBasicMaterial({ color: 0xa79c86 });
 const HURT = new THREE.Color(0.55, 0.12, 0.06);
 const COLD = new THREE.Color(0.55, 0.72, 0.95);
@@ -246,7 +248,14 @@ export class Figure {
     let clothDye: ((colour?: string) => void) | undefined;
     if (cast.cloth) {
       const wool = makeMaterial(cast.cloth);
-      if (hero) clothDye = dye(wool, CLOTH_DYE, true);
+      if (hero) {
+        const drapes = dye(wool, CLOTH_DYE, true);
+        const robe = cast.body.hasAttribute('dyed') ? dye(own, cast.dyeFrom ? cast.dyeFrom * DEEP : CLOTH_DYE, true, true) : null;
+        clothDye = (colour) => {
+          drapes(colour);
+          robe?.(colour);
+        };
+      }
       wool.side = THREE.DoubleSide;
       wool.shadowSide = THREE.DoubleSide;
       cast.cloths.forEach((shape, k) => {

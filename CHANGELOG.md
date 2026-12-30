@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.2 (2026-12-30)
+
+- Cloth colour now dyes robes, tunics, hoods and collars too, not only the cape and loose cloth. Armour, leather and trim keep their own colours.
+- Crimson can be chosen by every class.
+
 ## 1.18.1 (2026-12-30)
 
 - The skin, hair and cloth colours you choose now show in the dungeon. They were turning white once a run began.

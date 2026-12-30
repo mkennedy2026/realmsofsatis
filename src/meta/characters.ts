@@ -20,7 +20,7 @@ export const LOOKS = {
   beard: ['None', 'Stubble', 'Full', 'Forked', 'Original'],
   skin: ['#f1cfae', '#d9a47c', '#a9744f', '#70452c', '#45291b'],
   hairColour: ['#e2c27a', '#8a5a2b', '#3b2416', '#151210', '#8d8d8d', '#8f2f1c'],
-  cloth: ['#7d1f1f', '#1f3d6b', '#2f5433', '#4b2d63', '#2b2b2b', '#b08a3e'],
+  cloth: ['#7d1f1f', '#1f3d6b', '#2f5433', '#4b2d63', '#2b2b2b', '#b08a3e', '#7d1f1f'],
 } as const;
 export type Look = Record<keyof typeof LOOKS, number>;
 export const LOOK_KEYS = Object.keys(LOOKS) as (keyof Look)[];

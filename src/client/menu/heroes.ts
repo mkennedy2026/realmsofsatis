@@ -28,7 +28,7 @@ const swatch = (colour?: string): HTMLElement => el('i', { 'aria-hidden': 'true'
 const COLOUR_NAMES: Partial<Record<keyof Look, readonly string[]>> = {
   skin: ['Fair', 'Warm', 'Tan', 'Brown', 'Deep'],
   hairColour: ['Blond', 'Chestnut', 'Dark brown', 'Black', 'Grey', 'Auburn'],
-  cloth: ['Crimson', 'Navy', 'Forest', 'Violet', 'Charcoal', 'Gold'],
+  cloth: ['Crimson', 'Navy', 'Forest', 'Violet', 'Charcoal', 'Gold', 'Crimson'],
 };
 const levelLine = (c: Character): string => `${CLASSES[c.classId].name} · Level ${standing(c.xp).level}`;
 const face = (c: Character): HTMLElement => portrait(c.classId, heldBy(c), c.look);

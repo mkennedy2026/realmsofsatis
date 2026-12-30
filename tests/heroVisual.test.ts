@@ -88,6 +88,22 @@ describe('knight visual integration', () => {
     plain.dispose();
   });
 
+  it('marks the fabric of every shipped body, and dyes nothing else of it', () => {
+    for (const id of HERO_MODEL_CLASSES) {
+      const pack = JSON.parse(readFileSync(`public/assets/${id}.json`, 'utf8'));
+      const g = unpack(Uint8Array.from(Buffer.from(pack.data, 'base64')).buffer, pack.parts.body);
+      const dyed = g.getAttribute('dyed');
+      expect(dyed.count).toBe(g.getAttribute('position').count);
+      const on = Array.from({ length: dyed.count }, (_, i) => dyed.getX(i));
+      expect(on.every(v => v === 0 || v === 1)).toBe(true);
+      expect(on.some(v => v === 1) && on.some(v => v === 0)).toBe(true);
+      expect(pack.dyeFrom).toBeGreaterThan(0);
+      // The flask is nobody's robe.
+      const bone = g.getAttribute('skinIndex');
+      expect(on.some((v, i) => v === 1 && bone.getX(i) === pack.bones.indexOf('flask'))).toBe(false);
+    }
+  });
+
   it('shares pending portrait requests for equivalent looks and falls back without a document', async () => {
     const first = heroPortrait('knight', original);
     expect(heroPortrait('knight', { ...original })).toBe(first);

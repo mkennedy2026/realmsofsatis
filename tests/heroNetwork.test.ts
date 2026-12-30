@@ -76,7 +76,7 @@ const broadcast = (room: Room) => { for (let i = 0; i < EVERY; i++) room.tick();
 describe('hosted hero appearance', () => {
   it('validates each saved palette index without coercion and ignores unknown fields', async () => {
     const { accounts, file } = await account();
-    accounts.save('Ann', { ...fresh(), characters: [{ ...hero('h1'), look: { face: '2', hair: 4, beard: 'length', skin: -1, hairColour: 1.5, cloth: 6, extra: true } }] });
+    accounts.save('Ann', { ...fresh(), characters: [{ ...hero('h1'), look: { face: '2', hair: 4, beard: 'length', skin: -1, hairColour: 1.5, cloth: 7, extra: true } }] });
     expect(new Accounts(file).of('Ann')[0].look).toEqual(original);
   });
 

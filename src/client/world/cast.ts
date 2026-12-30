@@ -24,6 +24,8 @@ export interface Meta {
   scale: number;
   flask: string;
   cloth: ClothShape[];
+  /** How bright the cloth on its body was painted, on average: what a dye is measured against. */
+  dyeFrom?: number;
 }
 
 export interface Cast {
@@ -49,6 +51,7 @@ export interface Cast {
   /** What part of its weapon cuts the air, along the bone that holds it. */
   edge: [number, number];
   env: THREE.Texture;
+  dyeFrom?: number;
 }
 
 export interface HeroHead {
@@ -161,6 +164,7 @@ export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | 
     }
   } else head = undefined;
   return {
+    dyeFrom: meta.dyeFrom,
     name,
     body,
     low: m.geometry('low'),

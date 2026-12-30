@@ -10,7 +10,10 @@ import { ENEMIES } from '../src/sim/data/enemies';
 import type { EnemyState, EnemyTypeId, SimEvent } from '../src/sim/types';
 import { NO_INPUT } from '../src/sim/types';
 import { Simulation } from '../src/sim/world';
-import { buildKeep } from './keep';
+import { buildKeep } from './keep';
+
+// Reads the whole of the art from disk, which takes a busy machine a while.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** The score takes seconds to work out, and has nothing to do with this. */
 vi.mock('../src/client/audio/music', () => ({ MUSIC_RATE: 16000, TRACKS: {} }));

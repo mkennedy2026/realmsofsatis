@@ -14,3 +14,5 @@ The bake keeps the shipped metadata and the original dynamic skirt, appending a 
 The checker decodes the quantized buffers and checks metadata, rigid indices, posed bounds, wrist joins, idle surface proximity against all six equipment choices, equipment pivots across clips/alternates and texture dimensions. Animation in the browser remains a separate visual gate.
 
 Head transform: **identity** on LeePerrySmith mesh coordinates (metres, +X forward, +Y left, +Z up). For any object use `bpy.data.objects['knight atelier.head'].matrix_world.inverted() @ obj.matrix_world @ vertex.co`. Bind to `head` (index 3). No overall scale, translation or turn. Keep the neck down to local Z −0.055 m, trim the scan's flared shoulders. Body supplies the raised mail and fabric collar, not a second face. Game head origin remains chest-local (0.02, 0, 0.25). Original bone list and all animation metadata stay unchanged.
+
+After `compact.py`, run `python -B tools/art/heroes/fabric.py CLASS` to mark robes, tunics and collars for the chosen cloth colour. Without it a body still works, but only its loose cloth takes the dye.

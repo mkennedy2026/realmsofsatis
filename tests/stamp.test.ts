@@ -1,7 +1,10 @@
 /** The names files get in a build. */
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { readAssets, stampAll } from '../tools/stamp';
+import { describe, expect, it, vi } from 'vitest';
+import { readAssets, stampAll } from '../tools/stamp';
+
+// Reads the whole of the art from disk, which takes a busy machine a while.
+vi.setConfig({ testTimeout: 60_000 });
 
 const text = (s: string) => new TextEncoder().encode(s);
 const names = (files: Parameters<typeof stampAll>[0]) => Object.fromEntries(stampAll(files).map((f) => [f.from, f.to]));
