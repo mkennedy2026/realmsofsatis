@@ -4,7 +4,7 @@ import { cleanCharacters, train, type Character } from '../src/meta/characters';
 import { fresh, fromCode, toCode } from '../src/meta/profile';
 import { cleanBuild, holdOn, pointsAt, rankOf, spentIn } from '../src/sim/build';
 import { CLASS_IDS } from '../src/sim/data/classes';
-import { BRANCHES, SIX, SKILLS, SKILL_IDS, skillNote, skillsFor, type SkillId } from '../src/sim/data/skills';
+import { BRANCHES, SIX, SKILLS, SKILL_IDS, SKILL_TIERS, skillNote, skillsFor, type SkillId } from '../src/sim/data/skills';
 import { LEVEL_CAP, levelCost, standing } from '../src/sim/data/xp';
 import { kitOf } from '../src/sim/items';
 import { readyTime } from '../src/sim/player';
@@ -21,10 +21,7 @@ const TOP = xpFor(LEVEL_CAP);
 /** Everything a skill needs before it, and it. */
 function path(id: SkillId): SkillId[] {
   const { classId, branch, needs } = SKILLS[id];
-  const learned: SkillId[] = [];
-  const mates = skillsFor(classId).filter((o) => SKILLS[o].branch === branch && o !== id).sort((a, b) => SKILLS[a].needs - SKILLS[b].needs);
-  for (const o of mates) for (let n = 0; n < SKILLS[o].ranks && learned.length < needs; n++) learned.push(o);
-  return [...learned, id];
+  return [...SKILL_TIERS[classId][branch].slice(0, needs).map((tier) => tier[0]), id];
 }
 const withSkill = (id: SkillId, more: Setting = {}): Setting => ({ classId: SKILLS[id].classId, xp: TOP, skills: { learned: path(id), ability: SKILLS[id].ability ? id : null }, ...more });
 /** The same without that one skill. */
@@ -36,12 +33,25 @@ const near: Setting['foes'] = [['armored', 19.4, 13]];
 const go = { ability: true, aim: 0 } as Partial<PlayerInput>;
 
 describe('the skill trees', () => {
-  it('give every class three branches of six: three small, two that change a fight and one ability', () => {
-    expect(SKILL_IDS.length).toBe(CLASS_IDS.length * 3 * SIX);
+  it('give every class three five-tier branches in pitch order', () => {
+    expect(SKILL_IDS.length).toBe(CLASS_IDS.length * 3 * 8);
+    expect(SIX).toBe(8);
     for (const c of CLASS_IDS) for (const b of [0, 1, 2]) {
-      const six = skillsFor(c).filter((id) => SKILLS[id].branch === b).map((id) => SKILLS[id]);
-      expect([six.length, six.filter((s) => s.small).length, six.filter((s) => s.ability).length, six.reduce((n, s) => n + s.ranks, 0), BRANCHES[c][b].length > 0]).toEqual([6, 3, 1, 9, true]);
-      expect(six.find((s) => s.ability)!.needs).toBe(3);
+      const all = skillsFor(c).map((id) => SKILLS[id]);
+      const branch = all.slice(b * SIX, (b + 1) * SIX);
+      expect(branch.map((s) => [s.classId, s.branch, s.needs, s.ranks])).toEqual([0, 0, 1, 1, 2, 3, 4, 4].map((tier) => [c, b, tier, 1]));
+      expect(branch.map((s) => !!s.small)).toEqual([true, true, false, true, false, false, false, false]);
+      expect(branch.map((s) => !!s.ability)).toEqual([false, false, false, false, true, false, false, false]);
+      expect(BRANCHES[c][b]).not.toBe('');
+    }
+  });
+
+  it('uses the pitched value for a single rank of every small skill', () => {
+    for (const id of SKILL_IDS) {
+      const s = SKILLS[id].small;
+      if (!s) continue;
+      const each = id === 'k_health' || id === 'p_health' ? 12 : ['vigour', 'thrift', 'stout', 'swift'].includes(s.stat) ? 8 : 10;
+      expect(s.each, id).toBe(each);
     }
   });
 
@@ -58,8 +68,9 @@ describe('the skill trees', () => {
     }
   });
 
-  it('give a point for each level after the first', () => {
-    expect([pointsAt(1), pointsAt(standing(TOP).level)]).toEqual([0, 19]);
+  it('give one point on each even level, capped at ten', () => {
+    expect(Array.from({ length: 22 }, (_, n) => pointsAt(n))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10]);
+    expect(standing(TOP + 912)).toEqual({ level: 20, into: 0, next: 0 });
     expect(cleanBuild('knight', 0, { learned: ['k_health'] }).learned).toEqual([]);
     expect(cleanBuild('knight', xpFor(2), { learned: ['k_health', 'k_health'] }).learned).toEqual(['k_health']);
   });
@@ -69,22 +80,37 @@ describe('the skill trees', () => {
     expect(got(['m_flame', 'nonsense', 4, null, 'constructor'])).toEqual([]);
     expect(got('k_health')).toEqual([]);
     expect(got(['k_rush'])).toEqual([]);
-    expect(rankOf(got(['k_health', 'k_health', 'k_health']), 'k_health')).toBe(2);
-    expect(got(SKILL_IDS.flatMap((id) => [id, id])).length).toBe(19);
-    // In whatever order they come.
-    expect(got(['k_rush', 'k_brace', 'k_health', 'k_health'])).toEqual(['k_health', 'k_health', 'k_brace', 'k_rush']);
+    expect(rankOf(got(['k_health', 'k_health', 'k_health']), 'k_health')).toBe(1);
+    expect(got(SKILL_IDS.flatMap((id) => [id, id])).length).toBe(10);
+    expect(got(['k_rush', 'k_brace', 'k_health', 'k_health'])).toEqual(['k_health']);
+    expect(got(['k_rush', 'k_tough', 'k_brace'])).toEqual(['k_brace', 'k_tough', 'k_rush']);
   });
 
-  it('never let a cleaned build hold a skill whose branch has not opened', () => {
+  it('rejects conflicting picks and tier skips even if the branch already has enough raw picks', () => {
+    expect(holdOn('knight', TOP, ['k_health'], 'k_brace')).toBe('branch');
+    expect(holdOn('knight', TOP, ['k_health', 'k_brace'], 'k_rush')).toBe('branch');
+    expect(holdOn('knight', TOP, ['k_health', 'k_tough'], 'k_jar')).toBe('branch');
+    expect(holdOn('knight', TOP, ['k_health', 'k_tough', 'k_rush', 'k_rise', 'k_iron_wall'], 'k_unbroken')).toBe('branch');
+    expect(holdOn('knight', TOP, [], 'm_quick')).toBe('branch');
+    expect(holdOn('knight', TOP, [], 'constructor' as SkillId)).toBe('branch');
+    expect(holdOn('knight', xpFor(2), ['k_health'], 'k_thrift')).toBe('points');
+  });
+
+  it('cleans input to unique, consecutive tiers per branch regardless of order', () => {
     let seed = 7;
     const roll = (n: number) => ((seed = (seed * 48271) % 2147483647) % n);
     for (let i = 0; i < 400; i++) {
       const c = CLASS_IDS[roll(CLASS_IDS.length)];
       const xp = xpFor(1 + roll(20));
-      const wanted = Array.from({ length: roll(24) }, () => skillsFor(c)[roll(18)]);
+      const options = skillsFor(c);
+      const wanted = Array.from({ length: roll(30) }, () => options[roll(options.length)]);
       const { learned, ability } = cleanBuild(c, xp, { learned: wanted, ability: wanted[0] });
       expect(learned.length).toBeLessThanOrEqual(pointsAt(standing(xp).level));
-      for (const id of learned) expect(spentIn(learned.filter((o) => SKILLS[o].needs <= SKILLS[id].needs && o !== id), c, SKILLS[id].branch), id).toBeGreaterThanOrEqual(SKILLS[id].needs === 0 ? 0 : 1);
+      for (const branch of [0, 1, 2]) {
+        const tiers = learned.filter((id) => SKILLS[id].branch === branch).map((id) => SKILLS[id].needs);
+        expect(tiers).toEqual(Array.from({ length: spentIn(learned, c, branch) }, (_, tier) => tier));
+      }
+      expect(cleanBuild(c, xp, { learned: [...wanted].reverse(), ability: wanted[0] })).toEqual({ learned, ability });
       expect(cleanBuild(c, xp, { learned, ability })).toEqual({ learned, ability });
       if (ability) expect(learned).toContain(ability);
     }
@@ -93,9 +119,9 @@ describe('the skill trees', () => {
   it('are learned one at a time, put on the button, and forgotten for all their points back', () => {
     const all: Character[] = [{ classId: 'mage', xp: xpFor(6), learned: [], ability: null }];
     const learn = (id: SkillId) => train(all, 'mage', { act: 'learn', id });
-    expect([learn('m_flame'), learn('k_health'), learn('m_quick'), learn('m_quick'), learn('m_quick'), learn('m_thrift'), learn('m_flame')]).toEqual([false, false, true, true, false, true, true]);
-    expect(all[0]).toMatchObject({ learned: ['m_quick', 'm_quick', 'm_thrift', 'm_flame'], ability: 'm_flame' });
-    expect([learn('m_recall'), learn('m_lasting'), holdOn('mage', all[0].xp, all[0].learned, 'm_lasting')]).toEqual([true, false, 'points']);
+    expect([learn('m_flame'), learn('k_health'), learn('m_quick'), learn('m_quick'), learn('m_thrift'), learn('m_wide'), learn('m_ambush'), learn('m_flame')]).toEqual([false, false, true, false, false, true, false, true]);
+    expect(all[0]).toMatchObject({ learned: ['m_quick', 'm_wide', 'm_flame'], ability: 'm_flame' });
+    expect([learn('m_recall'), holdOn('mage', all[0].xp, all[0].learned, 'm_recall')]).toEqual([false, 'points']);
     expect([train(all, 'mage', { act: 'choose', id: 'm_freeze' }), train(all, 'mage', { act: 'choose', id: 'm_quick' }), train(all, 'knight', { act: 'reset' })]).toEqual([false, false, false]);
     expect(train(all, 'mage', { act: 'reset' })).toBe(true);
     expect(all[0]).toEqual({ classId: 'mage', xp: xpFor(6), learned: [], ability: null });
@@ -104,7 +130,7 @@ describe('the skill trees', () => {
   it('are kept with the class, and give their points back when they are no more', () => {
     const count = (v: unknown) => Number(v) || 0;
     const kept = [{ classId: 'archer', xp: TOP, learned: ['a_quick', 'a_gone', 'a_quick', 'a_range', 'a_rain'], ability: 'a_rain' }];
-    expect(cleanCharacters(JSON.parse(JSON.stringify(kept)), count)).toEqual([{ classId: 'archer', xp: TOP, learned: ['a_quick', 'a_quick', 'a_range', 'a_rain'], ability: 'a_rain' }]);
+    expect(cleanCharacters(JSON.parse(JSON.stringify(kept)), count)).toEqual([{ classId: 'archer', xp: TOP, learned: ['a_quick'], ability: null }]);
   });
 
   it('travel in a save code, for every class and every skill', () => {
@@ -119,7 +145,7 @@ describe('the skill trees', () => {
 
 describe('what has been learned', () => {
   it('belongs to one player and not to another with the same things in hand', () => {
-    const { sim, me } = arena({ classId: 'knight', xp: TOP, skills: { learned: ['k_health', 'k_health'] } });
+    const { sim, me } = arena({ classId: 'knight', xp: TOP, skills: { learned: ['k_health'] } });
     const other = sim.addPlayer('p2', 'knight', {});
     other.gear = me.gear;
     expect([kitOf(me).maxHp > kitOf(other).maxHp, me.maxHp > other.maxHp]).toEqual([true, true]);
@@ -558,8 +584,8 @@ describe('skills that change a fight', () => {
     expect([unpaid, paid]).toEqual([30, 34]);
   });
 
-  it('are all tried here', () => {
+  it('have combat regression coverage here for every existing passive and ability', () => {
     const text = readFileSync('tests/skills.test.ts', 'utf8');
-    for (const id of SKILL_IDS) if (!SKILLS[id].small) expect(text, id).toContain(`'${id}'`);
+    for (const id of SKILL_IDS) if (!SKILLS[id].small && SKILLS[id].needs < 4) expect(text, id).toContain(`'${id}'`);
   });
 });

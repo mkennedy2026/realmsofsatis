@@ -1,10 +1,10 @@
 /** What someone has made of their class: which skills they have learned, checked, and what those come to. */
-import { SKILLS, SKILL_IDS, skillsFor, type AbilityDef, type SkillId, type SmallId } from './data/skills';
+import { SKILLS, SKILL_TIERS, skillsFor, type AbilityDef, type SkillId, type SmallId } from './data/skills';
 import { CLASSES } from './data/classes';
 import { standing } from './data/xp';
 import type { ClassId, Gear } from './types';
 
-/** learned: every skill once for each time it was learned. ability: the one that has the button. */
+/** learned: one skill per unlocked tier. ability: the one that has the button. */
 export interface Build {
   learned: SkillId[];
   ability: SkillId | null;
@@ -15,27 +15,33 @@ export const NO_SKILLS: readonly SkillId[] = [];
 export const rankOf = (learned: readonly SkillId[], id: SkillId): number => learned.reduce((n, s) => n + (s === id ? 1 : 0), 0);
 export const knows = (p: { skills: readonly SkillId[] }, id: SkillId): boolean => p.skills.includes(id);
 
-/** One for every level after the first. */
-export const pointsAt = (level: number): number => level - 1;
+/** One on each even level, up to ten. */
+export const pointsAt = (level: number): number => Math.max(0, Math.min(10, Math.floor(level / 2)));
 /** Points that have gone into a branch. */
 export const spentIn = (learned: readonly SkillId[], classId: ClassId, branch: number): number => learned.filter((id) => SKILLS[id].classId === classId && SKILLS[id].branch === branch).length;
 
 /**
- * Whatever was asked for, as far as this class at this level can have it: no skill of another
- * class, none learned oftener than it can be, none before its branch has opened, and no more in
- * all than there are points for. What does not pass is left out, and so its points are free again.
+ * Keep only requested choices this class can afford, with one pick at each consecutive tier.
+ * Old or conflicting input is resolved shallowest tier first, then by branch and choice order.
+ * Invalid choices and repeat ranks are dropped and their points remain free.
  */
 export function cleanBuild(classId: ClassId, xp: number, raw: { learned?: unknown; ability?: unknown }): Build {
-  const wanted = (Array.isArray(raw.learned) ? raw.learned : []).filter((id): id is SkillId => typeof id === 'string' && Object.hasOwn(SKILLS, id));
+  const wanted = new Set(Array.isArray(raw.learned) ? raw.learned : []);
+  const branches = SKILL_TIERS[classId];
   let left = pointsAt(standing(xp).level);
-  const learned: SkillId[] = [];
-  // Those that open first are looked at first, so the order they were learned in does not matter.
-  for (const id of [...skillsFor(classId)].sort((a, b) => SKILLS[a].needs - SKILLS[b].needs)) {
-    const { ranks, needs, branch } = SKILLS[id];
-    if (spentIn(learned, classId, branch) < needs) continue;
-    for (let n = Math.min(ranks, rankOf(wanted, id)); n > 0 && left > 0; n--, left--) learned.push(id);
+  const kept = new Set<SkillId>();
+  const depth = branches.map(() => 0);
+  for (let tier = 0; left > 0 && tier < branches[0].length; tier++) {
+    for (const [branch, tiers] of branches.entries()) {
+      if (!left || depth[branch] !== tier) continue;
+      const choice = tiers[tier].find((id) => wanted.has(id));
+      if (choice === undefined) continue;
+      kept.add(choice);
+      depth[branch]++;
+      left--;
+    }
   }
-  learned.sort((a, b) => SKILL_IDS.indexOf(a) - SKILL_IDS.indexOf(b));
+  const learned = skillsFor(classId).filter((id) => kept.has(id));
   const able = learned.filter((id) => SKILLS[id].ability);
   return { learned, ability: able.find((id) => id === raw.ability) ?? able[0] ?? null };
 }
@@ -43,9 +49,12 @@ export function cleanBuild(classId: ClassId, xp: number, raw: { learned?: unknow
 /** Why a skill cannot be learned just now, or null if it can. */
 export type Hold = 'full' | 'branch' | 'points';
 export function holdOn(classId: ClassId, xp: number, learned: readonly SkillId[], id: SkillId): Hold | null {
-  const { ranks, needs, branch } = SKILLS[id];
-  if (rankOf(learned, id) >= ranks) return 'full';
-  if (spentIn(learned, classId, branch) < needs) return 'branch';
+  if (!Object.hasOwn(SKILLS, id) || SKILLS[id].classId !== classId) return 'branch';
+  if (learned.includes(id)) return 'full';
+  const { needs, branch } = SKILLS[id];
+  const tiers = SKILL_TIERS[classId][branch];
+  const hasPick = (tier: readonly SkillId[]) => tier.some((choice) => learned.includes(choice));
+  if (hasPick(tiers[needs]) || !tiers.slice(0, needs).every(hasPick)) return 'branch';
   return learned.length >= pointsAt(standing(xp).level) ? 'points' : null;
 }
 

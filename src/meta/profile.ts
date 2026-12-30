@@ -3,7 +3,7 @@
  * It is kept in the player's own browser, and can be carried to another as a short code.
  * Nothing here touches a page or a disk, so that a server could keep it instead one day.
  */
-import { skillsFor, type SkillId } from '../sim/data/skills';
+import { skillCodeOrder, type SkillId } from '../sim/data/skills';
 import { BASES, BASE_IDS, USUAL, choices, type BaseId } from '../sim/data/arms';
 import { BOONS, BOON_IDS, GIFT_IDS, POWER_IDS, type BoonId, type PowerId } from '../sim/data/boons';
 import { CLASSES, CLASS_IDS } from '../sim/data/classes';
@@ -219,11 +219,11 @@ function unpack(text: string): Uint8Array | null {
   return Uint8Array.from(out);
 }
 
-/** Skills as a letter each, by their place in the class's list. */
-const places = (classId: ClassId, ids: readonly SkillId[]): string => ids.map((id) => LETTERS[skillsFor(classId).indexOf(id)]).join('');
+/** Skills as a letter each, using stable save positions rather than their order in the tree. */
+const places = (classId: ClassId, ids: readonly SkillId[]): string => ids.map((id) => LETTERS[skillCodeOrder(classId).indexOf(id)]).join('');
 const skillsAt = (classId: string, text: unknown): SkillId[] => {
   const known = CLASS_IDS.find((c) => c === classId);
-  return known && typeof text === 'string' ? [...text].map((c) => skillsFor(known)[LETTERS.indexOf(c)]).filter((id) => id !== undefined) : [];
+  return known && typeof text === 'string' ? [...text].map((c) => skillCodeOrder(known)[LETTERS.indexOf(c)]).filter((id) => id !== undefined) : [];
 };
 
 /** The whole of it as something short enough to paste into a message. A run under way is counted as if it stopped here. */

@@ -390,14 +390,14 @@ describe('what a hosted game teaches', () => {
     guest.session.train('knight', { act: 'learn', id: 'k_wide' as never });
     guest.session.train('mage', { act: 'learn', id: 'm_quick' });
     t.run(40);
-    expect(characterOf(book.of('Bo'), 'knight').learned).toEqual(['k_health', 'k_health']);
+    expect(characterOf(book.of('Bo'), 'knight').learned).toEqual(['k_health']);
     expect(characterOf(book.of('Bo'), 'mage').learned).toEqual([]);
     expect(told(t, 'p2').maxHp).toBe(before + 12);
     for (const s of [host.session, guest.session]) {
       expect(of(s, 'p2').maxHp).toBe(before + 12);
       expect(kitOf(of(s, 'p2'))).toEqual(kitOf(told(t, 'p2')));
     }
-    expect(characterOf(guest.told, 'knight').learned).toEqual(['k_health', 'k_health']);
+    expect(characterOf(guest.told, 'knight').learned).toEqual(['k_health']);
   });
 
   it('cannot be spent or replaced once in the dungeon and moving', () => {
@@ -427,7 +427,7 @@ describe('what a hosted game teaches', () => {
 
   it('lets abilities be used over a slow line, and seen by the others', () => {
     const book = new Pages();
-    const learned = ['k_health', 'k_health', 'k_brace', 'k_rush'] as const;
+    const learned = ['k_health', 'k_jar', 'k_rush'] as const;
     book.set('Bo', [{ classId: 'knight', xp: 2000, learned, ability: 'k_rush' }]);
     const { t, host, guest } = company(book);
     host.events.length = 0;

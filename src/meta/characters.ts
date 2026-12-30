@@ -98,7 +98,7 @@ export function train(all: Character[], who: string, order: Training): boolean {
     return true;
   }
   const { act, id } = order;
-  if (!Object.hasOwn(SKILLS, id) || SKILLS[id].classId !== classId) return false;
+  if (typeof id !== 'string' || !Object.hasOwn(SKILLS, id) || SKILLS[id].classId !== classId) return false;
   if (act === 'choose') {
     if (!SKILLS[id].ability || !one.learned.includes(id)) return false;
     one.ability = id;
