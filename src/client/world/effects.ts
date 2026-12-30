@@ -236,6 +236,12 @@ export class Effects {
         if (who) specks.burst('dust', 5, who.x, 0.08, who.y);
         return;
       }
+      case 'erupted':
+        if (ev.kind === 'tremor') {
+          specks.burst('dust', 28, ev.x, 0.16, ev.y, undefined, ev.r * 2);
+          specks.burst('stones', 25, ev.x, 0.16, ev.y, undefined, ev.r * 1.8);
+        }
+        return;
       case 'slam':
         specks.burst('dust', 30, ev.x, 0.1, ev.y, undefined, 5);
         specks.burst('stones', 24, ev.x, 0.1, ev.y, undefined, 2);

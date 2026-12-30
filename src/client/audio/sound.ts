@@ -400,6 +400,13 @@ export class Sound {
       case 'raised':
         this.play('boon', ev);
         break;
+      case 'ground':
+        if (ev.kind === 'fissure' || ev.kind === 'tremor') this.play('crash', ev, 0.45, 0.65);
+        break;
+      case 'erupted':
+        if (ev.kind === 'tremor') this.play('slam', ev, 0.75, 1.15);
+        if (ev.kind === 'fissure') this.play('emberBig', ev, 0.65, 0.77);
+        break;
       case 'slam':
       case 'crash':
         this.play(ev.type, ev);

@@ -9,6 +9,8 @@ export interface Pool {
   x: number;
   y: number;
   r: number;
+  toX?: number;
+  toY?: number;
   left: number;
   total: number;
 }
@@ -24,7 +26,7 @@ void main() {
 // pools: x, z, radius, age from 0 (just spilled) to 1 (gone).
 const F = /* glsl */ `
 varying vec2 at;
-uniform vec4 pools[ ${MOST_POOLS} ]; uniform int count; uniform float seconds;
+uniform vec4 pools[ ${MOST_POOLS} ]; uniform vec2 ends[ ${MOST_POOLS} ]; uniform int count; uniform float seconds;
 vec2 h2( vec2 p ) { vec3 q = fract( p.xyx * vec3( .1031, .1030, .0973 ) ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.xx + q.yz ) * q.zy ); }
 float grain( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h2( i ).x, h2( i + vec2( 1, 0 ) ).x, f.x ), mix( h2( i + vec2( 0, 1 ) ).x, h2( i + 1.0 ).x, f.x ), f.y ); }
 float fbm( vec2 p ) { return grain( p ) * .57 + grain( p * 2.13 + 7.1 ) * .29 + grain( p * 4.41 + 3.7 ) * .14; }
@@ -45,7 +47,10 @@ void main() {
     if ( i >= count ) break;
     vec4 p = pools[ i ];
     float spread = .72 + .28 * smoothstep( 0.0, .12, p.w );
-    float s = 1.0 - length( at + warp * .34 - p.xy ) / ( p.z * spread );
+    vec2 axis = ends[i] - p.xy;
+    bool trench = dot(axis,axis) > .001;
+    vec2 foot = p.xy + axis * clamp(dot(at - p.xy,axis) / max(.001,dot(axis,axis)),0.0,1.0);
+    float s = 1.0 - length( at + warp * (trench ? .09 : .34) - foot ) / ( p.z * (trench ? 1.0 : spread) );
     halo = max( halo, smoothstep( -.4, .15, s + ragged ) * ( 1.0 - smoothstep( .8, 1.0, p.w ) ) );
     float k = exp( 7.0 * s ); sum += k; age += k * p.w;
     deep += exp( 9.0 * s );
@@ -107,7 +112,8 @@ void main() {
 export class Lava {
   readonly mesh: THREE.Mesh;
   private readonly pools = Array.from({ length: MOST_POOLS }, () => new THREE.Vector4());
-  private readonly uniforms = { pools: { value: this.pools }, count: { value: 0 }, seconds: { value: 0 } };
+  private readonly ends = Array.from({ length: MOST_POOLS }, () => new THREE.Vector2());
+  private readonly uniforms = { ends: { value: this.ends }, pools: { value: this.pools }, count: { value: 0 }, seconds: { value: 0 } };
 
   constructor(scene: THREE.Scene) {
     const flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -136,10 +142,11 @@ export class Lava {
     if (!n) return;
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
     for (let i = 0; i < n; i++) {
-      const { x, y, r, left, total } = pools[i];
+      const { x, y, r, left, total, toX = x, toY = y } = pools[i];
+      this.ends[i].set(toX, toY);
       this.pools[i].set(x, y, r, Math.min(1, Math.max(0, 1 - left / total)));
       const room = r * SPILL;
-      [x0, x1, y0, y1] = [Math.min(x0, x - room), Math.max(x1, x + room), Math.min(y0, y - room), Math.max(y1, y + room)];
+      [x0, x1, y0, y1] = [Math.min(x0, x - room, toX - room), Math.max(x1, x + room, toX + room), Math.min(y0, y - room, toY - room), Math.max(y1, y + room, toY + room)];
     }
     this.mesh.position.set((x0 + x1) / 2, 0.017, (y0 + y1) / 2);
     this.mesh.scale.set((x1 - x0) / 2, 1, (y1 - y0) / 2);

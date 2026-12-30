@@ -65,7 +65,8 @@ it.each(['squire', 'knight', 'lord'] as const)('draws no danger areas on %s, onl
     expect(marks.ring.mock.calls.filter(call => call[2] !== 0.74 && call[2] !== 6)).toEqual([]);
     const pools = lava.update.mock.calls.flatMap(call => call[0]);
     expect(pools.length).toBeGreaterThan(0);
-    for (const p of pools) expect([p.x, p.y, p.r]).toEqual([20, 8, 0.95]);
+    expect(pools).toEqual(expect.arrayContaining([expect.objectContaining({ x: 20, y: 8, r: 0.95 }),
+      expect.objectContaining({ x: 12, y: 8, toX: 15, toY: 12, r: 0.5 })]));
     expect(marks.burning).not.toHaveBeenCalled();
   }
 });
@@ -171,9 +172,23 @@ it('frames distant entrances for the attending player, not for others, and gives
   const lead = () => { draw(); return stage.update.mock.lastCall![1].y; };
   expect(lead()).toBeLessThan(-9);
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
-  try { expect(lead()).toBe(0); } finally { vi.unstubAllGlobals(); }
-  me.y = 31;
+  try { expect(lead()).toBeLessThan(-9); } finally { vi.unstubAllGlobals(); }
+  Object.assign(me, { x: king.x, y: king.y + 25.9 });
+  expect(lead()).toBeLessThan(-9);
+  me.y = king.y + 26.1;
   expect(lead()).toBe(0);
   me.y = 20; king.intro = 0.2;
   expect(lead()).toBe(0);
+});
+
+it.each(['shock', 'tremor', 'fissure'] as const)('draws physical %s stones from the live state and clears them when it ends', kind => {
+  const { king, state, stage, draw } = hall();
+  const spec = { kind, x: 14, y: 12, toX: kind === 'fissure' ? 21 : 14, toY: 12, r: 2, warn: kind === 'shock' ? 0 : 0.3, left: 2, damage: 5 };
+  spoil(king, spec, { state, events: [] });
+  draw();
+  const stones = stage.scene.getObjectByName('heaved flagstones') as THREE.InstancedMesh;
+  expect(stones?.count).toBeGreaterThan(0);
+  state.hazards = [];
+  draw();
+  expect(stones.count).toBe(0);
 });

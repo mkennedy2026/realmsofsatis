@@ -8,7 +8,7 @@ import type { EnemyState, Entity, Hazard, SimEvent, WorldState } from './types';
 /** Seconds between one bite of burning ground and the next. */
 const BEAT = 0.5;
 /** Half the width of a ring of shock. */
-const CREST = 0.2;
+export const CREST = 0.2;
 /** No more of it than this at once: the oldest goes out. */
 const MOST = 48;
 
@@ -55,11 +55,11 @@ const VENTS = 6;
 const RINGS = { reach: 3.2, damage: 10 };
 
 /** As far along a heading as there is open floor, up to `far`. */
-export function along(map: CollisionMap, x: number, y: number, dir: number, far: number): Vec {
+export function along(map: CollisionMap, x: number, y: number, dir: number, far: number, pillars = false): Vec {
   let [toX, toY] = [x, y];
   for (let s = 0.25; s <= far; s += 0.25) {
     const [nx, ny] = [x + Math.cos(dir) * s, y + Math.sin(dir) * s];
-    if (!map.isOpen(Math.floor(nx), Math.floor(ny))) break;
+    if (!map.isOpen(Math.floor(nx), Math.floor(ny)) || (pillars && !map.clearShot(x, y, nx, ny))) break;
     [toX, toY] = [nx, ny];
   }
   return { x: toX, y: toY };
@@ -74,7 +74,7 @@ export function leaveGround(e: EnemyState, mark: Vec, ctx: Making & { map: Colli
     ctx.state.shells.push({ id: ctx.state.nextId++, x: mark.x, y: mark.y, r, left: fuse, total: fuse, body: false, damage });
   }
   if (leaves === 'vent') {
-    const to = along(ctx.map, e.x, e.y, e.facing, VENTS);
+    const to = along(ctx.map, e.x, e.y, e.facing, VENTS, true);
     spoil(e, { kind: 'fissure', x: e.x + cx * 0.4, y: e.y + cy * 0.4, toX: to.x, toY: to.y, r: 0.55, warn: 0.4, left: 1.6, damage: 9 }, ctx);
   }
   if (leaves === 'shock') {
@@ -89,7 +89,7 @@ function met(h: Hazard, a: Entity, map: CollisionMap): boolean {
   if (h.kind === 'shock') return Math.abs(dist(h.x, h.y, a.x, a.y) - h.r) <= a.radius + CREST && map.clearShot(h.x, h.y, a.x, a.y);
   const [dx, dy] = [h.toX - h.x, h.toY - h.y];
   const k = clamp(((a.x - h.x) * dx + (a.y - h.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-  return dist(h.x + dx * k, h.y + dy * k, a.x, a.y) - a.radius * 0.5 <= h.r;
+  return dist(h.x + dx * k, h.y + dy * k, a.x, a.y) - a.radius * 0.5 <= h.r && (h.kind !== 'fissure' || map.clearShot(h.x + dx * k, h.y + dy * k, a.x, a.y));
 }
 
 /** Runs once a tick, after everyone has moved. */

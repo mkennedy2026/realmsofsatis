@@ -22,6 +22,7 @@ import { Fixtures, type Shown, piece } from './fixtures';
 import { type Flame, Flames } from './flames';
 import type { Foot } from './gait';
 import { Laid } from './laid';
+import { BrokenFloor } from './brokenFloor';
 import { Lava } from './lava';
 import { Phials } from './phials';
 import { machineryOf } from '../../sim/traps';
@@ -87,6 +88,7 @@ export class WorldView {
   private beast: { model: Model<unknown>; skin: Skin } | null = null;
   private marks!: Marks;
   private lava!: Lava;
+  private brokenFloor?: BrokenFloor;
   private over!: Marks;
   private flames!: Flames;
   private bolts!: Bolts;
@@ -143,6 +145,8 @@ export class WorldView {
     if (d.realm === 'depths' && (d.traps.some(t => t.kind === 'spikes') || d.puzzles.some(p => p.grid))) await loadMachine(this.kit, stage.env, 'spikeworks');
     // The same stones, furnished anew for another difficulty, keep their light.
     const stands = this.dungeon?.tiles === d.tiles && this.level !== null;
+    this.brokenFloor?.dispose();
+    this.brokenFloor = undefined;
     this.fixtures?.dispose();
     this.pieces?.dispose();
     for (const t of this.traders.splice(0)) {
@@ -193,6 +197,9 @@ export class WorldView {
     for (const f of this.figures.values()) f.dispose();
     this.figures.clear();
     this.effects.clear();
+    this.brokenFloor?.dispose();
+    this.brokenFloor = undefined;
+    this.lava.update([], this.seconds);
     this.bolts.clear();
     this.laid.clear();
     this.phials.clear();
@@ -309,7 +316,10 @@ export class WorldView {
       this.figures.delete(id);
     }
 
-    this.cinders(state, v, dt, sparks);
+    if (this.dungeon && (this.brokenFloor || state.hazards.some(h => h.kind !== 'cinders'))) {
+      (this.brokenFloor ??= new BrokenFloor(stage.scene, this.dungeon)).update(state, v, seconds, dt, effects.specks);
+    }
+    this.moltenGround(state, v, dt, sparks);
     this.valves(state, me, v);
     for (const t of this.traders) {
       const inside = t.x > v.x0 - ROOM && t.x < v.x1 + ROOM && t.y > v.y0 - ROOM && t.y < v.y1 + ROOM;
@@ -444,12 +454,22 @@ export class WorldView {
     }
   }
 
-  /** Only the molten rock that is really lying there. No blow, wave or crack is marked out beforehand or while it hurts. */
-  private cinders(state: WorldState, v: View, dt: number, sparks: Spark[]): void {
-    const pools = state.hazards.filter((h) => h.kind === 'cinders' && h.warn <= 0 && h.x + h.r >= v.x0 && h.x - h.r <= v.x1 && h.y + h.r >= v.y0 && h.y - h.r <= v.y1);
+  /** Surface and reflected light of actual molten rock; never a warning decal. */
+  private moltenGround(state: WorldState, v: View, dt: number, sparks: Spark[]): void {
+    const pools = state.hazards.filter((h) => (h.kind === 'cinders' || h.kind === 'fissure') && h.warn <= 0 &&
+      Math.max(h.x, h.toX) + h.r >= v.x0 && Math.min(h.x, h.toX) - h.r <= v.x1 &&
+      Math.max(h.y, h.toY) + h.r >= v.y0 && Math.min(h.y, h.toY) - h.r <= v.y1);
     this.lava.update(pools, this.seconds);
-    for (const { x, y, r, id, left, total } of pools) {
+    for (const { x, y, toX, toY, r, id, kind, left, total } of pools) {
       const heat = Math.min(1, left / total + 0.15) * Math.min(1, left / 0.5);
+      if (kind === 'fissure') {
+        const n = Math.max(1, Math.ceil(Math.hypot(toX - x, toY - y) / 3));
+        for (let i = 0; i < n; i++) {
+          const t = (i + 0.5) / n;
+          sparks.push(spark(x + (toX - x) * t, 0.28, y + (toY - y) * t, [1, 0.27, 0.045], 13 * heat, 2.5));
+        }
+        continue;
+      }
       sparks.push(spark(x, 0.45, y, [1, 0.3, 0.05], 11 * heat * (0.9 + 0.1 * Math.sin(this.seconds * 13 + id)), 2.4));
       if (dt > 0 && Math.random() < dt * 2.5 * heat) this.effects.specks.burst('embers', 1, x, 0.1, y, undefined, r * 2.2);
     }

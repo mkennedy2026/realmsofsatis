@@ -238,7 +238,7 @@ function split(b: Bout, x: number, y: number): void {
   const dirs = ctx.state.players.filter(inside).map((p) => Math.atan2(p.y - y, p.x - x));
   if (e.stage === 3) for (const off of [-0.5, 0.5]) dirs.push(Math.atan2(target.y - y, target.x - x) + off);
   for (const dir of dirs) {
-    const to = along(ctx.map, x, y, dir, far);
+    const to = along(ctx.map, x, y, dir, far, true);
     spoil(e, { kind: 'fissure', x, y, toX: to.x, toY: to.y, ...crack }, ctx);
   }
 }
