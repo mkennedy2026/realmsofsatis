@@ -1,4 +1,6 @@
 /** The computer player, taught what is new in Dongs Depths: rings to roll through, cracks to step off, and valves to bring the king to. */
+import { AVALANCHE, BREATH, CHAINS } from '../src/sim/kingSpecials';
+import { angleDiff, dist } from '../src/sim/math';
 import { onGuard } from '../src/sim/senses';
 import type { Hazard, PlayerInput, PlayerState } from '../src/sim/types';
 import { isValve } from '../src/sim/valves';
@@ -38,10 +40,49 @@ export function makeDepthsBot(sim: Simulation, playerId: string): () => PlayerIn
     if (me.action === 'dead') return input;
     const go = (angle: number, more: Partial<PlayerInput>): PlayerInput => ({ ...input, attack: false, moveX: Math.cos(angle), moveY: Math.sin(angle), ...more });
 
+    const canRoll = !me.dodgeHeld && me.stamina > 30;
+    const chooseWay = (heading: number) => {
+      for (const off of [0, -0.45, 0.45, -0.9, 0.9, -1.55, 1.55, Math.PI]) {
+        const a = heading + off;
+        if ([0.65, 1.3, 1.95].every(r => sim.map.isFree(me.x + Math.cos(a) * r, me.y + Math.sin(a) * r, me.radius))) return a;
+      }
+      return heading;
+    };
+    const ruler = s.enemies.find(e => e.action === 'kingSpecial' && e.special?.phase !== 'rest');
+    const move = ruler?.special;
+    if (ruler && move && !input.drink) {
+      const dx = me.x - ruler.x, dy = me.y - ruler.y;
+      const far = Math.hypot(dx, dy), out = Math.atan2(dy, dx), t = ruler.actionTime;
+      const evade = (a: number, dodge = false) => go(chooseWay(a), { block: false, dodge: dodge && canRoll });
+      if (move.kind === 'charge') {
+        const depth = dx * Math.cos(move.facing) + dy * Math.sin(move.facing);
+        const off = dy * Math.cos(move.facing) - dx * Math.sin(move.facing);
+        if (depth > -0.3 && Math.abs(off) < ruler.radius + me.radius + 0.52) {
+          const away = move.facing + (off >= 0 ? Math.PI / 2 : -Math.PI / 2);
+          return evade(away, t > AVALANCHE.windup - 0.14 && depth < 3.6);
+        }
+      }
+      if (move.kind === 'chains' && sim.map.clearShot(ruler.x, ruler.y, me.x, me.y)) {
+        if (t >= CHAINS.windup - 0.11 && t < CHAINS.windup + CHAINS.travel && far < CHAINS.range + 0.2) return evade(out, true);
+        if (t >= CHAINS.reel && far < CHAINS.r + me.radius + 0.72) return evade(out, t > CHAINS.slam - 0.26);
+      }
+      if (move.kind === 'breath' && far < BREATH.reach + 0.6 && sim.map.clearShot(ruler.x, ruler.y, me.x, me.y)) {
+        const off = angleDiff(out, move.facing);
+        const leading = angleDiff(out, ruler.facing);
+        if (Math.abs(off) < BREATH.sweep + BREATH.half + 0.17 && (move.phase !== 'active' || leading > -BREATH.half - 0.14)) {
+          return evade(far > 3.2 ? out : out + Math.sign(off || -1) * 1.42, move.phase === 'active' && Math.abs(leading) < BREATH.half + 0.11);
+        }
+      }
+    }
+    const falling = s.shells.filter(b => (b.kingDrop !== undefined || b.kingRock !== undefined) && b.left < (b.kingDrop !== undefined ? 0.49 : 0.85))
+      .sort((a, b) => a.left - b.left).find(b => dist(me.x, me.y, b.x, b.y) < b.r + me.radius + 0.35);
+    if (falling) return go(chooseWay(Math.atan2(me.y - falling.y, me.x - falling.x)), { block: false, dodge: canRoll && falling.left < 0.39 });
+
     for (const h of s.hazards) {
+      if (h.friendly) continue;
       if (h.kind === 'shock') {
         const gap = Math.hypot(me.x - h.x, me.y - h.y) - h.r;
-        if (gap > 0 && gap < 1.3 && !me.dodgeHeld && me.stamina > 30) return go(Math.atan2(h.y - me.y, h.x - me.x), { block: false, dodge: true });
+        if (h.warn < 0.12 && sim.map.clearShot(h.x, h.y, me.x, me.y) && gap > 0 && gap < 1.3 && !me.dodgeHeld && me.stamina > 30) return go(Math.atan2(h.y - me.y, h.x - me.x), { block: false, dodge: true });
         continue;
       }
       const [dx, dy] = [h.toX - h.x, h.toY - h.y];
@@ -55,6 +96,7 @@ export function makeDepthsBot(sim: Simulation, playerId: string): () => PlayerIn
     if (!king || input.dodge || input.block || input.drink) return input;
     const far = (t: { x: number; y: number }) => Math.hypot(t.x - me.x, t.y - me.y);
     const [valve] = s.things.filter((t) => isValve(t) && t.roomId === king.roomId).sort((a, b) => a.left - b.left || far(a) - far(b));
+    if (!valve) return input;
     const close = Math.hypot(valve.x - king.x, valve.y - king.y) - king.radius < 5.8;
     const there = far(valve) < 1;
     return go(Math.atan2(valve.y - me.y, valve.x - me.x), { ...(there ? { moveX: 0, moveY: 0 } : {}), use: far(valve) < 1.2 && close && !valve.on && !me.useHeld });

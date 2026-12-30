@@ -24,3 +24,5 @@
 
 ## Next
 - Full suite against a verified solo mage seed, then hosted captures and tuning. Capture after the attack set is in place.
+
+- LEAD 00:24: full suite 1032 passed after all five abilities. GPT limit reached here.

@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 export interface Stamped {
@@ -40,7 +40,7 @@ export function stampAssets(): Plugin {
       return { define: { __STAMPED__: JSON.stringify(Object.fromEntries(files.map((f) => [f.from, f.to]))) } };
     },
     configResolved: ({ root, build }) => {
-      out = join(root, build.outDir, 'assets');
+      out = resolve(root, build.outDir, 'assets');
     },
     closeBundle: () => {
       for (const f of files) {
