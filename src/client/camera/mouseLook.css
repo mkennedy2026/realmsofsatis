@@ -16,3 +16,6 @@
 .shoulder-reticle::after { left: 4.5px; top: 1px; bottom: 1px; width: 1px; }
 #menu .shoulder-settings { margin: 12px 0 0; }
 
+
+.mouse-look-prompt.patient:not([hidden]) { animation: mouse-look-late 0s 2.5s both; }
+@keyframes mouse-look-late { from { visibility: hidden; } to { visibility: visible; } }

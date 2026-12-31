@@ -15,8 +15,9 @@ export function escapeRouter(keys: EscapeKeys) {
   let held = false;
   let focused = false;
   let claimed = false;
+  let kept = false;
   const settle = () => {
-    const wanted = held && focused;
+    const wanted = held && focused && !kept;
     if (wanted && !claimed) claimed = keys.claim(() => claimed && keys.send());
     else if (!wanted && claimed) {
       claimed = false;
@@ -27,6 +28,11 @@ export function escapeRouter(keys: EscapeKeys) {
     /** The page has taken or let go of the mouse. */
     held(now: boolean) {
       held = now;
+      settle();
+    },
+    /** In full screen the page itself keeps Esc, so nothing need be claimed. */
+    kept(now: boolean) {
+      kept = now;
       settle();
     },
     focus(now: boolean) {

@@ -6,7 +6,7 @@
 import { app, BaseWindow, clipboard, globalShortcut, ipcMain, net, protocol, screen, session, utilityProcess, WebContentsView, type IpcMainEvent, type UtilityProcess, type WebContents } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -57,8 +57,25 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.userAgentFallback = `${app.userAgentFallback} SatisDesktop`;
 
+/** TEMPORARY: what happens to Esc and the mouse, to be taken out again. */
+const note = (what: string): void => {
+  try {
+    appendFileSync(join(app.getPath('userData'), 'esc.log'), `${Date.now()} ${what}
+`);
+  } catch {
+    // Never mind.
+  }
+};
+
 const escape = escapeRouter({
-  claim: (pressed) => !TEST && globalShortcut.register('Escape', pressed),
+  claim: (pressed) => {
+    const got = !TEST && globalShortcut.register('Escape', () => {
+      note('hotkey fired');
+      pressed();
+    });
+    note(`hotkey claimed ${got}`);
+    return got;
+  },
   release: () => globalShortcut.unregister('Escape'),
   send: () =>
     void game.webContents.executeJavaScript(
@@ -82,8 +99,28 @@ function tell(change: Partial<State>): void {
   if (was !== state.show) (state.show === 'menu' ? panel : game).webContents.focus();
 }
 
-function fullScreen(): void {
-  window_.setFullScreen(!window_.isFullScreen());
+/**
+ * Full screen as a game has it: the page asks for it and keeps Esc to itself, so that Chromium
+ * neither leaves full screen nor takes the mouse away for good when Esc is pressed.
+ */
+function fullScreen(on = !window_.isFullScreen()): void {
+  if (!on) {
+    escape.kept(false);
+    void game.webContents.executeJavaScript('navigator.keyboard?.unlock(); document.fullscreenElement ? document.exitFullscreen() : undefined', true).catch(() => {});
+    window_.setFullScreen(false);
+    return;
+  }
+  window_.setFullScreen(true);
+  void game.webContents
+    .executeJavaScript(
+      "(async () => { try { await document.documentElement.requestFullscreen(); await navigator.keyboard.lock(['Escape']); return 'kept' } catch (e) { return String(e) } })()",
+      true,
+    )
+    .then((got) => {
+      note(`full screen: ${got}`);
+      escape.kept(got === 'kept');
+    })
+    .catch((e) => note(`full screen failed: ${e}`));
 }
 
 function freePort(wanted: number): Promise<number> {
@@ -264,8 +301,8 @@ function heard(event: IpcMainEvent, what: unknown, text: unknown): void {
     else if (what === 'fullScreen') fullScreen();
     else if (what === 'quit') app.quit();
     // Run as if from a click: that is what a page needs before it may take the mouse.
-    else if (what === 'mouseHeld') escape.held(true);
-    else if (what === 'mouseFree') escape.held(false);
+    else if (what === 'mouseHeld') (note('mouse held'), escape.held(true));
+    else if (what === 'mouseFree') (note('mouse free'), escape.held(false));
     else if (what === 'giveMouse') void game.webContents.executeJavaScript("document.dispatchEvent(new Event('satis-capture'))", true);
   } else if (event.sender === panel.webContents && from === PANEL) {
     if (what === 'ready') tell({});
@@ -296,7 +333,11 @@ function confine(contents: WebContents, allowed: (url: URL) => boolean): void {
   contents.on('will-navigate', (e) => check(e, e.url));
   contents.on('will-redirect', (e) => check(e, e.url));
   contents.on('will-attach-webview', (e) => e.preventDefault());
+  contents.on('console-message', (e) => {
+    if (e.message.startsWith('[mouse]')) note(e.message);
+  });
   contents.on('before-input-event', (event, input) => {
+    if (input.code === 'Escape') note(`page saw Esc ${input.type}`);
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (input.code === 'F11' || (input.alt && input.code === 'Enter')) fullScreen();
     else if (input.code === 'F2' && state.mode !== 'solo') tell({ show: state.show === 'bar' ? 'none' : 'bar' });
@@ -323,7 +364,7 @@ function open(): void {
 
   // The mouse and the whole screen, for the game. Nothing else, for anyone.
   const may = (contents: WebContents | null, permission: string) =>
-    contents === game?.webContents && ((permission === 'pointerLock' && !TEST) || permission === 'fullscreen');
+    contents === game?.webContents && ((permission === 'pointerLock' && !TEST) || permission === 'fullscreen' || (permission as string) === 'keyboardLock');
   session.defaultSession.setPermissionRequestHandler((contents, permission, answer) => answer(may(contents, permission)));
   session.defaultSession.setPermissionCheckHandler((contents, permission) => may(contents, permission));
   session.defaultSession.on('will-download', (e) => e.preventDefault());
@@ -372,6 +413,10 @@ function open(): void {
     }
   });
   window_.on('closed', () => app.quit());
+  game.webContents.on('did-finish-load', () => {
+    escape.kept(false);
+    if (window_.isFullScreen()) fullScreen(true);
+  });
   window_.on('focus', () => escape.focus(true));
   window_.on('blur', () => escape.focus(false));
   game.webContents.on('did-start-navigation', (e) => {

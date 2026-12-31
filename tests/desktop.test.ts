@@ -30,6 +30,7 @@ test('in the app the mouse is asked for through the main process, and a refusal 
     hidden = false;
     textContent = '';
     style = {};
+    classList = { add() {} };
     append() {}
     setAttribute() {}
   }

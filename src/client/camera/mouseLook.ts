@@ -27,6 +27,12 @@ export class MouseLook {
     this.gate.append(el('strong', {}, 'Click to look around'), this.error);
     canvas.parentElement!.append(this.gate, this.dot);
     if (desktop()) {
+      // TEMPORARY: recorded by the app while the Esc delay is being run down.
+      document.addEventListener('pointerlockchange', () => console.log(`[mouse] lock ${this.locked}`));
+      document.addEventListener('pointerlockerror', () => console.log('[mouse] lock refused'));
+      window.addEventListener('keydown', (e) => { if (e.code === 'Escape') console.log(`[mouse] key Esc trusted ${e.isTrusted}`); }, true);
+      // The app's own retry is quick: no click message unless that fails too.
+      this.gate.classList.add('patient');
       document.addEventListener('satis-capture', () => this.request(false));
       // Should Esc both free the mouse and reach the page, it must pause once, not pause and resume.
       window.addEventListener('keydown', (e) => {
