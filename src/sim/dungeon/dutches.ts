@@ -1,7 +1,7 @@
 /**
  * Level 1: a keep the sea has got into, with a dead captain's crew living in it.
  *
- * Put together afresh from a seed. What never changes: you come in from the road at the
+ * Put together afresh from a seed. What never changes: you start in the gate court at the
  * bottom, through the gatehouse; one of the lesser bosses and two other fighting rooms
  * hold the pieces of the key; the captain's hall lies at the far end behind its
  * gate; and one room has a cracked wall with a hoard behind it. Off to the sides there are
@@ -36,7 +36,8 @@ const EARNEST = 3;
 /** The least floor worth calling a level: three times what it was when it was the same every time. */
 const FLOOR = 4600;
 
-const HALL: Plan = { w: [26, 26], h: [17, 17], shapes: ['cut'] };
+const HALL: Plan = { w: [32, 34], h: [22, 23], shapes: ['cut'] };
+const COURT_NAME = 'The Castle Gate Court';
 const HOARD: Plan = { w: [9, 11], h: [6, 7], shapes: ['plain'] };
 const ROUND: Side[] = ['n', 'e', 'w', 's'];
 
@@ -156,14 +157,14 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
 
   const { width, height } = layout.settle({ left: 7, top: 6, right: 7, bottom: 16 });
   const b = new DungeonBuilder(width, height, seed);
-  const id = new Map<Placed, number>([[road, b.room('The Pine Road', road.x0, road.y0, road.x1, road.y1, Tile.Earth, undefined, { depth: 0 })]]);
+  const id = new Map<Placed, number>([[road, b.room(COURT_NAME, road.x0, road.y0, road.x1, road.y1, Tile.Flagstone, undefined, { depth: 0 })]]);
   for (const [r, kind] of kinds) id.set(r, b.room(kind.name, r.x0, r.y0, r.x1, r.y1, kind.floor, r.outline, { depth: share(r), ...(kind.role ? { role: kind.role } : {}), ...(mods.has(r) ? { mod: mods.get(r) } : {}) }));
   for (const [r, kind] of special) id.set(r, b.room(kind.name, r.x0, r.y0, r.x1, r.y1, kind.floor, r.outline, { depth: share(r), role: kind.role }));
   id.set(hall, b.room("The Captain's Hall", hall.x0, hall.y0, hall.x1, hall.y1, Tile.Flagstone, hall.outline, { depth: 1, role: 'hall' }));
   const way = hoard.doors[0].passage;
   for (const p of layout.passages) if (p !== way) b.carve(p.x0, p.y0, p.x1, p.y1);
 
-  dressRoad(b, road);
+  dressCourt(b, road);
   for (const [r, kind] of special) {
     const site = new Site(b, dice, r, id.get(r)!);
     if (!kind.set(site, b, dice, 'prize')) return null;
@@ -242,30 +243,25 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   return d.notes.length === ALWAYS.length + 4 ? d : null;
 }
 
-/** The road up to the gate, where everyone starts. This part is the same every time. */
-function dressRoad(b: DungeonBuilder, road: Placed): void {
-  const [x, y] = [road.x0, road.y0];
-  const door = road.doors[0].passage;
-  b.carve(x + 3, y + 8, x + 12, y + 8, Tile.Earth);
-  b.carve(x - 2, y + 2, x - 1, y + 5, Tile.Earth);
-  b.carve(x + 16, y + 1, x + 17, y + 4, Tile.Earth);
-  b.carve(Math.max(x, door.x0 - 1), y - 1, Math.min(x + 15, door.x1 + 1), y - 1, Tile.Earth);
-  for (let i = 0; i < 2; i++) b.playerSpawn(x + 7.2 + i * 1.6, y + 6.4);
-  for (let i = 0; i < 2; i++) b.playerSpawn(x + 6.4 + i * 3.2, y + 7.4);
-  b.playerSpawn(x + 8, y + 7.4); // a party is up to five
-  b.forest(x - 6, y - 1, x + 21, y + 22); // runs well south, for tall screens
-  b.light({ x: x + 3, y: y + 4, h: 4.5, kind: 'moon' });
-  b.light({ x: x + 12.5, y: y + 2, h: 4.5, kind: 'moon' });
-  b.light({ x: x + 7, y: y + 8, h: 4.5, kind: 'moon' });
-  b.torch(door.x0 - 1, y - 2);
-  b.torch(door.x1 + 1, y - 2);
+/** The enclosed camp outside the flooded gatehouse. This part is the same every time. */
+function dressCourt(b: DungeonBuilder, court: Placed): void {
+  const [x, y] = [court.x0, court.y0];
+  const door = court.doors[0].passage;
+  // Leave room for the shoulder boom behind all five heroes in the enclosed court.
+  for (let i = 0; i < 2; i++) b.playerSpawn(x + 7.2 + i * 1.6, y + 3.4);
+  for (let i = 0; i < 2; i++) b.playerSpawn(x + 6.4 + i * 3.2, y + 4.4);
+  b.playerSpawn(x + 8, y + 4.4); // a party is up to five
+  b.torch(door.x0 - 1, y - 1);
+  b.torch(door.x1 + 1, y - 1);
+  b.prop('lantern', x + 3, court.y1 + 0.65);
+  b.prop('lantern', x + 12, court.y1 + 0.65);
   b.prop('campfire', x + 2.6, y + 2.4);
   b.prop('bedroll', x + 1.3, y + 3.6);
   b.prop('crate', x + 1.2, y + 1);
-  b.prop('deadtree', x + 13.8, y + 5.6);
-  b.prop('rock', x + 0.6, y + 6.6);
-  b.prop('rock', x + 14.6, y + 0.8, 1);
-  b.prop('bones', x + 11.6, y + 1.2);
+  b.prop('barrel', x + 14.6, y + 6.4);
+  b.prop('bench', x + 3.1, y + 7.1);
+  b.prop('crate', x + 14.6, y + 0.8, 1);
+  b.prop('ropecoil', x + 11.6, y + 1.2);
   b.prop('rubble', x + 5.6, y + 0.8);
   b.note('carter', x + 4.4, y + 3.2);
   // The trades of the camp, in the order of STATIONS.
@@ -277,24 +273,25 @@ function dressRoad(b: DungeonBuilder, road: Placed): void {
 function dressHall(b: DungeonBuilder, hall: Placed, id: number): void {
   const { x0, y0, x1, y1 } = hall;
   const cx = (x0 + x1 + 1) / 2;
-  for (const dx of [-8.5, -4.5, 3.5, 7.5]) b.torch(Math.floor(cx + dx), y0 - 1);
-  b.water(x0, y0 + 9, x0 + 4, y1 - 1);
-  b.water(x1 - 4, y0 + 9, x1, y1 - 1);
+  for (const dx of [-12.5, -8.5, -4.5, 3.5, 7.5, 11.5]) b.torch(Math.floor(cx + dx), y0 - 1);
+  // Flooded gun decks flank an unobstructed central aisle, from the bar gate to the helm.
+  b.water(x0 + 2, y0 + 9, x0 + 6, y1 - 3);
+  b.water(x1 - 6, y0 + 9, x1 - 2, y1 - 3);
   b.prop('helm', cx, y0 + 1);
   b.exit(cx, y0 + 5);
   for (const side of [-1, 1]) {
-    b.prop('lantern', cx + side * 3 - (side > 0 ? 0.6 : 0), y0 + 1.4);
-    b.prop('mast', cx + side * 7, y0 + 5);
-    b.prop('mast', cx + side * 7, y0 + 11);
-    b.prop('cannon', cx + side * 10.4, y0 + 4.6);
-    b.prop('lantern', cx + side * 4.6, y1 + 0.2);
-    b.prop('lantern', cx + side * 11.6, y0 + 7.6);
-    b.prop('ribs', cx + side * 9, y1 - 0.4);
-    b.enemy('sailor', cx + side * 11.5, y0 + 10.5, id, side < 0 ? 0 : Math.PI);
-    b.enemy('sailor', cx + side * 10.5, y0 + 13, id, side < 0 ? 0 : Math.PI);
+    b.prop('lantern', cx + side * 4, y0 + 1.4);
+    for (const dy of [5, 11.5, 17.5]) b.prop('mast', cx + side * 8.5, y0 + dy);
+    b.prop('cannon', cx + side * 13, y0 + 5.1);
+    b.prop('lantern', cx + side * 6.5, y1 - 0.3);
+    b.prop('lantern', cx + side * 12, y0 + 8);
+    b.prop('lantern', cx + side * 11, y0 + 17.4);
+    b.prop('ribs', cx + side * 10, y1 - 1.2);
+    b.enemy('sailor', cx + side * 12, y0 + 10.5, id, side < 0 ? 0 : Math.PI);
+    b.enemy('sailor', cx + side * 11.5, y0 + 15, id, side < 0 ? 0 : Math.PI);
   }
-  b.prop('wreckage', cx + 9.2, y0 + 7.4);
-  b.prop('ropecoil', cx - 9.2, y0 + 7.6);
+  b.prop('wreckage', cx + 10.6, y0 + 7.6);
+  b.prop('ropecoil', cx - 10.6, y0 + 7.6);
   b.enemy('dutchman', cx, y0 + 3.2, id, SOUTH);
 }
 

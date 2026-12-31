@@ -13,7 +13,7 @@ export const CEILING_HIGH = 5.8;
 export const BEAM_LOW = 4.8;
 const BEAM_HIGH = 5.16;
 export const THRONE_ROOF_SCALE = 7 / 6;
-export const throneRoomOf = (d: Dungeon): Room | undefined => d.realm === 'depths' ? d.rooms.find(r => r.role === 'hall') : undefined;
+export const throneRoomOf = (d: Dungeon): Room | undefined => d.rooms.find(r => r.role === 'hall');
 export const inThroneRoof = (r: Room | undefined, x: number, z: number): boolean => !!r && x >= r.x0 && x < r.x1 + 1 && z >= r.y0 && z < r.y1 + 1;
 const BEAM_WIDE = 0.34;
 

@@ -5,7 +5,7 @@ const CONVERGENCE = 7;
 export const START_LOOK = { yaw: 0, pitch: DEFAULT_CAMERA_PITCH };
 
 export function shouldUseShoulder(mode: { level: number; online: boolean; touch: boolean; gamepad: boolean; captureUnavailable: boolean }): boolean {
-  return mode.level === 2 && !mode.online && !mode.touch && !mode.gamepad && !mode.captureUnavailable;
+  return (mode.level === 1 || mode.level === 2) && !mode.touch && !mode.gamepad && !mode.captureUnavailable;
 }
 
 export function turnShoulderLook(view: { yaw: number; pitch: number }, dx: number, dy: number, sensitivity = 1) {

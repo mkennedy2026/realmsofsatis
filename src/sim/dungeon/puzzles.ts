@@ -42,24 +42,21 @@ export function pathAcross(dice: Dice, x0: number, y0: number, x1: number, y1: n
 
 const at = (kind: ThingKind, p: Spot, roomId: number, mark = 0, on = false): ThingSpot => ({ kind, x: p.x, y: p.y, roomId, mark, ...(on ? { on } : {}) });
 
-/** How likely it is that somebody left a scrap of paper about. */
-const SCRAP = [0.75, 0.55, 0.35];
-
 /**
  * Tries each difficulty's furnishing by itself, and then keeps all of them clear of whatever
  * is put down afterwards. Null if any of the three would not fit.
  */
-function ways(s: Site, dice: Dice, make: (level: Level) => PuzzleWay | null): Ways | null {
+function ways(s: Site, make: (level: Level) => PuzzleWay | null, reservedHint?: Spot): Ways | null {
   const out: PuzzleWay[] = [];
   const claims: { x: number; y: number; r: number }[] = [];
   for (const level of [0, 1, 2] as const) {
     const tried = s.trial(() => {
       const way = make(level);
-      if (way && (s.puzzleHintsRequired || dice.chance(SCRAP[level]))) {
-        const page = s.page(s.puzzleHintsRequired);
-        if (!page && s.puzzleHintsRequired) return null;
-        if (page) way.things.push(at('scrap', page, s.id, dice.whole(0, 1)));
-      }
+      if (!way) return null;
+      // Keep it off each difficulty's puzzle pieces and out of reserved hazard areas.
+      const page = reservedHint ?? s.page(true);
+      if (!page) return null;
+      way.things.push(at('scrap', page, s.id, s.dice.whole(0, 1)));
       return way;
     });
     if (!tried.out) return null;
@@ -92,11 +89,11 @@ function scatter(s: Site, dice: Dice, count: number, step: number, r: number, ap
 
 /* ---------------------------------------------------------------- lamps and fire */
 
-function lamps(s: Site, dice: Dice): Ways | null {
+function lamps(s: Site): Ways | null {
   const PACE = [3, 3.2, 3.2];
   const BLOW = 0.35;
   const SPARE = [2.6, 1.4, 0.9];
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const count = 3 + i;
     const found = s.spread(count, 0.34);
     if (!found) return null;
@@ -123,7 +120,7 @@ export function strikesNeeded(links: readonly number[][]): number {
 }
 
 function crossed(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const count = 4 + i;
     const found = scatter(s, dice, count, 2.6, 0.34);
     if (!found) return null;
@@ -145,8 +142,8 @@ function crossed(s: Site, dice: Dice): Ways | null {
   });
 }
 
-function ember(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+function ember(s: Site): Ways | null {
+  return ways(s, (i) => {
     const count = 2 + i;
     const found = s.spread(count + 1, 0.34);
     if (!found) return null;
@@ -198,7 +195,7 @@ function weights(s: Site, dice: Dice, use: Parameters<SpecialKind['set']>[3], b:
   const stone = new Set([...pillars.map((p) => key(p.x, p.y)), key(Math.floor(box.x), Math.floor(box.y))]);
   const walkable = (t: Square) => t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1 && s.floor(t.x, t.y) && !stone.has(key(t.x, t.y));
 
-  return ways(s, dice, (level) => {
+  return ways(s, (level) => {
     const count = 2 + level;
     const moved = signs ? count : count - 1;
     for (let tries = 0; tries < 400; tries++) {
@@ -246,7 +243,7 @@ export const SIGN_COUNT = 12;
 /* ---------------------------------------------------------------- bells */
 
 function bells(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const count = 3 + i;
     const found = s.spread(count, 0.3);
     if (!found) return null;
@@ -255,23 +252,25 @@ function bells(s: Site, dice: Dice): Ways | null {
 }
 
 function echo(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  const runes = [3, 5, 6];
+  return ways(s, (i) => {
     const count = i === 2 ? 5 : 4;
     const found = s.spread(count, 0.3);
     if (!found) return null;
     const tune: number[] = [];
-    while (tune.length < [3, 5, 6][i]) {
+    while (tune.length < runes[i]) {
       const next = dice.whole(0, count - 1);
       if (tune.at(-1) !== next || tune.at(-2) !== next) tune.push(next);
     }
-    return { things: found.map((l, k) => at('bell', l, s.id, k)), params: { order: tune } };
+    // On Lord, repeating each prefix can mean twenty bell strikes across the room.
+    return { things: found.map((l, k) => at('bell', l, s.id, k)), params: { order: tune, ...(i === 2 ? { seconds: 120 } : {}) } };
   });
 }
 
 function count(s: Site, dice: Dice): Ways | null {
   const mid = hub(s);
   s.claim(mid.x, mid.y, 0.3);
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const lit = dice.whole([3, 5, 8][i], [5, 8, 12][i]);
     const dark = [1, 3, 4][i];
     const found = scatter(s, dice, lit + dark, 1.7, 0.2, 1.5);
@@ -319,7 +318,7 @@ export const STRIDE = 1.5;
 
 function steps(s: Site, dice: Dice): Ways | null {
   const mid = hub(s);
-  const out = ways(s, dice, (i) => {
+  const out = ways(s, (i) => {
     const side = 3 + i;
     const cells = walkOf(dice, side, [9, 14, 21][i]);
     const places = cells.map((c) => ({ x: mid.x + (c.x - (side - 1) / 2) * STRIDE, y: mid.y + (c.y - (side - 1) / 2) * STRIDE, mark: c.y * 8 + c.x }));
@@ -333,17 +332,20 @@ function steps(s: Site, dice: Dice): Ways | null {
 /* ---------------------------------------------------------------- lights */
 
 function wisp(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  // The light travels all round this room. Pick an entrance alcove first so its route avoids the page.
+  const hint = s.page(true);
+  if (!hint) return null;
+  return ways(s, (i) => {
     const path = scatter(s, dice, 6, 2.6, 0.3, 3);
     if (!path) return null;
     return { things: [at('wisp', path[0], s.id)], params: { path, seconds: [6, 7, 8][i], reach: [1.5, 1.25, 1.05][i], pace: [1.7, 2.3, 2.9][i] } };
-  });
+  }, hint);
 }
 
 const EAST = 0;
 
 function beam(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const mesh = s.lattice(3, 0.35, 0.2, 1);
     const xs = [...new Set(mesh.map((p) => p.x))].sort((a, b) => a - b);
     const ys = [...new Set(mesh.map((p) => p.y))].sort((a, b) => a - b);
@@ -410,7 +412,7 @@ function buildBeam(s: Site, dice: Dice, xs: number[], ys: number[], has: Set<str
 /* ---------------------------------------------------------------- finding */
 
 function impostor(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const found = scatter(s, dice, 4 + 2 * i, 2.2, 0.4, 2.2);
     if (!found) return null;
     const which = dice.whole(0, found.length - 1);
@@ -419,7 +421,7 @@ function impostor(s: Site, dice: Dice): Ways | null {
 }
 
 function pairs(s: Site, dice: Dice): Ways | null {
-  return ways(s, dice, (i) => {
+  return ways(s, (i) => {
     const many = [3, 4, 6][i];
     const found = scatter(s, dice, many * 2, 1.9, 0.45, 1.8);
     if (!found) return null;
@@ -430,10 +432,10 @@ function pairs(s: Site, dice: Dice): Ways | null {
 }
 
 /** The box stands here; the skulls are strewn about other rooms by whoever plans the dungeon. */
-function skulls(s: Site, dice: Dice): Ways | null {
+function skulls(s: Site): Ways | null {
   const mid = hub(s);
   s.claim(mid.x, mid.y, 0.62);
-  return ways(s, dice, (i) => ({ things: [at('ossuary', mid, s.id)], params: { order: [[2, 3, 3][i]] } }));
+  return ways(s, (i) => ({ things: [at('ossuary', mid, s.id)], params: { order: [[2, 3, 3][i]] } }));
 }
 
 /* ---------------------------------------------------------------- the rooms */
@@ -492,7 +494,7 @@ export const LENS_GALLERY: SpecialKind = {
     });
     for (const p of [...route, ...GALLERY_DECOYS.map(stand)]) s.claim(p.x, p.y, 0.35);
     if (!chest(s, b, use)) return false;
-    const waysOut = ways(s, dice, (level) => {
+    const waysOut = ways(s, (level) => {
       const decoys = GALLERY_DECOYS.slice(0, 3 + level).map((p, i) => at('mirror', stand(p), s.id, mirrors.length + i, dice.chance(0.5)));
       // Keep a witnessed solution for every layout, then start five to seven true turns away from it.
       if (!trace([lens, eye, ...mirrors, ...decoys]).hit) return null;
@@ -506,9 +508,9 @@ export const LENS_GALLERY: SpecialKind = {
 };
 
 export const PUZZLES: Record<PuzzleKind, SpecialKind> = {
-  lamps: { name: 'The Lamp Room', role: 'puzzle', w: [15, 18], h: [12, 14], shapes: ['cut', 'cross', 'plain'], floor: Tile.Flagstone, hanging: 'chains', set: made('lamps', (s, _b, d) => lamps(s, d), dress.pillars) },
+  lamps: { name: 'The Lamp Room', role: 'puzzle', w: [15, 18], h: [12, 14], shapes: ['cut', 'cross', 'plain'], floor: Tile.Flagstone, hanging: 'chains', set: made('lamps', lamps, dress.pillars) },
   crossed: { name: 'The Chalked Room', role: 'puzzle', w: [15, 17], h: [12, 14], shapes: ['cut', 'plain'], floor: Tile.Flagstone, hanging: 'chains', set: made('crossed', (s, _b, d) => crossed(s, d), dress.bones) },
-  ember: { name: 'The Cold Hearth', role: 'puzzle', w: [16, 18], h: [13, 15], shapes: ['cut', 'plain'], floor: Tile.Flagstone, hanging: 'banner', set: made('ember', (s, _b, d) => ember(s, d), dress.pillars) },
+  ember: { name: 'The Cold Hearth', role: 'puzzle', w: [16, 18], h: [13, 15], shapes: ['cut', 'plain'], floor: Tile.Flagstone, hanging: 'banner', set: made('ember', ember, dress.pillars) },
   plates: {
     name: 'The Weighing Room', role: 'puzzle', w: [15, 17], h: [13, 13], shapes: ['plain'], floor: Tile.Flagstone, hanging: 'banner',
     set: (s, b, dice, use) => {
@@ -536,7 +538,7 @@ export const PUZZLES: Record<PuzzleKind, SpecialKind> = {
     name: 'The Spiked Floor', role: 'puzzle', w: [9, 11], h: [14, 14], shapes: ['plain'], floor: Tile.Flagstone, hanging: 'chains', sides: ['n'],
     set: (s, b, dice, use) => {
       const { grid, side } = floorGrid(s, b, use);
-      const out = ways(s, dice, (i) => ({ things: [], params: { seconds: [4, 2.6, 1.7][i], grid: { ...grid, path: pathAcross(dice, grid.x0, grid.y0, grid.x1, grid.y1, [0.5, 0.72, 0.92][i]) } } }));
+      const out = ways(s, (i) => ({ things: [], params: { seconds: [4, 2.6, 1.7][i], grid: { ...grid, path: pathAcross(dice, grid.x0, grid.y0, grid.x1, grid.y1, [0.5, 0.72, 0.92][i]) } } }));
       if (!out) return false;
       b.puzzle('floor', s.id, side.x, side.y, { ways: out });
       s.stack('barrel', 1);
@@ -546,9 +548,9 @@ export const PUZZLES: Record<PuzzleKind, SpecialKind> = {
   },
   waves: {
     name: 'The Rising Spikes', role: 'puzzle', w: [9, 11], h: [14, 14], shapes: ['plain'], floor: Tile.Flagstone, hanging: 'chains', sides: ['n'],
-    set: (s, b, dice, use) => {
+    set: (s, b, _dice, use) => {
       const { grid, side } = floorGrid(s, b, use);
-      const out = ways(s, dice, (i) => ({ things: [at('lever', side, s.id)], params: { seconds: [2.8, 2.3, 2][i], reach: [0.3, 0.4, 0.5][i], pace: 0.3, grid: { ...grid, path: [] } } }));
+      const out = ways(s, (i) => ({ things: [at('lever', side, s.id)], params: { seconds: [2.8, 2.3, 2][i], reach: [0.3, 0.4, 0.5][i], pace: 0.3, grid: { ...grid, path: [] } } }));
       if (!out) return false;
       b.puzzle('waves', s.id, side.x, side.y, { ways: out });
       s.litter('bones', 2, 2);
@@ -560,5 +562,5 @@ export const PUZZLES: Record<PuzzleKind, SpecialKind> = {
   beam: { name: 'The Glass Room', role: 'puzzle', w: [17, 19], h: [13, 15], shapes: ['plain'], floor: Tile.Flagstone, hanging: 'banner', set: made('beam', (s, _b, d) => beam(s, d), dress.none) },
   impostor: { name: 'The Hall of Armour', role: 'puzzle', w: [16, 18], h: [12, 14], shapes: ['plain', 'cut'], floor: Tile.Planks, hanging: 'banner', set: made('impostor', (s, _b, d) => impostor(s, d), dress.none) },
   pairs: { name: 'The Paired Stones', role: 'puzzle', w: [15, 17], h: [12, 13], shapes: ['plain'], floor: Tile.Flagstone, hanging: null, set: made('pairs', (s, _b, d) => pairs(s, d), dress.bones) },
-  skulls: { name: 'The Bone Chapel', role: 'puzzle', w: [13, 15], h: [11, 12], shapes: ['cut', 'plain'], floor: Tile.Flagstone, hanging: 'chains', set: made('skulls', (s, _b, d) => skulls(s, d), dress.bones) },
+  skulls: { name: 'The Bone Chapel', role: 'puzzle', w: [13, 15], h: [11, 12], shapes: ['cut', 'plain'], floor: Tile.Flagstone, hanging: 'chains', set: made('skulls', skulls, dress.bones) },
 };

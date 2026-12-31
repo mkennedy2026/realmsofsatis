@@ -35,6 +35,7 @@ import { Pieces } from './things';
 import { type Spark, Stage } from './stage';
 import type { CollisionMap } from '../../sim/collision';
 import { CameraClearance } from '../camera/clearance';
+import { Castle } from './castle';
 import { DungeonCeiling } from '../camera/ceiling';
 import { kingIntroFor, kingIntroShot } from '../camera/kingIntro';
 import { lit } from './shade';
@@ -116,7 +117,7 @@ export class WorldView {
   private shoulderActive = false;
   kingEntrance = false;
   private clearance?: CameraClearance;
-  private ceiling?: DungeonCeiling;
+  private ceiling?: DungeonCeiling | Castle;
   private rock?: THREE.MeshStandardMaterial;
   private timber?: THREE.MeshStandardMaterial;
   private readonly figures = new Map<number, ActorFigure>();
@@ -287,18 +288,20 @@ export class WorldView {
     return made;
   }
 
-  /** Rock overhead while the eye is at the shoulder; rebuilt when a hidden room opens or the level changes. */
+  /** Roof overhead while the eye is at the shoulder; rebuilt when a hidden room opens or the level changes. */
   private roof(d: Dungeon | null): void {
     if (this.ceiling && d && this.ceiling.visible !== d) {
       this.ceiling.dispose();
       this.ceiling = undefined;
     }
     if (d && !this.ceiling && this.kit) {
-      const earth = this.kit.floors.earth;
-      this.rock ??= lit(new THREE.MeshStandardMaterial({ map: earth.map, normalMap: earth.normalMap, color: new THREE.Color(1.25, 1.1, 0.98), roughness: 1, side: THREE.DoubleSide }), { off: 0.3, key: 'ceiling' });
-      const planks = this.kit.floors.planks;
-      this.timber ??= lit(new THREE.MeshStandardMaterial({ map: planks.map, normalMap: planks.normalMap, color: new THREE.Color(1.45, 1.3, 1.12), roughness: 1, vertexColors: true }), { off: 0.3, key: 'beam' });
-      this.ceiling = new DungeonCeiling(d, this.rock, this.timber);
+      if (d.realm === 'depths') {
+        const earth = this.kit.floors.earth;
+        this.rock ??= lit(new THREE.MeshStandardMaterial({ map: earth.map, normalMap: earth.normalMap, color: new THREE.Color(1.25, 1.1, 0.98), roughness: 1, side: THREE.DoubleSide }), { off: 0.3, key: 'ceiling' });
+        const planks = this.kit.floors.planks;
+        this.timber ??= lit(new THREE.MeshStandardMaterial({ map: planks.map, normalMap: planks.normalMap, color: new THREE.Color(1.45, 1.3, 1.12), roughness: 1, vertexColors: true }), { off: 0.3, key: 'beam' });
+        this.ceiling = new DungeonCeiling(d, this.rock, this.timber);
+      } else this.ceiling = new Castle(d, this.kit.floors.flagstone, this.kit.floors.earth.map, this.kit);
       this.stage.scene.add(this.ceiling.group);
     }
     if (this.ceiling) this.ceiling.group.visible = !!d;
@@ -427,10 +430,11 @@ export class WorldView {
     this.phials.update(state, seconds, dt, v, marks, me.id);
     if (level) {
       level.smash(state.smashed);
-      level.update(v);
+      level.update(v, this.shoulderActive && this.ceiling instanceof Castle);
       for (const f of level.fires) if (f.x > v.x0 && f.x < v.x1 && f.y > v.y0 && f.y < v.y1) flames.push({ x: f.x, y: f.h, z: f.y, size: f.size, seed: (f.x * 0.618 + f.y * 0.37) % 1 });
     }
     flames.push(...this.bolts.flames, ...this.pieces.flames);
+    if (this.shoulderActive && this.ceiling instanceof Castle) this.ceiling.update(stage.camera, flames);
     this.flames.update(flames, v, seconds);
     sparks.push(...this.bolts.lights, ...this.fixtures.lights, ...this.pieces.lights);
     // Only a few lights can move about: the ones that count most from here

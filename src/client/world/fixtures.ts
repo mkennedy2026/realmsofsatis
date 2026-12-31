@@ -16,10 +16,12 @@ import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
 import type { Marks } from './marks';
 import type { Specks } from './specks';
 import type { Spark } from './stage';
+import { CEILING_LOW } from '../camera/ceiling';
 
-/** How high the blade hangs from, and how far below that its edge is. */
-const PIVOT = 2.4;
-const ARM = PIVOT - 0.14;
+/** The baked blade's pivot and cutting edge, joined to a new high, rigid spindle. */
+const BLADE_MOUNT = 2.4;
+const BLADE_EDGE = 2.265;
+const BLADE_ARM = CEILING_LOW - BLADE_MOUNT + BLADE_EDGE;
 /** Seconds the bars take to come down, and to be hauled up; and how far up they go. */
 const FALL = 0.24;
 const HAUL = 1.3;
@@ -31,6 +33,8 @@ const LID = 0.5;
 /** Seconds before landing at which a cannonball comes into view, and from how high. */
 const BALL_SEEN = 0.4;
 const BALL_HIGH = 10;
+const BROADSIDE_SEEN = 0.57;
+const BROADSIDE_HIGH = CEILING_LOW - 0.55;
 const COLD = [0.35, 0.72, 0.75] as const;
 const PALE = [1, 0.9, 0.68] as const;
 
@@ -85,6 +89,14 @@ export function piece(kit: Kit, sheet: Sheet, part: string, material: THREE.Mate
   return mesh;
 }
 
+/** A cool, lightly self-lit edge separates actual steel from the slate sockets. */
+export function shipSpikeIron(kit: Kit): THREE.MeshStandardMaterial {
+  const iron = kit.stuff.ship.clone();
+  iron.color.setScalar(1.45);
+  iron.emissive.setRGB(0.055, 0.067, 0.078);
+  return iron;
+}
+
 export class Fixtures {
   /** Spikes and machinery rattle before they strike. */
   onWarn: (id: number, on: boolean, where: { x: number; y: number }) => void = () => {};
@@ -95,8 +107,12 @@ export class Fixtures {
   private readonly crumbles: Crumble[] = [];
   private readonly hatch: { frame: THREE.Mesh; lid: THREE.Object3D; open: number } | null = null;
   private readonly notes: { id: NoteId; mesh: THREE.Mesh; x: number; y: number; secret: boolean }[] = [];
-  private readonly spikes: { trap: number; mesh: THREE.InstancedMesh; up: number }[] = [];
-  private readonly blades = new Map<number, THREE.Mesh>();
+  private readonly spikes: { trap: number; mesh: THREE.InstancedMesh }[] = [];
+  private readonly blades = new Map<number, THREE.Group>();
+  private bladeIron?: THREE.MeshStandardMaterial;
+  private bladeSpindle?: THREE.CylinderGeometry;
+  private bladeBearing?: THREE.BoxGeometry;
+  private shipTines?: THREE.MeshStandardMaterial;
   private readonly machines?: DepthsMachines;
   /** The Depths' own spike iron. */
   private readonly worksIron?: THREE.MeshStandardMaterial;
@@ -152,10 +168,26 @@ export class Fixtures {
     this.tineIron = works && tineIron(works.make);
     for (const t of d.traps) {
       if (t.kind === 'blade') {
+        const x = (t.x0 + t.x1) / 2;
+        const extension = CEILING_LOW - BLADE_MOUNT;
+        this.bladeIron ??= new THREE.MeshStandardMaterial({ color: 0x53585a, metalness: 0.68, roughness: 0.62 });
+        this.bladeSpindle ??= new THREE.CylinderGeometry(0.055, 0.047, extension + 0.10, 8);
+        this.bladeBearing ??= new THREE.BoxGeometry(0.58, 0.92, 0.42);
+        const bearing = new THREE.Mesh(this.bladeBearing, this.bladeIron);
+        bearing.position.set(x, CEILING_LOW + 0.36, t.y0);
+        bearing.castShadow = bearing.receiveShadow = true;
+        const pivot = new THREE.Group();
+        pivot.name = 'blade pivot';
+        pivot.position.set(x, CEILING_LOW, t.y0);
+        const rod = new THREE.Mesh(this.bladeSpindle, this.bladeIron);
+        rod.castShadow = rod.receiveShadow = true;
+        rod.position.y = -extension / 2;
         const mesh = piece(kit, 'ship', 'pendulum');
-        mesh.position.set((t.x0 + t.x1) / 2, PIVOT, t.y0);
-        group.add(mesh);
-        this.blades.set(t.id, mesh);
+        mesh.name = 'pendulum blade';
+        mesh.position.y = -extension;
+        pivot.add(rod, mesh);
+        group.add(bearing, pivot);
+        this.blades.set(t.id, pivot);
         continue;
       }
       const tiles: [number, number][] = [];
@@ -170,9 +202,11 @@ export class Fixtures {
           o.computeBoundingSphere();
         }
       }
-      group.add(plate);
-      group.add(mesh);
-      this.spikes.push({ trap: t.id, mesh, up: 0 });
+      if (!works && d.realm !== 'depths') mesh.material = this.shipTines ??= shipSpikeIron(kit);
+      mesh.name = 'spikes';
+      mesh.castShadow = true;
+      group.add(plate, mesh);
+      this.spikes.push({ trap: t.id, mesh });
     }
     const many = (part: string, n: number) => {
       const mesh = new THREE.InstancedMesh(upright(kit.sheets.ship, part), kit.stuff.ship, n);
@@ -183,6 +217,7 @@ export class Fixtures {
       return mesh;
     };
     this.balls = many('ball', 24);
+    this.balls.name = 'falling cannonballs';
     this.roofRocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.57), new THREE.MeshStandardMaterial({ color: 0x62534a, roughness: 1, flatShading: true }), 36);
     this.roofRocks.count = 0;
     this.roofRocks.frustumCulled = false;
@@ -302,6 +337,10 @@ export class Fixtures {
     this.machines?.dispose();
     this.worksIron?.dispose();
     this.tineIron?.dispose();
+    this.shipTines?.dispose();
+    this.bladeIron?.dispose();
+    this.bladeSpindle?.dispose();
+    this.bladeBearing?.dispose();
   }
 
   private clear(): void {
@@ -388,8 +427,10 @@ export class Fixtures {
       marks.shining(false).gleam(c.x, 0.012, c.y + 0.05, 1.0, 0.72, [0, 0, 0], 0.6, false);
       if (c.kind !== 'cursed' || c.open) continue;
       const pulse = 0.5 + 0.5 * Math.sin(seconds * 2.6);
-      marks.shining(true).gleam(c.x, 0.015, c.y, 1.5, 1.2, [0.6, 0.07, 0.1], 0.3 + 0.2 * pulse, false);
-      this.lights.push(spark(c.x, 0.7, c.y + 0.7, [1, 0.12, 0.14], 9 + 8 * pulse, 2.8));
+      if (this.d.realm === 'depths') {
+        marks.shining(true).gleam(c.x, 0.015, c.y, 1.5, 1.2, [0.6, 0.07, 0.1], 0.3 + 0.2 * pulse, false);
+        this.lights.push(spark(c.x, 0.7, c.y + 0.7, [1, 0.12, 0.14], 9 + 8 * pulse, 2.8));
+      } else marks.shining(true).gleam(c.x, 0.58, c.y, 0.52, 0.32, [0.72, 0.14, 0.27], 0.44 + 0.25 * pulse);
       if (dt > 0 && Math.random() < dt * 5) this.specks.burst('soot', 1, c.x + (Math.random() - 0.5) * 0.8, 0.5, c.y);
     }
     if (this.chests.size > state.chests.length) {
@@ -419,14 +460,15 @@ export class Fixtures {
         this.onWarn(t.id, spikes === 'warn', { x, y });
         const s = this.spikes.find((o) => o.trap === t.id)!;
         // They shoot up, stay, and are drawn back down
-        const up = spikes === 'up' ? Math.min(1, progress / 0.07) * clamp01((0.97 - progress) / 0.09) : 0;
-        s.mesh.position.y = (up - 1) * 0.6 + (spikes === 'warn' ? 0.05 + Math.sin(seconds * 90) * 0.012 : 0);
+        const up = spikes === 'up' ? Math.min(1, 0.55 + progress / 0.07) * clamp01((1 - progress) / 0.14) : 0;
+        const tremble = this.d.realm === 'depths' ? 0.05 : 0.10 + 0.06 * progress;
+        s.mesh.position.y = (up - 1) * 0.6 + (spikes === 'warn' ? tremble + Math.sin(seconds * 70) * 0.018 : 0);
         s.mesh.visible = spikes !== 'down';
         continue;
       }
       if (!near(v, x, y, 3)) continue;
       const at = bladeAt(t, now);
-      this.blades.get(t.id)!.rotation.z = Math.asin(Math.max(-1, Math.min(1, (at.x - x) / ARM)));
+      this.blades.get(t.id)!.rotation.z = Math.asin(Math.max(-1, Math.min(1, (at.x - x) / BLADE_ARM)));
       // The groove it has worn in the floor says where not to stand.
       marks.shining(false).tile(x, y, (t.x1 - t.x0 + 0.9) / 2, [0.02, 0.015, 0.01], 0.6, 0, 0, 0.012, 0.045);
       marks.gleam(at.x, 0.014, y, 0.75, 0.3, [0, 0, 0], 0.7, false);
@@ -446,8 +488,13 @@ export class Fixtures {
       }
       // Only the shadow of what is falling, spreading as it comes down: above the rails in the mine, where it would be lost under them.
       const t = 1 - s.left / s.total;
-      marks.shining(false).gleam(s.x, this.d.realm === 'depths' ? 0.14 : 0.014, s.y, s.r * (0.3 + 0.7 * t), s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.55 + 0.3 * t, false);
-      marks.shining(false).disc(s.x, s.y, s.r * (0.3 + 0.7 * t), [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, this.d.realm === 'depths' ? 0.141 : 0.015);
+      const radius = s.r * (0.3 + 0.7 * t);
+      if (this.d.realm === 'depths') {
+        marks.shining(false).gleam(s.x, 0.14, s.y, radius, radius, [0, 0, 0], 0.55 + 0.3 * t, false);
+        marks.disc(s.x, s.y, radius, [0, 0, 0], 0.28 + 0.27 * t, 1, 0.35, 0.141);
+      } else {
+        marks.shining(false).shadow(s.x, s.y, radius, 0.35 + 0.35 * t);
+      }
       if (s.kingLava) {
         const x = s.kingLava.x + (s.x - s.kingLava.x) * t;
         const y = s.kingLava.y + (s.y - s.kingLava.y) * t;
@@ -457,8 +504,19 @@ export class Fixtures {
         if (dt > 0) this.specks.burst('embers', 1, x, h, y);
         continue;
       }
-      if (s.kingDrop !== undefined || s.left > BALL_SEEN) continue;
-      const h = (s.left / BALL_SEEN) ** 1.15 * BALL_HIGH + 0.12;
+      if (s.meteor) {
+        // A mage's spell falls in flame, not as another iron round from the ship.
+        const h = 0.14 + (1 - t ** 2) * BROADSIDE_HIGH;
+        marks.shining(true).gleam(s.x, h + 0.3, s.y, 0.64, 0.95, [1, 0.38, 0.09], 0.92);
+        marks.gleam(s.x, h, s.y, 0.32, 0.41, [1, 0.78, 0.38], 1);
+        if (dt > 0) this.specks.burst('embers', 2, s.x, h + 0.48, s.y);
+        continue;
+      }
+      const broadside = this.d.realm !== 'depths' && s.kingRock === undefined && s.kingDrop === undefined;
+      const seen = broadside ? BROADSIDE_SEEN : BALL_SEEN;
+      if (s.kingDrop !== undefined || s.left > seen) continue;
+      const h = broadside ? 0.12 + (1 - (1 - s.left / seen) ** 2) * BROADSIDE_HIGH
+        : (s.left / seen) ** 1.15 * BALL_HIGH + 0.12;
       if (s.kingRock !== undefined) {
         if (rocks >= this.roofRocks.instanceMatrix.count) continue;
         m.makeRotationFromEuler(new THREE.Euler(h * 0.24 + s.id, h * 0.29, h * 0.17)).scale(new THREE.Vector3(1.05, 0.82, 0.9)).setPosition(s.x, h + 0.17, s.y);
@@ -468,7 +526,10 @@ export class Fixtures {
       }
       if (n >= this.balls.instanceMatrix.count) continue;
       this.balls.setMatrixAt(n++, m.makeScale(1.5, 1.5, 1.5).setPosition(s.x, h, s.y));
-      this.specks.burst('soot', 1, s.x, h + 0.3, s.y);
+      if (broadside) {
+        marks.shining(true).gleam(s.x, h + 0.1, s.y, 0.34, 0.43, COLD, 0.65);
+        if (dt > 0) this.specks.burst('fog', 1, s.x, h + 0.35, s.y);
+      } else if (dt > 0) this.specks.burst('soot', 1, s.x, h + 0.3, s.y);
     }
     this.roofRocks.count = rocks;
     this.roofRocks.instanceMatrix.needsUpdate = true;
@@ -514,6 +575,8 @@ export class Fixtures {
   }
 
   private showAnchors(shown: readonly Shown[], marks: Marks): void {
+    // A culled captain may have left a thrown anchor out last frame.
+    for (const mesh of this.anchors.values()) mesh.visible = false;
     let n = 0;
     const m = new THREE.Matrix4();
     const hand = new THREE.Vector3();
@@ -522,10 +585,7 @@ export class Fixtures {
       if (e.kind !== 'enemy' || e.type !== 'dutchman') continue;
       const at = e.action === 'attack' ? anchorAt(e, attackOf(e), e.actionTime) : null;
       let mesh = this.anchors.get(e.id);
-      if (!at) {
-        if (mesh) mesh.visible = false;
-        continue;
-      }
+      if (!at) continue;
       if (!mesh) {
         const made = this.anchor();
         if (!made) continue;
@@ -542,6 +602,7 @@ export class Fixtures {
       // Its shank along the chain, crown first
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), way);
       marks.shining(false).gleam(end.x, 0.015, end.z, 0.75, 0.75, [0, 0, 0], 0.65, false);
+      marks.shining(true).gleam(end.x, end.y, end.z, 0.55, 0.37, COLD, 0.52);
       const links = Math.min(this.links.instanceMatrix.count - n, Math.max(2, Math.round(long / 0.115)));
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), way);
       const quarter = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
@@ -561,10 +622,14 @@ export class Fixtures {
     for (const { e, x, y } of shown) {
       if (e.action === 'dead' || !this.inWater(e)) continue;
       const sunk = e.action === 'sunk';
-      if ((!sunk && !e.moving) || seconds < (this.wakes.get(e.id) ?? 0)) continue;
-      this.wakes.set(e.id, seconds + (sunk ? 1.1 + ((e.id * 0.37 + seconds) % 0.8) : 0.24));
-      this.ripple(x + (sunk ? Math.sin(seconds * 9) * 0.16 : 0), y, sunk ? 0.7 : 0.62, sunk ? 1.3 : 0.9);
-      if (sunk) this.specks.burst('water', 3, x, 0.12, y, undefined, 0.5);
+      const breaking = e.action === 'rise' || e.action === 'sink';
+      if (!sunk && !breaking && !e.moving) continue;
+      const due = this.wakes.get(e.id) ?? 0;
+      // Don't wait for a submerged actor's slow bubble interval after the rise starts.
+      if (seconds < due && !(breaking && due - seconds > 0.26)) continue;
+      this.wakes.set(e.id, seconds + (sunk ? 1.1 + ((e.id * 0.37 + seconds) % 0.8) : breaking ? 0.18 : 0.24));
+      this.ripple(x + (sunk ? Math.sin(seconds * 9) * 0.16 : 0), y, breaking ? 0.98 : sunk ? 0.7 : 0.62, sunk ? 1.3 : 0.9);
+      if (sunk || breaking) this.specks.burst('water', breaking ? 6 : 3, x, 0.12, y, undefined, breaking ? 0.8 : 0.5);
     }
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const w = this.ripples[i];
@@ -617,8 +682,9 @@ export class Fixtures {
         const glow = t * (0.75 + 0.14 * Math.sin(seconds * 2.2));
         marks.shining(false).tile(x, y, 0.84, [0.01, 0.015, 0.016], 0.97, 0, 0.01, 0.07);
         marks.shining(true).gleam(x, 0.08, y, 1.0, 1.0, COLD, glow, false);
-        over.shining(true).gleam(x, 1.0, y, 0.85, 1.5, COLD, 0.42 * glow);
-        this.lights.push(spark(x, 0.8, y, [0.45, 0.95, 1], 90 * glow, 6));
+        const pass = this.d.realm === 'depths' ? over : marks;
+        pass.shining(true).gleam(x, 1.0, y, 0.85, 1.5, COLD, 0.42 * glow);
+        if (this.d.realm === 'depths') this.lights.push(spark(x, 0.8, y, [0.45, 0.95, 1], 90 * glow, 6));
       }
     }
     this.showShells(state, dt, marks);

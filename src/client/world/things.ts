@@ -10,7 +10,7 @@ import type { Thing, Ware, WorldState } from '../../sim/types';
 import { FAMILY_COLORS, familiesOf } from '../config';
 import type { View } from './crowd';
 import { spark } from './effects';
-import { piece } from './fixtures';
+import { piece, shipSpikeIron } from './fixtures';
 import type { Flame } from './flames';
 import { type Dyed, type Kit, type Sheet, tineIron, upright } from './level';
 import { type Marks, type Tone, tone } from './marks';
@@ -42,6 +42,7 @@ interface Shown {
   /** What lies on a merchant's box, and which ware that is. */
   goods: THREE.Object3D | null;
   selling: Ware | null;
+  stand?: THREE.Mesh;
   /** Seconds it goes on shaking. */
   shake: number;
   /** Where it has got to, from 0 to 1, or an angle. */
@@ -64,6 +65,9 @@ export class Pieces {
   private readonly bitten = new Map<string, number>();
   private worksIron?: THREE.MeshStandardMaterial;
   private tineIron?: THREE.MeshStandardMaterial;
+  private shipTines?: THREE.MeshStandardMaterial;
+  private standGeometry?: THREE.CylinderGeometry;
+  private standStone?: THREE.MeshStandardMaterial;
   private readonly gem = new THREE.OctahedronGeometry(0.13, 0);
   private readonly gems = new Map<number, THREE.MeshStandardMaterial>();
   private readonly secret: boolean[] = [];
@@ -82,7 +86,8 @@ export class Pieces {
       if (works) this.worksIron ??= works.make();
       if (works) this.tineIron ??= tineIron(works.make);
       const pits = new THREE.InstancedMesh(works ? upright(works.model, 'plate') : upright(kit.sheets.relics, 'pit'), works ? this.worksIron! : kit.stuff.relics, tiles.length);
-      const spikes = new THREE.InstancedMesh(works ? upright(works.model, 'spikes') : upright(kit.sheets.ship, 'spikes'), works ? this.tineIron! : kit.stuff.ship, tiles.length);
+      if (!works && d.realm !== 'depths') this.shipTines ??= shipSpikeIron(kit);
+      const spikes = new THREE.InstancedMesh(works ? upright(works.model, 'spikes') : upright(kit.sheets.ship, 'spikes'), this.tineIron ?? this.shipTines ?? kit.stuff.ship, tiles.length);
       pits.name = works ? 'plate' : 'pit';
       spikes.name = 'spikes';
       const m = new THREE.Matrix4();
@@ -103,6 +108,18 @@ export class Pieces {
     const mesh = piece(this.kit, sheet, part, material);
     v.group.add(mesh);
     return mesh;
+  }
+
+  private stand(v: Shown, name: string): THREE.Mesh {
+    this.standGeometry ??= new THREE.CylinderGeometry(0.23, 0.16, 0.7, 8);
+    this.standStone ??= new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.89 });
+    const stand = new THREE.Mesh(this.standGeometry, this.standStone);
+    stand.name = name;
+    stand.position.y = 0.35;
+    stand.castShadow = stand.receiveShadow = true;
+    stand.visible = false;
+    v.group.add(stand);
+    return stand;
   }
 
   private make(t: Thing): Shown {
@@ -153,7 +170,9 @@ export class Pieces {
         v.part.position.y = 1.42;
         break;
       case 'candle':
-        this.add(v, 'relics', 'candles').scale.setScalar(1.35);
+        v.part = this.add(v, 'relics', 'candles');
+        v.part.scale.setScalar(1.35);
+        if (this.d.realm !== 'depths') v.stand = this.stand(v, 'counting candle stand');
         break;
       case 'mirror':
         this.add(v, 'relics', 'mirror_foot');
@@ -180,7 +199,8 @@ export class Pieces {
         v.part.rotation.y = (t.id * 2.4) % 6.28;
         break;
       case 'scrap':
-        this.add(v, 'hall', 'note').position.y = 0.01;
+        v.part = this.add(v, 'hall', 'note');
+        if (this.d.realm !== 'depths') v.stand = this.stand(v, 'puzzle hint lectern');
         break;
       case 'station':
         this.add(v, ...STATIONS[t.mark]);
@@ -252,6 +272,9 @@ export class Pieces {
     for (const m of this.gems.values()) m.dispose();
     this.worksIron?.dispose();
     this.tineIron?.dispose();
+    this.shipTines?.dispose();
+    this.standGeometry?.dispose();
+    this.standStone?.dispose();
   }
 
   update(state: WorldState, seconds: number, dt: number, view: View, viewerId: number, marks: Marks, over: Marks, shoulder?: CollisionMap): void {
@@ -264,12 +287,17 @@ export class Pieces {
       const v = this.views.get(t.id) ?? this.make(t);
       v.shake = Math.max(0, v.shake - dt);
       v.group.visible = (open || !(this.secret[t.id] ??= inSecret(this.d, t.x, t.y))) && near(view, t.x, t.y, 4);
-      if (v.group.visible) this.show(v, t, state, seconds, dt, viewerId, marks, over, !!shoulder);
+      if (!v.group.visible) continue;
+      const before = this.lights.length;
+      this.show(v, t, state, seconds, dt, viewerId, marks, over, !!shoulder);
+      // Stationary cues keep their depth-tested flames, meshes and signs. Only the
+      // overhead view can safely show the unshadowed dynamic lights around them.
+      if (shoulder) this.lights.length = before;
     }
     // The overhead pass deliberately ignores geometry; the shoulder view must not.
     this.beams(state, seconds, view, shoulder ? marks : over, shoulder);
-    this.chalk(state, view, marks);
-    this.showFloors(state, seconds, dt, view, marks);
+    this.chalk(state, view, marks, shoulder);
+    this.showFloors(state, seconds, dt, view, marks, !!shoulder);
     this.patches(state, seconds, dt, view, marks);
   }
 
@@ -350,7 +378,10 @@ export class Pieces {
       case 'plate': {
         v.eased += ((t.on ? 1 : 0) - v.eased) * Math.min(1, dt * 14);
         v.part!.position.y = -0.045 * v.eased;
-        if (puzzle?.kind === 'signs') marks.shining(t.on).sign(t.mark, x, y, 0.27, t.on ? LIT : CHALK, t.on ? 0.95 : 0.75, !t.on, 0.04);
+        if (puzzle?.kind === 'signs') {
+          marks.shining(t.on).sign(t.mark, x, y, 0.27, t.on ? LIT : CHALK, t.on ? 0.95 : 0.75, !t.on, 0.04);
+          if (shoulder && this.d.realm !== 'depths' && !t.on) marks.signUp(t.mark, x, 0.42, y, 0.19, CHALK, 0.9);
+        }
         if (t.on) marks.shining(true).gleam(x, 0.03, y, 0.8, 0.8, GOLD, 0.22, false);
         break;
       }
@@ -365,7 +396,10 @@ export class Pieces {
         at.set(nx, 0, nz);
         v.part!.position.x = t.push > 0 ? Math.sin(seconds * 70) * 0.012 : 0;
         marks.shining(false).gleam(nx, 0.008, nz + 0.05, 0.85, 0.85, [0, 0, 0], 0.55, false);
-        if (puzzle?.kind === 'signs') marks.sign(t.mark, nx, nz, 0.27, INK, 0.9, false, 0.87);
+        if (puzzle?.kind === 'signs') {
+          if (shoulder && this.d.realm !== 'depths') marks.shining(true).signUp(t.mark, nx, 1.10, nz, 0.20, CHALK, 0.9);
+          else marks.sign(t.mark, nx, nz, 0.27, INK, 0.9, false, 0.87);
+        }
         break;
       }
       case 'bell': {
@@ -374,23 +408,35 @@ export class Pieces {
         const cz = y + 0.95;
         const lit = t.on;
         marks.shining(lit).ring(x, cz, 0.42, 0.03, lit ? GOLD : CHALK, lit ? 0.9 : 0.35);
-        marks.sign(t.mark, x, cz, 0.28, lit ? LIT : CHALK, lit ? 1 : 0.72, !lit);
+        if (shoulder && this.d.realm !== 'depths') marks.signUp(t.mark, x, 1.92, y, 0.24, lit ? LIT : CHALK, lit ? 1 : 0.83);
+        else marks.sign(t.mark, x, cz, 0.28, lit ? LIT : CHALK, lit ? 1 : 0.72, !lit);
         if (lit) marks.gleam(x, 0.016, cz, 0.6, 0.6, GOLD, 0.3, false);
         break;
       }
       case 'tablet':
         shadow(0.6, 0.4);
-        if (now?.known) puzzle!.order.forEach((mark, i) => over.shining(true).signUp(mark, x - 0.16 + (i % 2) * 0.32, 0.92 - Math.floor(i / 2) * 0.27, y + 0.2, 0.11, GOLD, 0.95));
+        if (now?.known) puzzle!.order.forEach((mark, i) => {
+          const high = shoulder && this.d.realm !== 'depths';
+          (shoulder ? marks : over).shining(true).signUp(mark, x - 0.16 + (i % 2) * 0.32,
+            (high ? 1.63 : 0.92) - Math.floor(i / 2) * 0.27, high ? y : y + 0.2, high ? 0.14 : 0.11, GOLD, 0.95);
+        });
         break;
-      case 'candle':
+      case 'candle': {
         shadow(0.3);
+        const lift = shoulder && v.stand ? 0.7 : 0;
+        if (v.stand) v.stand.visible = lift > 0;
+        v.part!.position.y = lift;
         if (t.on) {
-          if (puzzle?.kind === 'count' && !now?.solved) marks.shining(true).ring(x, y, 0.36, 0.046, GOLD, 0.95);
-          this.fire(x - 0.065, 0.3, y - 0.02, 0.1, 5);
-          this.fire(x + 0.065, 0.22, y - 0.065, 0.075, 0);
-          this.fire(x + 0.04, 0.17, y + 0.08, 0.06, 0);
+          if (puzzle?.kind === 'count' && !now?.solved) {
+            if (lift) marks.shining(true).gleam(x, lift + 0.25, y, 0.27, 0.24, LIT, 0.65);
+            else marks.shining(true).ring(x, y, 0.36, 0.046, GOLD, 0.95);
+          }
+          this.fire(x - 0.065, lift + 0.3, y - 0.02, 0.1, 5);
+          this.fire(x + 0.065, lift + 0.22, y - 0.065, 0.075, 0);
+          this.fire(x + 0.04, lift + 0.17, y + 0.08, 0.06, 0);
         }
         break;
+      }
       case 'mirror': {
         shadow(0.45);
         // '\' when it is on, '/' when it is not
@@ -423,7 +469,9 @@ export class Pieces {
         // The one that is not what it seems draws breath: less of it, the harder the game.
         const breathes = !fallen && puzzle && t.mark === puzzle.order[0];
         const deep = state.difficulty === 'squire' ? 0.022 : state.difficulty === 'knight' ? 0.013 : 0.008;
-        v.part!.scale.y = breathes ? 1 + deep * Math.sin(seconds * 2.6) : 1;
+        const air = breathes ? Math.sin(seconds * 2.6) : 0;
+        v.part!.scale.y = 1 + deep * air;
+        if (shoulder && this.d.realm !== 'depths') v.part!.rotation.x += 2.7 * deep * air;
         shadow(0.6, 0.5);
         break;
       }
@@ -433,16 +481,21 @@ export class Pieces {
         v.part!.position.y = 0.05 + Math.sin(v.eased * Math.PI) * 0.42;
         // An edge of light, or they would be lost among the flagstones
         if (!now?.solved && v.eased < 0.5) marks.shining(true).tile(x, y, 0.45, GOLD, 0.05, 0.3 + 0.1 * breath, 0.025, 0.12);
-        if (v.eased > 0.5) marks.shining(false).sign(t.mark, x, y, 0.3, now?.solved ? LIT : CHALK, 0.95, false, 0.12 + Math.sin(v.eased * Math.PI) * 0.42);
+        if (v.eased > 0.5) {
+          if (shoulder && this.d.realm !== 'depths') marks.shining(true).signUp(t.mark, x, 0.63, y, 0.25, now?.solved ? LIT : CHALK, 0.95);
+          else marks.shining(false).sign(t.mark, x, y, 0.3, now?.solved ? LIT : CHALK, 0.95, false, 0.12 + Math.sin(v.eased * Math.PI) * 0.42);
+        }
         break;
       }
       case 'flag':
+        if (shoulder && this.d.realm !== 'depths') marks.shining(true).tile(x, y, 0.42, t.on ? GOLD : PALE, t.on ? 0.35 : 0.08, t.on ? 0.75 : 0.55, 0.025, 0.08);
         marks.shining(t.on).sign(t.mark, x, y, 0.3, t.on ? LIT : CHALK, t.on ? 0.95 : 0.6, !t.on, 0.09);
         if (t.on) marks.gleam(x, 0.085, y, 0.6, 0.6, GOLD, 0.35, false);
         break;
       case 'skull':
         shadow(0.24);
-        marks.shining(true).gleam(x, 0.015, y, 0.4, 0.4, PALE, 0.2 + 0.14 * breath, false);
+        if (shoulder && this.d.realm !== 'depths') marks.shining(true).gleam(x, 0.31, y, 0.22, 0.3, PALE, 0.35 + 0.23 * breath);
+        else marks.shining(true).gleam(x, 0.015, y, 0.4, 0.4, PALE, 0.2 + 0.14 * breath, false);
         break;
       case 'ossuary':
         shadow(1.3, 0.6);
@@ -452,9 +505,14 @@ export class Pieces {
           if (i < (now?.step ?? 0)) this.fire(at, 0.82, y + 0.22, 0.11, 6);
         }
         break;
-      case 'scrap':
-        marks.shining(true).gleam(x, 0.03, y, 0.55, 0.5, [1, 0.9, 0.68], 0.3 + 0.18 * breath, false);
+      case 'scrap': {
+        const raised = shoulder && !!v.stand;
+        if (v.stand) v.stand.visible = raised;
+        v.part!.position.y = raised ? 0.71 : 0.01;
+        v.part!.rotation.x = raised ? -0.35 : 0;
+        marks.shining(true).gleam(x, raised ? 0.82 : 0.03, y, raised ? 0.35 : 0.55, raised ? 0.24 : 0.5, LIT, 0.3 + 0.18 * breath, raised);
         break;
+      }
       case 'station': {
         shadow(0.9, 0.55);
         if (begun(state)) break;
@@ -511,6 +569,11 @@ export class Pieces {
         const facing = Math.atan2(dy, dx);
         pass.shining(true).streak(a.x, a.y, facing, long, 0.075, [1, 0.88, 0.55], shimmer * 0.55, 1.05);
         pass.streak(a.x, a.y, facing, long, 0.026, [1, 0.98, 0.9], shimmer, 1.05);
+        if (map) {
+          // Cross the normal ribbon with an upright one. Either plane can go edge-on; not both.
+          pass.streak(a.x, a.y, facing, long, 0.075, [1, 0.88, 0.55], shimmer * 0.55, 1.05, true);
+          pass.streak(a.x, a.y, facing, long, 0.026, [1, 0.98, 0.9], shimmer, 1.05, true);
+        }
         if (clipped) break;
         pass.gleam(b.x, 1.05, b.y, 0.22, 0.22, [1, 0.9, 0.6], 0.6);
       }
@@ -518,23 +581,33 @@ export class Pieces {
   }
 
   /** Lines of chalk between the lamps that turn together. */
-  private chalk(state: WorldState, view: View, marks: Marks): void {
+  private chalk(state: WorldState, view: View, marks: Marks, map?: CollisionMap): void {
     for (const spot of this.d.puzzles) {
       if (spot.kind !== 'crossed' || !near(view, spot.x, spot.y, 14)) continue;
       const lamps = new Map(state.things.filter((t) => t.of === spot.id && t.kind === 'lamp').map((t) => [t.mark, t]));
+      let sigil = 0;
       spot.links.forEach((others, i) => {
         for (const j of others) {
           const a = lamps.get(i);
           const b = lamps.get(j);
           if (j <= i || !a || !b) continue;
           const long = Math.hypot(b.x - a.x, b.y - a.y);
-          marks.shining(false).streak(a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), long, 0.035, CHALK, 0.5, 0.016);
+          const facing = Math.atan2(b.y - a.y, b.x - a.x);
+          if (map && this.d.realm !== 'depths') {
+            // Give each link the same sigil at both ends: readable even if props
+            // stand between lamps or the on-foot view foreshortens the chalk.
+            const mark = sigil++;
+            for (const [from, to] of [[a, b], [b, a]]) {
+              marks.shining(true).signUp(mark, from.x + (to.x - from.x) * 0.27 / long, 0.83, from.y + (to.y - from.y) * 0.27 / long, 0.105, CHALK, 0.8);
+            }
+          }
+          marks.shining(false).streak(a.x, a.y, facing, long, map ? 0.08 : 0.035, CHALK, map ? 0.76 : 0.5, 0.016);
         }
       });
     }
   }
 
-  private showFloors(state: WorldState, seconds: number, dt: number, view: View, marks: Marks): void {
+  private showFloors(state: WorldState, seconds: number, dt: number, view: View, marks: Marks, shoulder: boolean): void {
     for (const [key, left] of this.bitten) {
       if (left <= dt) this.bitten.delete(key);
       else this.bitten.set(key, left - dt);
@@ -552,7 +625,10 @@ export class Pieces {
         const up = this.bitten.has(`${Math.floor(t.x)},${Math.floor(t.y)}`) || (showing && !t.holds) || (waves && !now.solved && spikeUp(spot, now.left, Math.floor(t.y)));
         t.up = clamp01(t.up + (up ? dt * 9 : -dt * 4));
         spikes.setMatrixAt(i, m.makeTranslation(t.x, (t.up - 1) * SUNK, t.y));
-        if (showing && t.holds) marks.shining(true).tile(t.x, t.y, 0.45, GOLD, (0.3 + 0.08 * Math.sin(seconds * 9)) * strength, 0.75 * strength, 0.03, 0.04);
+        if (showing && t.holds) {
+          marks.shining(true).tile(t.x, t.y, 0.45, GOLD, (0.3 + 0.08 * Math.sin(seconds * 9)) * strength, 0.75 * strength, 0.03, 0.04);
+          if (shoulder && this.d.realm !== 'depths') marks.gleam(t.x, 0.72, t.y, 0.23, 0.39, LIT, 0.8 * strength);
+        }
       });
       spikes.instanceMatrix.needsUpdate = true;
       if (!showing && !now.solved && !waves && spot.grid) {

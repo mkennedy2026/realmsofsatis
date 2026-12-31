@@ -178,7 +178,7 @@ function broadside(ctx: AiContext, hall: Room): void {
     state.shells.push({ id: state.nextId++, x: clamp(x, hall.x0 + 0.6, hall.x1 + 0.4), y: clamp(y, hall.y0 + 0.6, hall.y1 + 0.4), r: 1.25, left: total, total, body: false });
   };
   for (const p of state.players) {
-    if (p.action === 'dead' || dist(p.x, p.y, (hall.x0 + hall.x1) / 2, (hall.y0 + hall.y1) / 2) > 16) continue;
+    if (p.action === 'dead' || !inRoom(hall, p.x, p.y)) continue;
     drop(p.x, p.y, 0);
     drop(p.x + between(ctx, -2.4, 2.4), p.y + between(ctx, -2.4, 2.4), 0.45);
     drop(p.x + between(ctx, -2.4, 2.4), p.y + between(ctx, -2.4, 2.4), 0.9);

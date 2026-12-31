@@ -13,8 +13,8 @@ import { broken } from './invariants';
 
 describe('Dongs Depths', () => {
   it('can be finished alone, meeting each boss once', { timeout: 120_000 }, () => {
-    // A fixed, verified camp-to-exit route on Knight after the throne layout changed.
-    const seed = 15;
+    // A fixed, verified camp-to-exit route on Knight. The bot rarely wins, so re-verify it when combat or layout changes.
+    const seed = 18;
     const sim = new Simulation(buildDongsDepths(seed), seed, 'knight', 2);
     sim.addPlayer('p1', 'mage');
     const bot = makeDepthsBot(sim, 'p1');

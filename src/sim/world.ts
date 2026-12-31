@@ -39,7 +39,7 @@ import { RAISED, STRUCK, runPuzzles, sound } from './puzzles';
 import { inRoom, type AiContext } from './senses';
 import { GIRTH, leaveRelic, placeThings, stock } from './things';
 import { machineSolids, runTraps } from './traps';
-import { BOLT_GIRTH, BOLT_HIGH, SHOWN, SLANT } from './data/silhouettes';
+import { BOLT_GIRTH, SHOWN } from './data/silhouettes';
 import type { Action, Bolt, Chest, ClassId, EnemyState, Entity, EnemyTypeId, PlayerId, PlayerInput, PlayerState, RoomState, SimEvent, Slot, WorldState } from './types';
 
 export const TICK_RATE = 60;
@@ -836,24 +836,6 @@ export class Simulation {
     }
   }
 
-  /**
-   * Whether a staff bolt, on this tick's flight, is seen to cross a foe: anywhere from its head, which is drawn well
-   * to the north of its feet, to where the bolt passes in front of its middle. Never through a wall.
-   */
-  private crosses(t: EnemyState, x: number, y: number, nx: number, ny: number): boolean {
-    const [half, tall] = SHOWN[t.type];
-    const grown = t.radius / ENEMIES[t.type].radius;
-    const north = Math.min(0, (BOLT_HIGH - tall * grown) * SLANT);
-    const reach = Math.max(t.radius, half * grown) + BOLT_GIRTH;
-    // A tick's flight is short beside the reach: a few points along it will do.
-    for (let i = 0; i <= 4; i++) {
-      const px = x + ((nx - x) * i) / 4;
-      const py = y + ((ny - y) * i) / 4;
-      if (dist(px, py, t.x, t.y + clamp(py - t.y, north, BOLT_HIGH * SLANT)) <= reach) return this.map.clearShot(px, py, t.x, t.y);
-    }
-    return false;
-  }
-
   private flyBolts(living: Entity[], dt: number, events: SimEvent[], loot: LootContext, powers: PowerContext): void {
     const s = this.state;
     s.bolts = s.bolts.filter((b) => {
@@ -909,10 +891,15 @@ export class Simulation {
       }
       for (const t of living) {
         if (friend(t) === b.fromPlayer || t.action === 'dead' || untouchable(t) || b.struck.includes(t.id)) continue;
-        // Nearest point of this tick's flight to the target
-        const k = clamp(((t.x - x) * b.vx + (t.y - y) * b.vy) / ((b.vx * b.vx + b.vy * b.vy) * dt), 0, 1);
-        const staff = t.kind === 'enemy' && (b.kind === 'ember' || b.kind === 'hex');
-        if (staff ? !this.crosses(t, x, y, nx, ny) : dist(x + b.vx * dt * k, y + b.vy * dt * k, t.x, t.y) > t.radius + 0.08) continue;
+        // The closest point of this tick's flight, in world coordinates, independent of camera heading.
+        const dx = nx - x, dy = ny - y;
+        const k = clamp(((t.x - x) * dx + (t.y - y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        const px = x + dx * k, py = y + dy * k;
+        const staff = b.kind === 'ember' || b.kind === 'hex';
+        const body = t.kind === 'enemy' && (staff || (owner.kind === 'player' && b.kind === 'arrow'));
+        // Never narrower than the foe's own footing: the drawn body only ever adds to it.
+        const reach = body ? Math.max(t.radius + (staff ? BOLT_GIRTH : 0.08), SHOWN[t.type][0] * t.radius / ENEMIES[t.type].radius + (staff ? BOLT_GIRTH : 0.03)) : t.radius + 0.08;
+        if (dist(px, py, t.x, t.y) > reach || (body && !this.map.clearShot(px, py, t.x, t.y))) continue;
         if (shot?.blast) return burst(t);
         const before = t.hp;
         if (b.kind === 'hex' && owner.kind === 'player' && knows(owner, 'w_doom') && t.kind === 'enemy' && t.intro <= 0 && !ENEMIES[t.type].boss) {

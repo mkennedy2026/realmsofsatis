@@ -59,9 +59,9 @@ describe('a new dungeon', () => {
     });
   });
 
-  it('starts on the road, goes by way of the gatehouse, and ends in the hall furthest from it', () => {
+  it('starts in the castle gate court, goes by way of the gatehouse, and ends in the hall furthest from it', () => {
     each((d) => {
-      expect(d.rooms.slice(0, 2).map((r) => r.name)).toEqual(['The Pine Road', 'The Flooded Gatehouse']);
+      expect(d.rooms.slice(0, 2).map((r) => r.name)).toEqual(['The Castle Gate Court', 'The Flooded Gatehouse']);
       const steps = new Nav(new CollisionMap(d)).steps(d.playerSpawns[0].x, d.playerSpawns[0].y);
       const gate = d.barriers.find((b) => b.kind === 'gate')!;
       const far = steps((gate.x0 + gate.x1) / 2, gate.y1 + 1.5);

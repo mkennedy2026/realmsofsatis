@@ -2,7 +2,7 @@
 import type { Dungeon } from '../../sim/dungeon/types';
 
 const KEEP = {
-  opening: "Three key fragments open the captain's door.",
+  opening: "Prepare in the gate court. Three key fragments open the captain's door.",
   door: "The captain's door",
   waiting: 'The captain is waiting.',
   explored: 'The captain will leave you more coin.',

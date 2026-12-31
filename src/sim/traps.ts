@@ -24,6 +24,30 @@ export function spikesAt(trap: Trap, seconds: number): { state: 'down' | 'warn' 
   return { state: 'up', progress: (t - down - WARN) / UP };
 }
 
+/** A walking foe waits just before a spike plate when it can cross during the next safe phase. */
+export function waitAtSpikes(map: CollisionMap, a: Entity, vx: number, vy: number, time: number, dt: number): boolean {
+  if (map.dungeon.realm === 'depths') return false;
+  const slab = (at: number, speed: number, low: number, high: number): [number, number] => {
+    if (Math.abs(speed) < 1e-6) return at < low || at > high ? [Infinity, -Infinity] : [-Infinity, Infinity];
+    const lo = (low - at) / speed, hi = (high - at) / speed;
+    return speed > 0 ? [lo, hi] : [hi, lo];
+  };
+  for (const t of map.dungeon.traps) {
+    if (t.kind !== 'spikes') continue;
+    const [xl, xh] = slab(a.x, vx, t.x0 - 0.08, t.x1 + 1.08);
+    const [yl, yh] = slab(a.y, vy, t.y0 - 0.08, t.y1 + 1.08);
+    const arrive = Math.max(xl, yl), depart = Math.min(xh, yh);
+    // Never stop on a plate, or at a plate the foe isn't about to step onto.
+    if (arrive < 0 || arrive > dt || depart <= arrive) continue;
+    const safe = t.period - UP;
+    // Do not wait forever if there isn't enough time to cross even during a full safe phase.
+    if (depart - arrive >= safe) continue;
+    const phase = ((time + t.phase) % t.period + t.period) % t.period;
+    if (phase + depart >= safe) return true;
+  }
+  return false;
+}
+
 /** Where the blade is now. swing: -1 at the west end, 1 at the east. */
 export function bladeAt(trap: Trap, seconds: number): { x: number; y: number; swing: number } {
   const swing = Math.sin(((seconds + trap.phase) / trap.period) * Math.PI * 2);

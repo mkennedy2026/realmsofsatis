@@ -7,10 +7,12 @@ import * as depths from '../src/client/camera/shoulderInput';
 import { planarReticle, rotateShoulderMove, turnShoulderLook } from '../src/client/camera/shoulderInput';
 
 describe('Dongs Depths camera inputs', () => {
-  it('defaults to shoulder view only for solo keyboard-and-mouse play in Depths', () => {
+  it('defaults to shoulder view for keyboard-and-mouse players in either realm, with or without a host', () => {
     const mode = { level: 2, online: false, touch: false, gamepad: false, captureUnavailable: false };
-    expect(depths.shouldUseShoulder(mode)).toBe(true);
-    for (const excluded of [{ level: 1 }, { online: true }, { touch: true }, { gamepad: true }, { captureUnavailable: true }]) {
+    for (const level of [1, 2]) for (const online of [false, true]) {
+      expect(depths.shouldUseShoulder({ ...mode, level, online }), `level ${level}, online ${online}`).toBe(true);
+    }
+    for (const excluded of [{ level: 3 }, { touch: true }, { gamepad: true }, { captureUnavailable: true }]) {
       expect(depths.shouldUseShoulder({ ...mode, ...excluded })).toBe(false);
     }
   });

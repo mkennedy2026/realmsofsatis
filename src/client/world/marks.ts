@@ -16,7 +16,10 @@ varying vec2 vP; varying vec2 vSize; varying vec4 vTint; varying vec4 vMore; var
 void main() {
   vP = position.xy; vSize = size.xy; vTint = tint; vMore = more; vKind = size.z; vGlow = glow;
   vec3 w; vec2 q = position.xy * size.xy;
-  if ( size.w > 0.5 ) {
+  if ( size.z > 12.5 && size.z < 13.5 ) q *= clamp( -( viewMatrix * vec4( at.xyz, 1.0 ) ).z / 5.0, 0.0, 1.0 ); // a foe's health, never larger than from 5 m
+  if ( size.w > 1.5 ) { // ribbon in a vertical plane along a world-space ray
+    w = at.xyz + vec3( q.x * cos( at.w ), q.y, q.x * sin( at.w ) );
+  } else if ( size.w > 0.5 ) {
     vec3 right = vec3( viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0] ), up = vec3( viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1] );
     float c = cos( at.w ), s = sin( at.w );
     w = at.xyz + right * ( q.x * c - q.y * s ) - up * ( q.x * s + q.y * c );
@@ -88,6 +91,8 @@ void main() {
     vec2 e = vSize - abs( m ); float s = min( e.x, e.y ), k = vP.x * 0.5 + 0.5, w = 0.014;
     c = s < w ? c : k * vSize.x * 2.0 < w + ( vSize.x * 2.0 - w * 2.0 ) * vMore.x ? ( vMore.y > 0.5 && vP.y < 0.0 ? vec3( 0.42, 0.55, 0.62 ) : ( vMore.y < -0.5 ? vec3( 0.24, 0.50, 0.20 ) : vec3( 0.64, 0.14, 0.10 ) ) * ( vP.y < -0.2 ? 1.2 : 1.0 ) ) : vec3( 0.17, 0.065, 0.055 );
     a = s < w ? 0.95 : 0.92;
+  } else if ( kind == 14 ) { // a penumbra on stone below a falling object
+    a = 1.0 - smoothstep( 0.18, 1.0, d );
   }
   a *= vTint.a;
   if ( a < 0.003 ) discard;
@@ -189,7 +194,7 @@ export class Marks {
     return this;
   }
 
-  private put(kind: number, x: number, h: number, y: number, turn: number, wide: number, deep: number, face: boolean, c: Tone, alpha: number, a = 0, b = 0, k = 0, d = 0): void {
+  private put(kind: number, x: number, h: number, y: number, turn: number, wide: number, deep: number, face: boolean | 2, c: Tone, alpha: number, a = 0, b = 0, k = 0, d = 0): void {
     if (this.n >= MOST || alpha <= 0) return;
     const i = this.n++ * 4;
     this.at[i] = x;
@@ -199,7 +204,7 @@ export class Marks {
     this.size[i] = wide;
     this.size[i + 1] = deep;
     this.size[i + 2] = kind;
-    this.size[i + 3] = face ? 1 : 0;
+    this.size[i + 3] = Number(face);
     this.tint[i] = c[0];
     this.tint[i + 1] = c[1];
     this.tint[i + 2] = c[2];
@@ -232,8 +237,8 @@ export class Marks {
   lane(x: number, y: number, facing: number, long: number, half: number, c: Tone, full: number, pale: boolean, h = 0.02): void {
     this.put(3, x + (Math.cos(facing) * long) / 2, h, y + (Math.sin(facing) * long) / 2, facing, long / 2, half, false, c, 0.35 + 0.65 * full, full, pale ? 1 : 0);
   }
-  streak(x: number, y: number, facing: number, long: number, wide: number, c: Tone, alpha: number, h = 0.02): void {
-    this.put(4, x + (Math.cos(facing) * long) / 2, h, y + (Math.sin(facing) * long) / 2, facing, long / 2, wide, false, c, alpha);
+  streak(x: number, y: number, facing: number, long: number, wide: number, c: Tone, alpha: number, h = 0.02, upright = false): void {
+    this.put(4, x + (Math.cos(facing) * long) / 2, h, y + (Math.sin(facing) * long) / 2, facing, long / 2, wide, upright ? 2 : false, c, alpha);
   }
   ice(x: number, y: number, r: number, seed: number, alpha: number): void {
     this.put(5, x, 0.018, y, 0, r, r, false, [0.62, 0.77, 0.84], alpha, 0, (seed * 1.7) % 19);
@@ -247,6 +252,10 @@ export class Marks {
   /** Light with nothing in it: on the floor, or hanging in the air. soft: how quickly it falls away. */
   gleam(x: number, h: number, y: number, wide: number, deep: number, c: Tone, alpha: number, face = true, soft = 0): void {
     this.put(8, x, h, y, 0, wide, deep, face, c, alpha, soft);
+  }
+  /** Soft projected shadow, whose outside edge matches the falling object's impact radius. */
+  shadow(x: number, y: number, radius: number, opacity: number): void {
+    this.put(14, x, 0.014, y, 0, radius, radius, false, [0, 0, 0], opacity);
   }
   tile(x: number, y: number, half: number, c: Tone, wash: number, rim: number, wide = 0.02, h = 0.02, deep = half): void {
     this.put(9, x, h, y, 0, half, deep, false, c, 1, wash, rim, wide);

@@ -13,9 +13,5 @@ export const SHOWN: Record<EnemyTypeId, readonly [half: number, tall: number]> =
 
 /** Room round a staff bolt: it is a ball of light, not a needle. */
 export const BOLT_GIRTH = 0.25;
-/**
- * A bolt flies this high and the camera looks down at 47.5 degrees, so it is seen over floor that lies this many
- * metres for each metre of difference in height further north than the floor it is really over.
- */
+/** The shared flight height above the floor. */
 export const BOLT_HIGH = 1.12;
-export const SLANT = 1 / Math.tan((47.5 * Math.PI) / 180);

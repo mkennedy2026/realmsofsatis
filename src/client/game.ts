@@ -73,7 +73,7 @@ export class Game {
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
-    if (!online && !this.controls.touch) {
+    if (!this.controls.touch) {
       this.mouseLook = new MouseLook(over, () => this.controls.onMenuKey('pause'), () => {
         this.captureUnavailable = true;
         this.controls.swallow();
@@ -117,6 +117,7 @@ export class Game {
   /** The host has put up a new world: a run is beginning, or has been called off. */
   private async arrive(started: boolean, fresh: boolean): Promise<void> {
     this.paused = false;
+    if (fresh) this.mouseLook?.reset();
     await this.enter();
     this.home = null;
     if (started) {
@@ -414,8 +415,8 @@ export class Game {
       }
       const input = canControl ? controls.read(at.x, at.y, under, session.state.enemies, reach, (e) => session.map.clearShot(me.x, me.y, e.x, e.y), heading) : controls.idle();
       if (heading && attack.ranged && me.action !== 'dead') reticleAim = input.aim;
-      // A single-player run waits while the capture prompt is open. A boon selection still reaches the simulation.
-      const elapsed = canControl || intro || finished || input.choose !== -1 ? dt : 0;
+      // Only solo waits for capture. A host needs neutral input now rather than replaying our last held movement.
+      const elapsed = this.online || canControl || intro || finished || input.choose !== -1 ? dt : 0;
       const { events, consumed } = session.update(elapsed, input);
       if (consumed) controls.consumed();
       for (const ev of events) this.react(ev);

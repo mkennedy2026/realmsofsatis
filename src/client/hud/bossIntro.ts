@@ -17,8 +17,8 @@ export interface BossIntro {
   left: number;
 }
 
-export function bossIntroOf(state: WorldState): BossIntro | null {
-  const boss = state.enemies.find((e) => e.action === 'intro' && e.intro > 0 && ENEMIES[e.type].boss);
+export function bossIntroOf(state: WorldState, roomId?: number): BossIntro | null {
+  const boss = state.enemies.find(e => (roomId === undefined || e.roomId === roomId) && e.action === 'intro' && e.intro > 0 && ENEMIES[e.type].boss);
   if (!boss) return null;
   const { name, epithet = '', intro = boss.intro } = ENEMIES[boss.type];
   return { key: `${boss.roomId}:${boss.id}`, name, epithet, seconds: intro, elapsed: Math.max(0, intro - boss.intro), left: boss.intro };

@@ -9,8 +9,8 @@ import { strikeThings } from '../src/sim/loot';
 import { Simulation, TICK } from '../src/sim/world';
 import { dungeonOf, trial } from './trial';
 
-/** Between them these dungeons have all sixteen. */
-const SEEDS = [1, 2, 11, 21, 29];
+/** Keep the existing dungeon trials, plus a Wandering Light layout after the hall enlargement. */
+const SEEDS = [1, 2, 11, 21, 29, 12345];
 const LEVELS = ['squire', 'knight', 'lord'] as const;
 
 describe('every puzzle can be worked out', () => {
@@ -53,10 +53,8 @@ describe('a harder difficulty asks more', () => {
     expect(many('skulls', 'skull')).toEqual([2, 3, 3]);
   });
 
-  it('and says less: at most one scrap of paper to a room, and sometimes none', () => {
-    for (const p of all) for (const w of p.ways!) expect(w.things.filter((t) => t.kind === 'scrap').length).toBeLessThanOrEqual(1);
-    const scraps = [0, 1, 2].map((i) => all.filter((p) => p.ways![i].things.some((t) => t.kind === 'scrap')).length);
-    expect(scraps[2]).toBeLessThan(all.length);
+  it('leaves exactly one in-world hint in each puzzle room on every difficulty', () => {
+    for (const p of all) for (const w of p.ways!) expect(w.things.filter((t) => t.kind === 'scrap')).toHaveLength(1);
   });
 });
 

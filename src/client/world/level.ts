@@ -578,9 +578,13 @@ export class Level {
     this.build();
   }
 
-  update(v: View): void {
+  update(v: View, castle = false): void {
     this.depths?.update(v);
-    this.walls.show(v);
+    // The keep supplies its own full-height masonry instead of the cutaway walls.
+    this.walls.group.visible = !castle;
+    const cap = this.ground.getObjectByName('cap');
+    if (cap) cap.visible = !castle;
+    if (!castle) this.walls.show(v);
     for (const c of Object.values(this.crowds)) c.show(v);
   }
 

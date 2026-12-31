@@ -17,6 +17,7 @@
  */
 import { setAction, stagger, walk } from './actor';
 import { holdHall } from './bosses';
+import { waitAtSpikes } from './traps';
 import { compose } from './depthsBosses';
 import { leaveGround } from './ground';
 import { attackDuration, attackOf, attackPhase, hidden } from './combat';
@@ -236,8 +237,13 @@ function leaving({ target, to }: Foe, ctx: AiContext): boolean {
 function step(e: EnemyState, def: EnemyDef, ctx: AiContext, v: Vec, speed: number, face: number | null): void {
   const length = Math.hypot(v.x, v.y);
   if (length > 0.01) {
-    walk(e, ctx.map, (v.x / length) * speed, (v.y / length) * speed, ctx.dt, def.seaborn);
-    if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
+    const vx = v.x / length * speed, vy = v.y / length * speed;
+    const pace = !def.seaborn && ctx.map.inWater(e.x, e.y) ? 0.78 : 1;
+    if (waitAtSpikes(ctx.map, e, vx * pace, vy * pace, ctx.state.tick / 60, ctx.dt)) e.moving = false;
+    else {
+      walk(e, ctx.map, vx, vy, ctx.dt, def.seaborn);
+      if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
+    }
   } else e.moving = false;
   const heading = face ?? (length > 0.01 ? Math.atan2(v.y, v.x) : e.facing);
   e.facing = turnTowards(e.facing, heading, (def.style === 'heavy' ? def.turnRate : 9) * ctx.dt);

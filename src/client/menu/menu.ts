@@ -484,7 +484,7 @@ export class Menu {
   private campPage(): HTMLElement {
     const page = campPage(this.tab, this.camp, this.trade);
     const out = this.screen === 'camp' ? this.on.resume : () => this.go('main');
-    page.append(el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: out }, this.screen === 'camp' ? 'Back to the road' : 'Back')));
+    page.append(el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: out }, this.screen === 'camp' ? 'Back to camp' : 'Back')));
     return page;
   }
 
@@ -596,7 +596,7 @@ export class Menu {
       page.append(list);
       return page;
     }
-    if (this.on.shoulderCamera()) page.append(el('p', {}, 'In Dongs Depths, move the mouse to look and aim. Movement follows the camera. Camera distance moves the view closer or farther; Look sensitivity changes how quickly it turns. Ranged shots travel at chest height.'));
+    if (this.on.shoulderCamera()) page.append(el('p', {}, 'Click the game to capture the mouse, then move it to look and aim. Movement follows the camera, even in a hosted party. Camera distance and Look sensitivity are in Settings. Ranged attacks follow the reticle and travel at chest height.'));
     const body = el('tbody');
     for (const action of ACTIONS) {
       const slots = settings.bindings[action];

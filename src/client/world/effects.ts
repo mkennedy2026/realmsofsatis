@@ -65,6 +65,7 @@ interface Wave {
   age: number;
   long: number;
   floor: boolean;
+  occluded?: boolean;
 }
 interface Bolt {
   points: THREE.Vector3[];
@@ -107,8 +108,8 @@ export class Effects {
     this.waves.push({ x, h: 0.03, y, r, wide, tone: t, alpha, age: 0, long, floor: true });
   }
   /** A ring in the air that snaps outward: the look of a parry. */
-  halo(x: number, h: number, y: number, r: number, t: Tone = [1, 0.94, 0.8], long = 0.24, wide = 0.055): void {
-    this.waves.push({ x, h, y, r, wide, tone: t, alpha: 0.9, age: 0, long, floor: false });
+  halo(x: number, h: number, y: number, r: number, t: Tone = [1, 0.94, 0.8], long = 0.24, wide = 0.055, occluded = false): void {
+    this.waves.push({ x, h, y, r, wide, tone: t, alpha: 0.9, age: 0, long, floor: false, occluded });
   }
   /** Someone or something heavy coming down. */
   thud(x: number, y: number, dust = 12): void {
@@ -274,8 +275,23 @@ export class Effects {
         return this.stains.add('cracks', ev.x, ev.y, Math.random() * 6, 1.4, 0.9);
       }
       case 'vanished':
-      case 'appear':
-        return void specks.burst('fog', ev.type === 'appear' ? 18 : 28, ev.x, 1, ev.y, undefined, 1.4);
+      case 'appear': {
+        const coming = ev.type === 'appear';
+        specks.burst('fog', coming ? 18 : 28, ev.x, 1, ev.y, undefined, 1.4);
+        const crew = find(ev.actorId);
+        if (crew?.kind === 'enemy' && crew.type === 'dutchman') {
+          specks.burst('fog', coming ? 8 : 13, ev.x, 1.62, ev.y, undefined, 1.1);
+          this.halo(ev.x, 1.23, ev.y, coming ? 0.92 : 1.27, COLD, coming ? 0.32 : 0.44, 0.06, true);
+        }
+        return;
+      }
+      case 'broadside': {
+        const captain = find(ev.actorId);
+        if (captain?.kind !== 'enemy' || captain.type !== 'dutchman') return;
+        specks.burst('fog', 12, captain.x, 1.83, captain.y, undefined, 2);
+        this.halo(captain.x, 1.70, captain.y, 1.65, COLD, 0.42, 0.08, true);
+        return;
+      }
       case 'chestOpened':
         specks.burst('dust', 8, ev.x, 0.5, ev.y);
         specks.burst('motes', 22, ev.x, 0.6, ev.y, undefined, 1.4);
@@ -550,7 +566,7 @@ export class Effects {
       const fade = w.floor ? Math.min(1, (1 - t) / 0.7) : 1 - t;
       const r = w.r * (0.2 + 0.8 * grown);
       if (w.floor) marks.shining(true).ring(w.x, w.y, r, w.wide, w.tone, w.alpha * fade * 0.8, 0.14, w.h);
-      else over.shining(true).halo(w.x, w.h, w.y, r, w.wide, w.tone, w.alpha * fade);
+      else (w.occluded ? marks : over).shining(true).halo(w.x, w.h, w.y, r, w.wide, w.tone, w.alpha * fade);
     }
     this.specks.update(dt);
 

@@ -26,6 +26,14 @@ describe('the card for a boss entrance', () => {
     expect(card.key).toBe(bossIntroOf(s.sim.state)!.key);
   });
 
+  it('names the boss currently framed when different rooms introduce bosses at the same time', () => {
+    const dutch = met('dutchman');
+    const foreman = { ...met('minerboss').foes[0], roomId: dutch.room + 1, id: 999 };
+    dutch.sim.state.enemies.push(foreman);
+    expect(bossIntroOf(dutch.sim.state)?.name).toBe(ENEMIES.dutchman.name);
+    expect(bossIntroOf(dutch.sim.state, foreman.roomId)?.name).toBe(ENEMIES.minerboss.name);
+  });
+
   it('is gone when the entrance is over', () => {
     const s = met('minerboss');
     s.step(5);

@@ -22,6 +22,7 @@ import { Chart } from './chart';
 import { PartyView } from './party';
 import { fallenNear, means } from '../../sim/revive';
 import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
+import { kingIntroFor } from '../camera/kingIntro';
 import { wordsFor } from './realm';
 import { Pen, Words } from './pen';
 import { characterOf, mark, nameOf, train, wear, type Wear } from '../../meta/characters';
@@ -683,8 +684,10 @@ export class Hud {
     this.heading.setVisible(open).setFontSize(Math.round(Math.min(30 * u, width * 0.065))).setPosition(width / 2, top);
     this.note.setVisible(open).setFontSize(Math.round(15 * u)).setPosition(width / 2, top + 34 * u).setWrap(width - 30 * u);
 
-    // A boss making his entrance has the middle of the screen to himself.
-    const entrance = open && state.phase === 'playing' ? bossIntroOf(state) : null;
+    // The card and cue belong to the room the camera cut is showing.
+    const cinematic = this.world.view.kingEntrance;
+    const introRoom = open && cinematic ? kingIntroFor(state, this.world.session.dungeon, this.world.watchedPlayer() ?? me)?.roomId : undefined;
+    const entrance = open && state.phase === 'playing' ? bossIntroOf(state, introRoom) : null;
     this.heading.setAlpha(entrance ? 0 : this.fade(this.announced.at, this.announced.title));
     this.note.setAlpha(entrance ? 0 : this.fade(this.announced.at, this.announced.note));
 
@@ -692,7 +695,7 @@ export class Hud {
     for (const w of this.words) w.draw();
     if (entrance) {
       this.world.audio.entrance(entrance.key);
-      this.card.draw(entrance, width, height, u, prefersReducedMotion(), this.world.view.kingEntrance);
+      this.card.draw(entrance, width, height, u, prefersReducedMotion(), cinematic);
     }
     if (open && this.world.online) {
       this.partyView.raising(width, height, u);

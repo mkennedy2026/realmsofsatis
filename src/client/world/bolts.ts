@@ -1,8 +1,8 @@
 /** Everything that flies: quarrels, arrows, hatchets, bones, embers, and the edge of a blow that went on without the blade. */
 import * as THREE from 'three';
 import type { Bolt } from '../../sim/types';
+import { BOLT_GIRTH, BOLT_HIGH as HIGH } from '../../sim/data/silhouettes';
 import type { Arms } from './cast';
-import { spark } from './effects';
 import type { Flame } from './flames';
 import { type Kit, upright } from './level';
 import type { Marks, Tone } from './marks';
@@ -10,8 +10,6 @@ import type { Ribbons } from './ribbons';
 import type { Specks } from './specks';
 import type { Spark } from './stage';
 
-/** How high above the floor they fly. */
-const HIGH = 1.12;
 const PALE: Tone = [0.85, 0.79, 0.68];
 const FIRE: Tone = [1, 0.5, 0.18];
 const COLD: Tone = [0.62, 0.82, 0.92];
@@ -96,22 +94,20 @@ export class Bolts {
         const size = b.heavy ? 0.42 : 0.27;
         this.flames.push({ x, y: HIGH - size * 0.42, z: y, size, seed: (b.id * 0.37) % 1, glow: b.heavy ? 1.3 : 1 });
         line(b.heavy ? 1.5 : 0.9, size * 0.8, FIRE, 0.75);
-        marks.shining(true).gleam(x, 0.02, y, b.heavy ? 1.3 : 0.85, b.heavy ? 1.3 : 0.85, FIRE, 0.24, false);
-        this.lights.push(spark(x, HIGH, y, FIRE, b.heavy ? 60 : 30, b.heavy ? 5.5 : 4.2));
+        // Show the bolt itself; no unshadowed point light or cast of colour beneath the missile.
+        marks.shining(true).gleam(x, HIGH, y, BOLT_GIRTH * 1.9, BOLT_GIRTH * 1.9, FIRE, b.heavy ? 0.9 : 0.65);
         if (dt > 0 && Math.random() < dt * (b.heavy ? 60 : 32)) this.specks.burst('embers', 1, x - ux * 0.2, HIGH, y - uy * 0.2);
         continue;
       }
       if (b.kind === 'hex') {
         const size = b.heavy ? 1.5 : 1;
         line(b.heavy ? 1.6 : 0.95, 0.24 * size, SHADOW, 0.85);
-        marks.shining(true).gleam(x, HIGH, y, 0.55 * size, 0.55 * size, SHADOW, 0.8, false);
-        marks.shining(true).gleam(x, 0.02, y, 0.9 * size, 0.9 * size, SHADOW, 0.2, false);
-        this.lights.push(spark(x, HIGH, y, SHADOW, 34 * size, 4.4));
+        marks.shining(true).gleam(x, HIGH, y, BOLT_GIRTH * 2.1, BOLT_GIRTH * 2.1, SHADOW, b.heavy ? 0.95 : 0.8);
+        marks.gleam(x, HIGH, y, 0.18, 0.18, [0.80, 0.63, 1], 0.84);
         continue;
       }
       if (b.kind === 'wave') {
         for (let i = 0; i < 3; i++) marks.shining(true).crescent(x - ux * (0.5 + i * 0.16), 0.35 - i * 0.05, y - uy * (0.5 + i * 0.16), 0.95 - i * 0.1, facing, i ? COLD : [0.92, 0.96, 1], 0.42 - i * 0.14);
-        this.lights.push(spark(x, 0.8, y, COLD, 9, 3));
         continue;
       }
       const m = this.mesh(b, b.kind);

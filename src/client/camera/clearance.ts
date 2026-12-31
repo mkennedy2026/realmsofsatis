@@ -35,12 +35,13 @@ export class CameraClearance {
     for (const p of props) {
       // Dongs Depths replaces these solid props with forged pillars and its
       // tall-backed throne. Low crates, chests and scree are not pillars.
-      if (p.kind !== 'pillar' && p.kind !== 'throne') continue;
+      if (p.kind !== 'pillar' && p.kind !== 'throne' && !(visible.realm !== 'depths' && p.kind === 'mast')) continue;
       if (!isFloor(visible, Math.floor(p.x), Math.floor(p.y)) || (tiles === veiled && inSecret(visible, p.x, p.y))) continue;
       for (const s of p.solids) {
         const x = p.x + s.dx, z = p.y + s.dy;
         const span = s.r + 0.08;
-        this.fixtures.push(box(x - span, 0, z - span, x + span, p.kind === 'pillar' ? 2.68 : 3.7, z + span));
+        const top = p.kind === 'mast' ? 2.06 : p.kind === 'throne' ? 3.7 : visible.realm === 'depths' ? 2.68 : CEILING_HIGH;
+        this.fixtures.push(box(x - span, 0, z - span, x + span, top, z + span));
       }
     }
   }
@@ -52,7 +53,9 @@ export class CameraClearance {
     // The rock face above the wall runs all the way to the roof.
     const hall = this.hall;
     const raised = hall && x >= hall.x0 - 1 && x <= hall.x1 + 1 && z >= hall.y0 - 1 && z <= hall.y1 + 1;
-    const bounds = [box(x - 0.05, 0, z - 0.05, x + 1.05, CEILING_HIGH * (raised ? THRONE_ROOF_SCALE : 1), z + 1.05)];
+    // The arcade piers project all the way down to the paving.
+    const pad = d.realm === 'depths' ? 0.05 : 0.22;
+    const bounds = [box(x - pad, 0, z - pad, x + 1 + pad, CEILING_HIGH * (raised ? THRONE_ROOF_SCALE : 1), z + 1 + pad)];
     if (door?.kind !== 'cracked' && d.realm === 'depths') {
       // Match the primary and secondary basalt transforms in Depths.build.
       // Nominal wall heights alone miss the tilted rock nose above the coping.
