@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'" />
+<title>Play with friends</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050405; color: #a89d87; font: 16px Georgia, serif; user-select: none; }
+  [hidden] { display: none !important; }
+  button, input { padding: 10px 16px; border: 1px solid #5c5142; background: #16110f; color: #e6d9bd; font: 16px Georgia, serif; }
+  button { cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.main { background: #5a1712; }
+  input { user-select: text; }
+  #menu { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 16px; box-sizing: border-box; text-align: center; }
+  h1, h2 { margin: 0; color: #e6d9bd; }
+  section { display: flex; flex-direction: column; gap: 10px; width: min(92vw, 460px); border-top: 1px solid #241c18; padding-top: 16px; }
+  p { margin: 0; line-height: 1.4; }
+  #error { color: #f08a75; }
+  #bar { display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 6px 10px; height: 100%; padding: 0 10px; white-space: nowrap; border-bottom: 1px solid #5c5142; box-sizing: border-box; }
+  #bar button { padding: 4px 10px; font-size: 14px; }
+  #invite { overflow: hidden; text-overflow: ellipsis; user-select: text; flex-basis: 100%; min-width: 0; }
+  #invite b { color: #f3d5a0; }
+</style>
+</head>
+<body>
+<div id="menu" hidden>
+  <h1>Play with friends</h1>
+  <section>
+    <h2>Host a game</h2>
+    <p>Your friends play on your computer. You get an invite code to send them. Keep the game open while you play. If Windows asks about the firewall, choose Allow.</p>
+    <button id="host" class="main">Host a game</button>
+  </section>
+  <section>
+    <h2>Join a game</h2>
+    <p>Paste the invite code your friend sent you. Only join people you know.</p>
+    <form id="join">
+      <section style="border:0;padding:0;width:auto">
+        <input id="code" placeholder="Invite code" maxlength="500" spellcheck="false" autocomplete="off" />
+        <button id="go" class="main">Join</button>
+      </section>
+    </form>
+  </section>
+  <p id="busy" role="status"></p>
+  <p id="error" role="alert"></p>
+  <button id="back">Back</button>
+</div>
+<div id="bar" hidden>
+  <span id="invite"></span>
+  <button id="copyCode">Copy code</button>
+  <button id="copyLink">Copy link</button>
+  <button id="leave"></button>
+  <button id="full">Full screen (F11)</button>
+  <button id="hide">Hide (F2)</button>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>

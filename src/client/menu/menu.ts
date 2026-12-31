@@ -16,6 +16,7 @@ import type { ClassId, PlayerState } from '../../sim/types';
 import { assetUrl } from '../assets';
 import { activeHero, askToKeep, change, progress, replaceProgress, selectHero, who } from '../progress';
 import { HUD_SIZE, PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
+import { desktop } from '../desktop';
 import { SIGNS, signSvg } from '../signs';
 import type { Member } from '../../net/protocol';
 import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
@@ -334,6 +335,12 @@ export class Menu {
         if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => this.on.realm(realm.number));
       }
       controls();
+      const app = desktop();
+      if (app && !this.party) {
+        item('Play with friends', () => app.friends());
+        item('Full screen (F11)', () => app.fullScreen());
+        item('Quit game', () => app.quit());
+      }
       page.append(
         el('div', { class: 'columns' }, hero ? el('div', { class: 'title-gear' }, el('p', { class: 'label' }, 'Worn'), el('p', {}, wornNames(hero).join(' · '))) : el('p', {}, 'Make a hero to begin.'), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
       );

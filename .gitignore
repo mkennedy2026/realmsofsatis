@@ -5,3 +5,6 @@ tools/audio/work/
 __pycache__/
 *.log
 saves/
+desktop/build/
+desktop/release/
+desktop/vendor/

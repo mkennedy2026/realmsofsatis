@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Windows app: one `.exe` that plays alone offline, hosts a game with an invite code, and joins a friend's, with no browser.
+
 ## 1.19.1 (2026-12-30)
 
 - The Capture mouse box is gone. If the game has not got the mouse, a small hint shows and a click anywhere takes it.

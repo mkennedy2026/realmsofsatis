@@ -20,6 +20,10 @@ const WHY: Record<Refusal, string> = {
   often: 'Too many tries. Reload the page to try again.',
 };
 
+/** In the Windows app there is no page to reload: there is a Leave button at the top. */
+const inApp = (): boolean => navigator.userAgent.includes('SatisDesktop');
+const APP_AGAIN = 'Press Leave at the top, then join again.';
+
 const stored = (key: string): string | null => {
   try {
     return sessionStorage.getItem(key);
@@ -85,7 +89,7 @@ export function join(cover: HTMLElement): Promise<Joined> {
     let seated = false;
     const show = (text: string) => {
       if (!form.isConnected) cover.append(form);
-      said.textContent = text;
+      said.textContent = inApp() ? text.replace(/(Check the program is still running, then reload|Reload) the page( to try again)?\./, APP_AGAIN) : text;
     };
 
     form.addEventListener('submit', (e) => {
