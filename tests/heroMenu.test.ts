@@ -117,7 +117,7 @@ it('keeps playable class artwork when the live renderer fails', async () => {
 it('renders saved looks for distinct same-class slots, the hero sheet, and the run sheet', async () => {
   useDom();
   render.mockImplementation(async (_, look) => look.face === 1 ? firstBust : nextBust);
-  const { creatorPage, freshDraft, heroSlots, heroPage, runCharacterPage } = await import('../src/client/menu/heroes');
+  const { creatorPage, freshDraft, heroSlots, appearancePage, runCharacterPage } = await import('../src/client/menu/heroes');
   const { progress } = await import('../src/client/progress');
   const { outfit } = await import('../src/sim/items');
   const { usualWorn } = await import('../src/sim/data/worn');
@@ -127,12 +127,12 @@ it('renders saved looks for distinct same-class slots, the hero sheet, and the r
   try {
     progress.characters = [first, second];
     const slots = tree(heroSlots(second, vi.fn(), vi.fn()));
-    const sheet = tree(heroPage(second, document.createElement('div'), '', 0, false, { skills: vi.fn(), retire: vi.fn(), back: vi.fn() }));
+    const sheet = tree(appearancePage(second, '', false, { restyle: vi.fn(), retire: vi.fn() }));
     const inRun = tree(runCharacterPage({ classId: 'knight', gear: outfit('knight'), worn: usualWorn('knight'), boons: [], skills: [], ability: null, look: first.look }, vi.fn()));
     await settle();
     expect(slots.one('data-key', 'hero-hone').one('src', firstBust)).toBeDefined();
     expect(slots.one('data-key', 'hero-htwo').one('src', nextBust)).toBeDefined();
-    expect(sheet.one('src', nextBust)).toBeDefined();
+    expect(sheet.one('data-key', 'face-2').attrs['aria-checked']).toBe('true');
     expect(inRun.one('src', firstBust)).toBeDefined();
     // Other classes remain available; their static card art still uses the legacy sprite sheet.
     const creator = tree(creatorPage(freshDraft(), '', actions()));
@@ -166,4 +166,12 @@ it('uses the latest authoritative look for the party portrait without requesting
   draw({ ...player, look: { ...classic, face: 2 } }, 0, 0, 40, 50);
   expect(drawImage.mock.calls.map(([img]) => img.src)).toEqual([nextBust]);
   expect(render).toHaveBeenCalledTimes(2);
+});
+
+it('restyles a hero without changing their class, and keeps the old name over a blank one', async () => {
+  const { restyle } = await import('../src/meta/characters');
+  const all = [{ classId: 'mage' as const, id: 'h1', name: 'Ann', xp: 5, learned: [], ability: null }];
+  expect(restyle(all, 'h1', { name: '  ', look: { ...classic, face: 3, hair: 99 } })).toBe(true);
+  expect(all[0]).toMatchObject({ classId: 'mage', name: 'Ann', xp: 5, look: { face: 3, hair: 4 } });
+  expect(restyle(all, 'nobody', { name: 'Bo' })).toBe(false);
 });

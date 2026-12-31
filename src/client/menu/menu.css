@@ -1587,3 +1587,361 @@
     display: none;
   }
 }
+
+/* The purse, the hero's line, the compare panel and Appearance. */
+#menu .purse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--gold);
+  font: 600 20px/1.2 Cinzel, Georgia, serif;
+}
+#menu .purse b {
+  font-size: 34px;
+}
+#menu .purse .icon {
+  width: 36px;
+  height: 36px;
+}
+#menu .hero-head {
+  display: grid;
+  justify-items: center;
+  font-size: 14px;
+}
+#menu .hero-head strong {
+  color: var(--bone);
+  font: 700 22px/1.2 Cinzel, Georgia, serif;
+}
+#menu .hero-head .gauge {
+  width: 220px;
+  margin: 2px 0;
+}
+#menu .wardrobe .stand.bust {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+}
+#menu .stand.bust .face {
+  width: 100%;
+}
+#menu .compare {
+  display: none;
+}
+#menu .appearance {
+  text-align: left;
+}
+#menu .appearance .pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+#menu .appearance .pick > .label {
+  width: 8em;
+  margin: 0;
+}
+#menu .appearance .pick button {
+  min-width: 44px;
+  min-height: 38px;
+  padding: 4px 14px;
+  border: 1px solid var(--iron);
+  font-size: 14px;
+}
+#menu .appearance .pick button[aria-checked='true'] {
+  border: 2px solid var(--gold);
+  background: #1c150f;
+  color: var(--bone);
+}
+#menu .appearance .swatch {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+#menu .appearance input[type='text'] {
+  padding: 8px 12px;
+  border: 1px solid var(--iron);
+  background: #0c0908;
+  color: var(--bone);
+  font: 18px Georgia, serif;
+}
+#menu .appearance .retire {
+  margin-top: 18px;
+  padding: 10px 18px;
+  border: 1px solid var(--blood);
+  color: #e08a7d;
+  font-size: 15px;
+}
+@media (min-width: 1300px) {
+  #menu .wardrobe.arm .body {
+    grid-template-columns: 270px minmax(0, 1fr) 250px;
+    gap: 12px;
+  }
+  #menu .compare {
+    display: block;
+    padding: 12px;
+    border: 1px solid rgb(125 114 95 / 0.5);
+    background: rgb(14 11 10 / 0.85);
+    text-align: left;
+  }
+  #menu .compare .art {
+    display: block;
+    width: 120px;
+    height: 120px;
+    margin: 0 auto;
+    object-fit: contain;
+  }
+  #menu .compare .art.arm {
+    background-repeat: no-repeat;
+    background-size: 700% 400%;
+  }
+  #menu .compare h3 {
+    margin: 8px 0 0;
+    color: var(--bone);
+    font: 700 18px/1.3 Cinzel, Georgia, serif;
+    text-align: center;
+  }
+  #menu .compare p {
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: center;
+  }
+  #menu .compare .stat {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr) 52px;
+    gap: 6px;
+    align-items: center;
+    margin: 6px 0;
+    font-size: 12.5px;
+  }
+  #menu .compare .track {
+    position: relative;
+    height: 9px;
+    background: #2b261f;
+  }
+  #menu .compare .track i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: #8c7d62;
+  }
+  #menu .compare .track u {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    background: #fff;
+  }
+  #menu .compare em {
+    font-style: normal;
+    text-align: right;
+  }
+  #menu .compare .up {
+    color: #9dbb7f;
+  }
+  #menu .compare .down {
+    color: #e0705f;
+  }
+}
+@media (min-width: 1100px) {
+  #menu .camp.wardrobe > .hero-head + .purse {
+    top: 8px;
+  }
+}
+
+/* The landing screen: three columns of boxes, one job to a box. */
+#menu.title .scroll > section.title.landing {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 1380px);
+}
+#menu .landing header {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+#menu .landing h1 {
+  font-size: clamp(30px, 5vw, 44px);
+}
+#menu .landing .bank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+#menu .landing .bank p {
+  margin: 0;
+}
+#menu .landing button.way {
+  position: static;
+  margin: 0;
+}
+#menu .landing .col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+#menu .landing .box {
+  padding: 10px 14px;
+  border: 1px solid rgb(125 114 95 / 0.5);
+  background: rgb(14 11 10 / 0.82);
+}
+#menu .landing .box h2 {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgb(125 114 95 / 0.35);
+  color: var(--gold);
+  font-size: 15px;
+}
+#menu .landing .stand {
+  position: relative;
+  height: clamp(260px, 43vh, 520px);
+}
+#menu .landing .slots {
+  gap: 4px;
+  margin-top: 8px;
+}
+#menu .landing .slots button {
+  padding: 2px 0 4px;
+  font-size: 12px;
+}
+#menu .landing .slots .face {
+  width: min(100%, 58px);
+}
+#menu .landing .slots small {
+  font-size: 10px;
+}
+#menu .landing .pair-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#menu .landing .realms {
+  display: grid;
+  gap: 6px;
+}
+#menu .landing .realms button {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 56px;
+  padding: 4px 12px;
+  border: 1px solid rgb(125 114 95 / 0.55);
+  text-align: left;
+}
+#menu .landing .realms b {
+  font-size: 28px;
+  text-align: center;
+}
+#menu .landing .realms small {
+  color: var(--gold);
+}
+#menu .landing .realms button[aria-checked='true'] {
+  border: 2px solid var(--gold);
+  background: #1c150f;
+  color: var(--bone);
+}
+#menu .landing .realms button:disabled:not([aria-checked='true']) {
+  min-height: 34px;
+  opacity: 0.45;
+  cursor: default;
+  font-size: 13px;
+}
+#menu .landing .realms button:disabled b {
+  font-size: 17px;
+}
+#menu .landing fieldset {
+  margin: 0;
+}
+#menu .landing fieldset > .label {
+  display: none;
+}
+#menu .landing dl.keys {
+  margin: 0;
+  font-size: 13.5px;
+}
+#menu .landing label.sound {
+  min-height: 30px;
+  gap: 10px;
+  font-size: 13px;
+}
+#menu .landing label.sound input {
+  width: 140px;
+  height: 22px;
+}
+#menu .landing .settings > button,
+#menu .landing .friends > button {
+  display: block;
+  width: 100%;
+}
+#menu .landing .join p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#menu .landing .join p[role='status']:empty {
+  display: none;
+}
+#menu .join input {
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--iron);
+  background: #0c0908;
+  color: var(--bone);
+  font: 16px Georgia, serif;
+}
+#menu .landing .join input {
+  width: calc(100% - 86px);
+}
+#menu button.join-go {
+  min-height: 40px;
+  margin-left: 6px;
+  padding: 4px 16px;
+  border: 1px solid #a07c35;
+  color: #f1dba6;
+}
+@media (min-width: 1100px) {
+  #menu.title .scroll > section.title.landing {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.95fr);
+    align-items: start;
+  }
+}
+#menu .landing .settings .sounds > :not(label),
+#menu .landing .settings .sounds > :not(label) * {
+  margin-block: 0;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+#menu .landing .settings input[type='range'] {
+  height: 18px;
+}
+#menu .landing form.join {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 6px;
+}
+#menu .landing .join > p {
+  grid-column: 1 / -1;
+}
+#menu .landing .join input {
+  width: 100%;
+}
+#menu .landing .join button.join-go {
+  width: auto;
+  margin: 0;
+}
+@media (min-width: 1100px) {
+  #menu .wardrobe.arm .armory {
+    gap: 4px;
+  }
+  #menu .wardrobe.arm .armory .gear-column {
+    padding-block: 3px;
+    row-gap: 2px;
+  }
+}

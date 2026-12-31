@@ -12,6 +12,7 @@ import { standing, type Standing } from '../../sim/data/xp';
 import { characterOf, heldBy, nameOf, wornOf, type Character, type Training } from '../../meta/characters';
 import { HERO_PRICE, POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId } from '../../sim/types';
+import type { Look } from '../../meta/characters';
 import { familiesOf } from '../config';
 import { activeHero, keeping, progress, who } from '../progress';
 import { settings } from '../settings';
@@ -19,12 +20,13 @@ import { portrait } from './portrait';
 import { gearPanel, type GearActions } from './gear';
 import { dressOf, heroStand, icon } from './stand';
 import { campTree } from './campTree';
-import { heroSlots } from './heroes';
+import { appearancePage, heroSlots } from './heroes';
+import { comparePanel, type Piece } from './compare';
 import { el } from './el';
 
-export const TABS = ['class', 'skill', 'arm', 'power', 'perk', 'save'] as const;
+export const TABS = ['class', 'skill', 'arm', 'look', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { class: 'Heroes', skill: 'Skills', arm: 'Armory', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+const TAB_NAMES: Record<Tab, string> = { class: 'Heroes', skill: 'Skills', arm: 'Armory', look: 'Appearance', power: 'Powers', perk: 'Comforts', save: 'Save code' };
 
 export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
 
@@ -41,6 +43,9 @@ export interface CampActions extends GearActions {
   /** Learn something, put it on the button, or forget it all. line: what to say of it. */
   train(order: Training, line: string): void;
   copy(from: HTMLTextAreaElement): void;
+  /** Change how a hero looks or what they are called. */
+  restyle(change: { look?: Look; name?: string }): void;
+  retire(): void;
   /** Read a code that was typed or pasted. */
   read(code: string): void;
   /** Put what it holds in place of what there is, or leave it. */
@@ -223,19 +228,44 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
   ];
 }
 
-/** The two pages that matter most come first, and large. */
-const ORDER: readonly Tab[] = ['arm', 'skill', 'class', 'power', 'perk', 'save'];
+/** The pages about your hero come first, and large. */
+const ORDER: readonly Tab[] = ['arm', 'skill', 'look', 'class', 'power', 'perk', 'save'];
+const HERO_TABS: readonly Tab[] = ['arm', 'skill', 'look'];
 
-export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
-  const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...ORDER.map((t) => el('button', { type: 'button', role: 'tab', class: t === 'arm' || t === 'skill' ? 'big' : 'small', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) },
+/** The purse, large enough to be read at a glance. */
+export const purse = (): HTMLElement => el('p', { class: 'purse' }, icon('coin'), el('b', {}, progress.coins.toLocaleString('en')), el('span', {}, progress.coins === 1 ? 'coin' : 'coins'));
+
+/** Who is being dressed: name, class, level and how far to the next. */
+function heroHead(hero: Character): HTMLElement {
+  const { level, into, next } = standing(hero.xp);
+  return el('div', { class: 'hero-head' }, el('strong', {}, nameOf(hero)), el('span', {}, `${CLASSES[hero.classId].name} · Level ${level}${next ? ` · ${into} of ${next} XP` : ''}`),
+    el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level', 'aria-valuemin': '0', 'aria-valuemax': String(next || 1), 'aria-valuenow': String(next ? into : 1) }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` })));
+}
+
+export function campPage(tab: Tab, state: CampState, on: CampActions, locked = '', retiring = false): HTMLElement {
+  const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...ORDER.map((t) => el('button', { type: 'button', role: 'tab', class: HERO_TABS.includes(t) ? 'big' : 'small', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) },
     ...(t === 'arm' ? [icon('armory')] : t === 'skill' ? [icon('skills')] : []), TAB_NAMES[t])));
   const hero = activeHero();
-  const dressed = tab === 'arm' || tab === 'skill';
-  const who_ = tab === 'skill' ? characterOf(progress.characters, who(settings.classId)) : hero;
-  const stand = dressed && who_ ? heroStand(who_.classId, dressOf(wornOf(who_), heldBy(who_))) : null;
-  const body = tab === 'class' ? [el('p', {}, `Choose who goes in. ${progress.characters.length ? `Another hero costs ${coins(HERO_PRICE)}, whatever the class.` : 'Your first hero is free, whatever the class.'}`), heroSlots(hero, on.pick, on.make)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [gearPanel(hero, progress, on, stand?.show)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
-  return el('section', { class: `camp ${tab}${dressed ? ' wardrobe' : ''}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs,
-    el('div', { class: 'body', role: 'tabpanel' }, ...(stand ? [stand.node, el('div', { class: 'choices' }, ...body)] : body)), el('p', { class: 'said', role: 'status' }, state.said));
+  const dressed = HERO_TABS.includes(tab);
+  const shown = tab === 'skill' ? characterOf(progress.characters, who(settings.classId)) : hero;
+  const stand = tab === 'look' ? null : dressed && shown ? heroStand(shown.classId, dressOf(wornOf(shown), heldBy(shown))) : null;
+  const compare = tab === 'arm' && hero ? comparePanel(hero.classId, heldBy(hero), wornOf(hero)) : null;
+  // Only the live bust can show a chosen face, so Appearance has that in place of the full figure.
+  const bust = tab === 'look' && hero ? el('figure', { class: 'stand bust', 'aria-label': 'Your hero' }, portrait(hero.classId, heldBy(hero), hero.look)) : null;
+  const tryOn = (change?: Partial<ReturnType<typeof dressOf>>): void => {
+    stand?.show(change);
+    const [piece, id] = Object.entries(change ?? {})[0] ?? [];
+    compare?.show(piece as Piece | undefined, id);
+  };
+  const none = (what: string) => [el('p', {}, `Make a hero to ${what}.`)];
+  const body = tab === 'class' ? [el('p', {}, `Choose who goes in. ${progress.characters.length ? `Another hero costs ${coins(HERO_PRICE)}, whatever the class.` : 'Your first hero is free, whatever the class.'}`), heroSlots(hero, on.pick, on.make)]
+    : tab === 'skill' ? skillsPage(on)
+    : tab === 'arm' ? hero ? [gearPanel(hero, progress, on, tryOn)] : none('choose their gear')
+    : tab === 'look' ? hero ? [appearancePage(hero, locked, retiring, on)] : none('change their looks')
+    : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  const side = stand?.node ?? bust;
+  return el('section', { class: `camp ${tab}${dressed ? ' wardrobe' : ''}` }, el('h2', {}, 'The camp'), ...(dressed && shown ? [heroHead(shown)] : []), purse(), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs,
+    el('div', { class: 'body', role: 'tabpanel' }, ...(side ? [side, el('div', { class: 'choices' }, ...body), ...(compare ? [compare.node] : [])] : body)), el('p', { class: 'said', role: 'status' }, state.said));
 }
 
 /** What has been bought, in a line. */

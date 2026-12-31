@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.24.0 (2026-12-31)
+
+- A new landing screen, in sections: your hero, starting level, difficulty, instructions, settings and joining a friend.
+- The character screen has merged with the Armory and Skills. An Appearance tab changes a hero's name and looks, or retires them.
+- The Armory compares the item you point at with what you wear.
+- Your coins are shown much larger.
+
 ## 1.23.0 (2026-12-31)
 
 - Gear and skills have new pages: a large Armory tab and Skills tab at the top (keys 1 and 2), with your hero standing beside them.

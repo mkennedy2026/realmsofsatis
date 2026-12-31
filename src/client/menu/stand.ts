@@ -1,6 +1,6 @@
 /** The hero as dressed, and the small pictures and icons the Armory and Skills pages share. */
 import type { BaseId } from '../../sim/data/arms';
-import { BASE_IDS } from '../../sim/data/arms';
+import { BASE_IDS, BASES } from '../../sim/data/arms';
 import { RAISES, SUITS, type RaiseId, type SuitId, type Worn } from '../../sim/data/worn';
 import type { ClassId, Slot } from '../../sim/types';
 import { assetHref } from '../assets';
@@ -43,7 +43,9 @@ export function heroStand(classId: ClassId, worn: Dress) {
     figure.setAttribute('alt', SUITS[d.suit].name);
     if (d.raise) pet.setAttribute('src', href(`wardrobe/summon-${d.raise}.webp`));
     const trying = Object.entries(change).some(([k, v]) => worn[k as keyof Dress] !== v);
-    caption.textContent = `${trying ? 'Trying on: ' : ''}${SUITS[d.suit].name}${d.raise ? ` · ${RAISES[d.raise].name}` : ''}`;
+    const tried = change.weapon ?? change.offhand;
+    const name = trying && tried ? BASES[tried].name : trying && change.raise ? RAISES[change.raise].name : `${SUITS[d.suit].name}${d.raise ? ` · ${RAISES[d.raise].name}` : ''}`;
+    caption.textContent = `${trying ? 'Trying on: ' : ''}${name}`;
   };
   show();
   return { node, show };

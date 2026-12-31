@@ -95,36 +95,27 @@ export function creatorPage(draft: Draft, said: string, on: { redraw(): void; ma
   );
 }
 
-export function heroPage(hero: Character, gear: HTMLElement, spoken: string, free: number, retiring: boolean, on: { skills(): void; retire(): void; back(): void }): HTMLElement {
-  const { level, into, next } = standing(hero.xp);
+/** Name, looks and leaving, for a hero already made. locked: why nothing can be changed just now. */
+export function appearancePage(hero: Character, locked: string, retiring: boolean, on: { restyle(change: { look?: Look; name?: string }): void; retire(): void }): HTMLElement {
   const original = defaultLook(hero.classId);
-  const looks = LOOK_KEYS.flatMap((key) => {
-    const selected = hero.look?.[key] ?? original[key];
-    const index = LOOKS[key][selected] === undefined ? original[key] : selected;
-    const value = LOOKS[key][index];
-    const colour = isColour(value);
-    const isOriginal = index === original[key];
-    const label = colour ? (isOriginal ? 'Original' : COLOUR_NAMES[key]?.[index] ?? value) : value;
-    return [el('dt', {}, LOOK_NAMES[key]), el('dd', {}, ...(colour ? [swatch(isOriginal ? undefined : value), ` ${label}`] : [label]))];
-  });
-  return el(
-    'section',
-    { class: 'wide heroes' },
-    el('h2', {}, nameOf(hero)),
-    el('p', {}, levelLine(hero)),
-    el('div', { class: 'gauge', role: 'progressbar', 'aria-label': 'Experience to the next level', 'aria-valuemin': '0', 'aria-valuemax': String(next || 1), 'aria-valuenow': String(next ? into : 1) }, el('i', { style: `width:${next ? (into / next) * 100 : 100}%` })),
-    el('p', { class: 'note' }, next ? `${into} of ${next} XP to level ${level + 1}` : 'This is the highest level there is.'),
-    el('div', { class: 'sheet' }, face(hero), el('dl', { class: 'keys' }, ...looks)),
-    gear,
-    el('p', { class: 'said', role: 'status' }, spoken),
-    el(
-      'div',
-      { class: 'list' },
-      el('button', { type: 'button', class: 'main', 'data-key': 'back', click: on.back }, 'Done'),
-      el('button', { type: 'button', 'data-key': 'skills', click: on.skills }, free ? `Skills (${free} to spend)` : 'Skills'),
-      el('button', { type: 'button', 'data-key': 'retire', click: on.retire }, retiring ? `Retire ${nameOf(hero)} for good? Level and skills are lost. Press again.` : 'Retire this hero'),
-    ),
-  );
+  const look = { ...original, ...hero.look };
+  const off: Record<string, string> = locked ? { disabled: '' } : {};
+  const name = el('input', { type: 'text', maxlength: String(NAME_LENGTH), 'aria-label': 'Name', autocomplete: 'off', 'data-key': 'rename', ...off });
+  name.value = nameOf(hero);
+  name.addEventListener('change', () => on.restyle({ name: name.value }));
+  const rows = LOOK_KEYS.map((key) => el('div', { class: 'pick', role: 'radiogroup', 'aria-label': LOOK_NAMES[key] }, el('span', { class: 'label' }, LOOK_NAMES[key]),
+    ...LOOKS[key].map((value: string, i: number) => {
+      const colour = isColour(value);
+      const isOriginal = original[key] === i;
+      const label = colour ? (isOriginal ? 'Original' : COLOUR_NAMES[key]?.[i] ?? value) : value;
+      return el('button', { type: 'button', role: 'radio', 'aria-checked': String(look[key] === i), 'aria-label': `${LOOK_NAMES[key]} ${label}`, 'data-key': `${key}-${i}`, ...(colour ? { title: label } : {}), ...off, click: () => on.restyle({ look: { ...look, [key]: i } }) }, colour && !isOriginal ? swatch(value) : label);
+    })));
+  return el('div', { class: 'appearance' },
+    ...(locked ? [el('p', { class: 'short' }, locked)] : []),
+    el('div', { class: 'pick' }, el('span', { class: 'label' }, 'Name'), name),
+    ...rows,
+    el('p', { class: 'note' }, `Class cannot be changed: ${CLASSES[hero.classId].name}.`),
+    ...(locked ? [] : [el('button', { type: 'button', class: 'retire', 'data-key': 'retire', click: on.retire }, retiring ? `Retire ${nameOf(hero)} for good? Level and skills are lost. Press again.` : 'Retire this hero')]));
 }
 /** The kit and gifts actually in use; changes must wait until camp. */
 export function runCharacterPage(me: Pick<PlayerState, 'classId' | 'gear' | 'worn' | 'boons' | 'skills' | 'ability' | 'look'> & Partial<Pick<PlayerState, 'curse'>>, back: () => void): HTMLElement {

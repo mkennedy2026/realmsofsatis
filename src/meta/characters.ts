@@ -181,6 +181,15 @@ export function makeHero(all: Character[], { name, classId, look, arms }: { name
   return hero;
 }
 
+/** A new face or a new name for a hero already made. Their class stays. A blank name is not taken. */
+export function restyle(all: Character[], who: string, { look, name }: { look?: Look; name?: string }): boolean {
+  const one = all.find((c) => keyOf(c) === who);
+  if (!one) return false;
+  if (look) one.look = cleanLook(look, one.classId);
+  if (name !== undefined && cleanName(name)) one.name = cleanName(name);
+  return true;
+}
+
 /** Takes a hero out of their slot, and all they had learned with them. */
 export function forget(all: Character[], who: string): boolean {
   const at = all.findIndex((c) => keyOf(c) === who);

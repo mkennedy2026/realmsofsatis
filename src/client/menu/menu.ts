@@ -1,6 +1,6 @@
 /** The game's menus: title, pause, the camp where coins are spent, the choice of a gift or a power, what is written on a scroll or a tablet, the two endings, and the controls page. Ordinary HTML laid over the game. */
 import './menu.css';
-import { characterOf, forget, keyOf, nameOf, type Character, type Training } from '../../meta/characters';
+import { characterOf, forget, keyOf, restyle, wornOf, heldBy, type Character, type Training } from '../../meta/characters';
 import { fromCode, buy, heroPrice, hire, type Unlock } from '../../meta/profile';
 import { BOONS, boonNote, type BoonId } from '../../sim/data/boons';
 import { CLASSES } from '../../sim/data/classes';
@@ -20,10 +20,11 @@ import { desktop } from '../desktop';
 import { inviteAddress } from '../../net/invite';
 import { SIGNS, signSvg } from '../signs';
 import type { Member } from '../../net/protocol';
-import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
+import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, purse, type CampActions, type Tab } from './camp';
 import { el } from './el';
-import { creatorPage, freshDraft, heroPage, heroSlots, runCharacterPage } from './heroes';
-import { wornNames, type GearActions } from './gear';
+import { creatorPage, freshDraft, heroSlots, runCharacterPage } from './heroes';
+import { type GearActions } from './gear';
+import { dressOf, heroStand } from './stand';
 
 /** RUSH as Rush. */
 const titled = (pad: string): string => pad.charAt(0) + pad.slice(1).toLowerCase();
@@ -65,7 +66,7 @@ export interface MenuActions extends GearActions {
   touched(): void;
 }
 
-type Page = 'main' | 'controls' | 'writings' | 'letter' | 'camp' | 'creator' | 'hero' | 'run-hero' | 'invite';
+type Page = 'main' | 'controls' | 'writings' | 'letter' | 'camp' | 'creator' | 'run-hero' | 'invite';
 
 /** What a run came to. */
 export interface Homecoming {
@@ -106,6 +107,8 @@ export class Menu {
   private draft = freshDraft();
   /** Retiring has been asked for once. */
   private retiring = false;
+  /** What has been typed for an invite, kept while the page is redrawn around it. */
+  private invite = '';
   private waiting: { action: ActionId; slot: 0 | 1 } | null = null;
   private said = '';
   /** Shown in place of the button that starts the game, while something is on its way. */
@@ -166,7 +169,7 @@ export class Menu {
   /** A line of news on whatever page is up. */
   say(what: string): void {
     this.said = what;
-    if (this.page === 'hero' || this.page === 'camp' || this.screen === 'camp') this.camp.said = what;
+    if (this.page === 'camp' || this.screen === 'camp') this.camp.said = what;
     if (this.screen) this.draw();
   }
 
@@ -255,7 +258,6 @@ export class Menu {
     if (this.page === 'writings') return this.writingsPage();
     if (this.page === 'run-hero' && this.me) return runCharacterPage(this.me, () => this.go('main'));
     if (this.page === 'creator') return creatorPage(this.draft, this.said, { redraw: () => this.draw(), make: () => this.make(), back: () => this.go('main') });
-    if (this.page === 'hero' && activeHero()) return this.characterPage();
     return this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
   }
 
@@ -289,31 +291,40 @@ export class Menu {
     this.on.picked();
   }
 
-  private characterPage(): HTMLElement {
-    const hero = activeHero()!;
-    const armory = el('button', { type: 'button', class: 'buy', 'data-key': 'armory', click: () => { this.tab = 'arm'; this.go('camp'); } }, 'Open the Armory');
-    return heroPage(hero, armory, this.camp.said, pointsLeft(hero.classId), this.retiring, {
-      back: () => this.go('main'),
-      skills: () => this.toSkills(),
-      retire: () => {
-        if (!this.retiring) {
-          this.retiring = true;
-          return this.draw();
-        }
-        const key = keyOf(hero);
-        change((p) => forget(p.characters, key));
-        this.on.dismissed(key);
-        this.go('main');
-        this.on.picked();
-      },
-    });
+  private retire(): void {
+    const hero = activeHero();
+    if (!hero) return;
+    if (!this.retiring) {
+      this.retiring = true;
+      return this.draw();
+    }
+    const key = keyOf(hero);
+    change((p) => forget(p.characters, key));
+    this.on.dismissed(key);
+    this.go('main');
+    this.on.picked();
+  }
+
+  /** Straight to one of the pages about your hero, or the camp. */
+  private open(tab: Tab): void {
+    this.tab = tab;
+    this.go('camp');
   }
 
   /** A friend's computer runs the game, so joining is going to the page it serves. */
   private invitePage(): HTMLElement {
+    const form = this.joinForm();
+    form.prepend(el('h2', {}, 'Join a friend’s game'));
+    form.append(el('button', { type: 'button', 'data-key': 'back', click: () => this.go('main') }, 'Back'));
+    return form;
+  }
+
+  private joinForm(): HTMLElement {
     const form = el('form', { class: 'join' });
     const said = el('p', { role: 'status' }, '');
     const code = el('input', { type: 'text', 'data-key': 'invite', placeholder: 'Invite code or link', 'aria-label': 'Invite code or link', autocomplete: 'off', spellcheck: 'false', maxlength: '500', required: '' });
+    code.value = this.invite;
+    code.addEventListener('input', () => (this.invite = code.value));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const address = inviteAddress(code.value);
@@ -321,59 +332,59 @@ export class Menu {
       else said.textContent = 'That is not an invite code. Copy the whole code your friend sent and paste it here.';
     });
     form.append(
-      el('h2', {}, 'Join a friend’s game'),
       el('p', {}, 'Your friend hosts from the Windows app and sends you a code. Only join people you know. A new code can take a few minutes to start working: if the page does not load, go back and try again.'),
       code,
-      el('button', { type: 'submit', class: 'main' }, 'Join'),
-      el('button', { type: 'button', 'data-key': 'back', click: () => this.go('main') }, 'Back'),
+      el('button', { type: 'submit', class: 'join-go' }, 'Join'),
       said,
     );
     return form;
   }
 
+  /** The landing screen: hero; level, difficulty and friends; how to play and settings. */
+  private landing(): HTMLElement {
+    const hero = activeHero();
+    const app = desktop();
+    const button = (key: string, text: string, click: () => void) => el('button', { type: 'button', class: 'buy plain', 'data-key': key, click }, text);
+    const box = (name: string, title: string, ...children: (Node | string)[]) => el('div', { class: `box ${name}` }, el('h2', {}, title), ...children);
+    const stand = hero ? heroStand(hero.classId, dressOf(wornOf(hero), heldBy(hero))) : null;
+    const free = hero ? pointsLeft(settings.classId) : 0;
+    const slots = heroSlots(hero, (picked) => {
+      selectHero(picked);
+      this.draw();
+      this.on.picked();
+    }, () => this.go('creator'));
+    const yours = box('hero', 'Your hero', ...(stand ? [stand.node] : [el('p', {}, 'Make a hero to begin.')]), slots,
+      ...(hero ? [el('div', { class: 'pair-buttons' }, button('character', free ? `Armory & skills (${free} to spend)` : 'Armory & skills', () => this.open(free ? 'skill' : 'arm')), button('appearance', 'Edit appearance', () => this.open('look')))] : []));
+
+    const leads = !this.party || (this.party.host && !this.party.started && !this.party.cut);
+    const realms = el('div', { class: 'realms', role: 'radiogroup', 'aria-label': 'Starting level' }, ...LEVELS.map((realm) => {
+      const here = realm.number === this.level.number;
+      return el('button', { type: 'button', role: 'radio', 'aria-checked': String(here), 'data-key': `realm-${realm.number}`, ...(realm.build && (leads || here) ? {} : { disabled: '' }), click: () => void (here || this.on.realm(realm.number)) },
+        el('b', {}, String(realm.number)), el('span', {}, realm.build ? realm.name : 'Not yet open'), el('small', {}, here ? 'Selected' : ''));
+    }));
+    const play: Node[] = [];
+    if (this.party) play.push(el('p', { class: 'party', role: 'status' }, `In the party: ${this.party.members.map((p) => `${p.name}, level ${p.level} ${CLASSES[p.classId].name}${p.host ? ' (host)' : ''}`).join(' · ')}`));
+    else if (app) play.push(button('friends', 'Play with friends', () => app.friends()));
+    else play.push(this.joinForm());
+    if (app && !this.party) play.push(button('full', 'Full screen (F11)', () => app.fullScreen()), button('quit', 'Quit game', () => app.quit()));
+
+    return el('section', { class: 'title landing' },
+      el('header', {}, el('h1', {}, 'Realms of Satis'), el('div', { class: 'bank' }, purse(), el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => this.open('power') }, 'Camp: powers, comforts, save code'))),
+      el('div', { class: 'col' }, yours),
+      el('div', { class: 'col' }, box('start', 'Starting level', realms), box('difficulty', 'Difficulty', this.levels()), box('friends', app ? 'Play with friends' : 'Join a friend’s game', ...play)),
+      el('div', { class: 'col' },
+        box('how', 'Instructions', this.keys(isTouchDevice()), ...(isTouchDevice() ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : [])),
+        box('settings', 'Settings', this.sound(), button('controls', 'All settings and key bindings', () => this.go('controls')))));
+  }
+
   private mainPage(): HTMLElement {
+    if (this.screen === 'title') return this.landing();
     const page = el('section');
     const list = el('div', { class: 'list' });
     const item = (text: string, act: () => void, main = false) => list.append(el('button', { type: 'button', click: act, 'data-key': text, ...(main ? { class: 'main' } : {}) }, text));
-    const touch = isTouchDevice();
-    const controls = () => item(touch ? 'Sound' : 'Controls and sound', () => this.go('controls'));
+    const controls = () => item(isTouchDevice() ? 'Sound' : 'Controls and sound', () => this.go('controls'));
 
-    if (this.screen === 'title') {
-      page.append(
-        el('h1', {}, 'Realms of Satis'),
-        el('p', { class: 'under' }, `Level ${this.level.number} of ${LEVELS.length}: ${this.level.name}`),
-        el('button', { type: 'button', class: 'way', 'data-key': 'Camp', click: () => { this.tab = 'arm'; this.go('camp'); } }, `Camp: ${coins(progress.coins)}`),
-      );
-      const hero = activeHero();
-      page.append(heroSlots(hero, (picked) => {
-        selectHero(picked);
-        this.draw();
-        this.on.picked();
-      }, () => this.go('creator')));
-      if (hero) page.append(el('button', { type: 'button', class: 'points', 'data-key': 'character', click: () => this.go('hero') }, `${nameOf(hero)}: character screen`));
-      const free = pointsLeft(settings.classId);
-      if (free) page.append(el('button', { type: 'button', class: 'points', 'data-key': 'points', click: () => this.toSkills() }, `${CLASSES[settings.classId].name}: ${free} skill ${free === 1 ? 'point' : 'points'} to spend`));
-      page.className = 'title';
-      if (this.party) {
-        const who = this.party.members.map((m) => `${m.name}, level ${m.level} ${CLASSES[m.classId].name}${m.host ? ' (host)' : ''}`);
-        page.append(el('p', { class: 'party', role: 'status' }, `In the party: ${who.join(' · ')}`));
-      }
-      if (!this.party || (this.party.host && !this.party.started && !this.party.cut)) for (const realm of LEVELS) {
-        if (realm.build && realm.number !== this.level.number) item(`Switch to ${realm.name}`, () => this.on.realm(realm.number));
-      }
-      controls();
-      const app = desktop();
-      // The app has its own, under Play with friends.
-      if (!app && !this.party) item('Join a friend’s game', () => this.go('invite'));
-      if (app && !this.party) {
-        item('Play with friends', () => app.friends());
-        item('Full screen (F11)', () => app.fullScreen());
-        item('Quit game', () => app.quit());
-      }
-      page.append(
-        el('div', { class: 'columns' }, hero ? el('div', { class: 'title-gear' }, el('p', { class: 'label' }, 'Worn'), el('p', {}, wornNames(hero).join(' · '))) : el('p', {}, 'Make a hero to begin.'), el('div', {}, this.levels(), list), el('div', {}, this.keys(touch), ...(touch ? [el('p', {}, 'Left thumb moves. It plays best on a computer.')] : []))),
-      );
-    } else if (this.screen === 'pause') {
+    if (this.screen === 'pause') {
       page.append(el('h1', {}, this.party ? 'The fight goes on' : 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
       if (this.me) item('Character', () => this.go('run-hero'));
@@ -453,6 +464,7 @@ export class Menu {
   private readonly trade: CampActions = {
     tab: (tab) => {
       this.tab = tab;
+      this.retiring = false;
       this.camp = campState();
       this.draw();
       (this.root.querySelector('.scroll') ?? this.root).scrollTop = 0;
@@ -463,6 +475,13 @@ export class Menu {
       this.draw();
     },
     buy: (what) => this.buy(what),
+    restyle: (order) => {
+      const hero = activeHero();
+      if (!hero || !change((p) => restyle(p.characters, keyOf(hero), order))) return;
+      this.draw();
+      this.on.picked();
+    },
+    retire: () => this.retire(),
     pick: (hero) => {
       selectHero(hero);
       this.settle();
@@ -523,7 +542,8 @@ export class Menu {
   }
 
   private campPage(): HTMLElement {
-    const page = campPage(this.tab, this.camp, this.trade);
+    const locked = this.screen !== 'title' || this.party ? 'Looks can be changed from the title screen, when you are not in a party.' : '';
+    const page = campPage(this.tab, this.camp, this.trade, locked, this.retiring);
     const out = this.screen === 'camp' ? this.on.resume : () => this.go('main');
     page.append(el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: out }, this.screen === 'camp' ? 'Back to camp' : 'Back')));
     return page;
@@ -731,11 +751,12 @@ export class Menu {
       return;
     }
     const slider = tagName === 'INPUT';
-    // 1 and 2 turn between the Armory and Skills.
-    if ((e.code === 'Digit1' || e.code === 'Digit2') && !e.repeat && (this.screen === 'camp' || this.page === 'camp')) {
+    // 1, 2 and 3 turn between the Armory, Skills and Appearance.
+    const turn = (['arm', 'skill', 'look'] as const)[['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)];
+    if (turn && !e.repeat && (this.screen === 'camp' || this.page === 'camp')) {
       e.preventDefault();
       e.stopPropagation();
-      return this.trade.tab(e.code === 'Digit1' ? 'arm' : 'skill');
+      return this.trade.tab(turn);
     }
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;
