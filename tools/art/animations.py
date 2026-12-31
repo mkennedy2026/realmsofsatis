@@ -383,17 +383,18 @@ def warlock():
 def archer():
     ready = dict(drop=0.055, chest_pitch=8, chest_yaw=-20, handR=(0.22, -0.24, -0.12), handL=(0.30, 0.26, -0.06), off_yaw=14, off_pitch=22, off_roll=10,
                  footL=(0.14, 0.13, 0), footR=(-0.12, -0.14, 0), head_yaw=12, weapon_pitch=20)
-    # Side on to the mark, bow arm straight, string to the cheek.
-    drawn = P(ready, chest_yaw=-68, pelvis_yaw=-34, chest_pitch=3, head_yaw=64, head_pitch=-4, handL=(0.18, 0.66, 0.16), handR=(-0.02, 0.05, 0.17), off_yaw=0, off_pitch=0,
-              off_roll=6, elbowR=(-0.4, -0.9, 0.12), elbowL=(-0.3, 0.2, -0.9), footL=(0.22, 0.10, 0), footR=(-0.22, -0.12, 0), splayR=-62, drop=0.07, draw=1.0, nock=1)
-    nocked = P(drawn, chest_yaw=-48, handL=(0.26, 0.50, 0.02), handR=(0.24, 0.16, 0.02), head_yaw=44, off_pitch=10)
-    loosed = P(drawn, handR=(-0.12, -0.16, 0.20), draw=0.0, nock=0)
-    after = P(drawn, chest_yaw=-50, handL=(0.24, 0.52, 0.06), handR=(-0.02, -0.26, 0.10), head_yaw=46, draw=0.0, nock=0, off_pitch=8)
+    # Side on to the mark, shoulders along the shot: bow arm straight at it, string hand at the chin and the
+    # draw elbow high behind. Hands and elbows are measured from the chest, which is turned a right angle and more.
+    drawn = P(ready, chest_yaw=-66, pelvis_yaw=-34, chest_pitch=3, head_yaw=94, head_pitch=-4, handL=(-0.06, 0.74, 0.21), handR=(0.082, -0.006, 0.22), off_yaw=0, off_pitch=0,
+              off_roll=6, elbowR=(0.62, -0.65, 0.45), elbowL=(-0.3, 0.2, -0.9), footL=(0.22, 0.10, 0), footR=(-0.22, -0.12, 0), splayR=-62, drop=0.07, draw=1.0, nock=1)
+    nocked = P(drawn, chest_yaw=-48, handL=(0.17, 0.50, 0.08), handR=(0.15, 0.33, 0.12), head_yaw=74, off_pitch=8)
+    loosed = P(drawn, handR=(0.107, -0.144, 0.23), draw=0.0, nock=0)
+    after = P(drawn, chest_yaw=-50, handL=(0.0, 0.66, 0.10), handR=(0.035, -0.197, 0.12), head_yaw=70, draw=0.0, nock=0, off_pitch=8)
     reach_ = P(ready, handR=(-0.02, -0.22, 0.34), elbowR=(0.2, -0.9, 0.5), chest_yaw=-30, head_yaw=24, draw=0.0, nock=0)
-    shoot = [nocked, drawn, loosed, P(loosed, handR=(-0.14, -0.20, 0.18)), after, reach_, P(ready)]
+    shoot = [nocked, drawn, loosed, P(loosed, handR=(0.12, -0.17, 0.22)), after, reach_, P(ready)]
     # Held at full draw: the back goes into it and the bow comes up a little.
-    full = P(drawn, chest_pitch=-3, handR=(-0.06, -0.02, 0.18), handL=(0.19, 0.68, 0.18), footL=(0.28, 0.10, 0), footR=(-0.30, -0.12, 0), drop=0.11)
-    heavy = [drawn, full, P(full, handR=(-0.18, -0.22, 0.20), draw=0.0, nock=0, chest_pitch=-6), P(full, handR=(-0.20, -0.26, 0.16), draw=0.0, nock=0), after, reach_, P(ready)]
+    full = P(drawn, chest_pitch=-3, handR=(0.095, -0.02, 0.23), handL=(-0.07, 0.76, 0.23), footL=(0.28, 0.10, 0), footR=(-0.30, -0.12, 0), drop=0.11)
+    heavy = [drawn, full, P(full, handR=(0.12, -0.17, 0.24), draw=0.0, nock=0, chest_pitch=-6), P(full, handR=(0.13, -0.19, 0.21), draw=0.0, nock=0), after, reach_, P(ready)]
     kick = [
         P(ready, chest_pitch=-2, footR=(0.18, -0.09, 0.42), footL=(0.02, 0.12, 0), toeR=-20, handR=(0.12, -0.42, 0.04), handL=(0.14, 0.46, 0.02), drop=0.04),
         P(ready, chest_pitch=-20, pelvis_pitch=-10, footR=(0.78, -0.06, 0.62), footL=(-0.04, 0.12, 0), toeR=-55, handR=(0.06, -0.46, 0.06), handL=(0.10, 0.50, 0.04), drop=0.06,

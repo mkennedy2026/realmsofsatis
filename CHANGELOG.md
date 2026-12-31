@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.1 (2026-12-31)
+
+- The archer's shot is redrawn: side on, bow arm straight at the target, string drawn to the chin with the elbow back.
+
 ## 1.25.0 (2026-12-31)
 
 - See your full hero in 3D on the title screen and in Armory, Skills and Appearance. Drag to turn them, and see looks and gear change as you try them on.

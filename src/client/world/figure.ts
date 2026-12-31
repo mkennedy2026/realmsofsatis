@@ -1201,9 +1201,11 @@ export class Figure {
     p.needsUpdate = true;
     arrow.visible = this.shown[AT.nock] > 0.5;
     if (!arrow.visible) return;
-    v3.set(0.02, 0.022, 0).sub(v2).normalize();
+    v3.set(0.02, 0.022, 0.05).sub(v2).normalize(); // over the fist, where it can be seen
     const across = new THREE.Vector3(0, 0, 1).addScaledVector(v3, -v3.z).normalize();
-    arrow.matrix.makeBasis(across, new THREE.Vector3().crossVectors(v3, across), v3).setPosition(v2);
+    const up = new THREE.Vector3().crossVectors(v3, across);
+    // Long enough for the head to stand clear of the bow at full draw.
+    arrow.matrix.makeBasis(across, up, v3.multiplyScalar(1.15)).setPosition(v2);
     arrow.matrixWorldNeedsUpdate = true;
   }
 
