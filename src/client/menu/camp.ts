@@ -6,10 +6,10 @@
 import { BOONS, BOON_IDS, FAMILIES, GIFT_IDS, POWER_IDS, boonNote, type BoonId, type Family, type PowerId } from '../../sim/data/boons';
 import { CLASSES } from '../../sim/data/classes';
 import { pointsAt } from '../../sim/build';
-import { SKILLS, skillNote } from '../../sim/data/skills';
+import { SKILLS, SKILL_TIERS, skillNote } from '../../sim/data/skills';
 import { PERKS, PERK_IDS } from '../../sim/data/perks';
 import { standing, type Standing } from '../../sim/data/xp';
-import { characterOf, heldBy, nameOf, type Character, type Training } from '../../meta/characters';
+import { characterOf, heldBy, nameOf, wornOf, type Character, type Training } from '../../meta/characters';
 import { HERO_PRICE, POWERS_FOR_SALE, ROLL, has, kindOf as unlockKind, priceOf, refusal, toCode, unlockName, wants, type Profile, type Unlock } from '../../meta/profile';
 import type { ClassId } from '../../sim/types';
 import { familiesOf } from '../config';
@@ -17,13 +17,14 @@ import { activeHero, keeping, progress, who } from '../progress';
 import { settings } from '../settings';
 import { portrait } from './portrait';
 import { gearPanel, type GearActions } from './gear';
+import { dressOf, heroStand, icon } from './stand';
 import { campTree } from './campTree';
 import { heroSlots } from './heroes';
 import { el } from './el';
 
 export const TABS = ['class', 'skill', 'arm', 'power', 'perk', 'save'] as const;
 export type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { class: 'Heroes', skill: 'Skills', arm: 'Gear', power: 'Powers', perk: 'Comforts', save: 'Save code' };
+const TAB_NAMES: Record<Tab, string> = { class: 'Heroes', skill: 'Skills', arm: 'Armory', power: 'Powers', perk: 'Comforts', save: 'Save code' };
 
 export const coins = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'coin' : 'coins'}`;
 
@@ -125,13 +126,20 @@ function skillsPage(on: CampActions): HTMLElement[] {
       ...key, type: 'button', class: `buy${action === 'choose' ? ' plain' : ''}`, 'aria-label': `${label} ${called}`,
       click: () => on.train({ act: action, id }, action === 'choose' ? `${called} is on your ability button.` : `You learned ${called}.`),
     }, label) : null;
-    return el('li', { class: `skill-choice ${state}${ability ? ' able' : ''}`, ...(!action && state === 'selected' ? { ...key, tabindex: '-1' } : {}) },
+    const shape = SKILL_TIERS[classId].some((path) => (path[4] as readonly string[]).includes(id)) ? 'cap' : ability ? 'active' : 'passive';
+    const li = el('li', { class: `skill-choice ${state}${ability ? ' able' : ''}`, ...(!action && state === 'selected' ? { ...key, tabindex: '-1' } : { tabindex: '0' }) },
+      el('span', { class: `badge ${shape}` }, icon(id)),
       el('div', { class: 'skill-name' }, el('strong', {}, called), ...(badge ? [el('span', { class: 'skill-badge' }, badge)] : [])),
       el('p', {}, skillNote(id)),
       ...(ability ? [el('small', { class: 'ability-cost' }, `${ability.stamina} stamina · ${ability.rest}s cooldown`)] : []),
       ...(button ? [button] : []),
     );
+    const read = () => detail.replaceChildren(el('strong', {}, called), el('span', {}, skillNote(id)), ...(ability ? [el('small', {}, `${ability.stamina} stamina · ${ability.rest}s cooldown`)] : []));
+    li.addEventListener('pointerenter', read);
+    li.addEventListener('focusin', read);
+    return li;
   };
+  const detail = el('p', { class: 'skill-detail' }, 'Point at a skill to read it. Circles are passives, squares are abilities, hexagons are capstones.');
   const tier = ({ index, choices }: Tier) => {
     const kind = index === 2 ? 'Ability' : index === 4 ? 'Capstone' : choices.length > 1 ? 'Pick one' : 'Passive';
     const state = choices[0].state;
@@ -162,6 +170,7 @@ function skillsPage(on: CampActions): HTMLElement[] {
     ),
     el('p', { class: 'skill-rules' }, 'Earn 1 point every 2 levels, up to 10. Spend 1 per tier, in order within each path. Refund all picks for free at camp.'),
     jumps,
+    detail,
     el('div', { class: 'branches' }, ...paths.map(({ spent, tiers }, i) =>
       el('section', { class: 'branch', 'aria-labelledby': headings[i].id },
         el('header', {}, headings[i], el('span', { class: 'spent' }, `${spent} / ${tiers.length} spent`)),
@@ -214,11 +223,19 @@ function savePage(state: CampState, on: CampActions): HTMLElement[] {
   ];
 }
 
+/** The two pages that matter most come first, and large. */
+const ORDER: readonly Tab[] = ['arm', 'skill', 'class', 'power', 'perk', 'save'];
+
 export function campPage(tab: Tab, state: CampState, on: CampActions): HTMLElement {
-  const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) }, TAB_NAMES[t])));
+  const tabs = el('div', { class: 'tabs', role: 'tablist' }, ...ORDER.map((t) => el('button', { type: 'button', role: 'tab', class: t === 'arm' || t === 'skill' ? 'big' : 'small', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, click: () => on.tab(t) },
+    ...(t === 'arm' ? [icon('armory')] : t === 'skill' ? [icon('skills')] : []), TAB_NAMES[t])));
   const hero = activeHero();
-  const body = tab === 'class' ? [el('p', {}, `Choose who goes in. ${progress.characters.length ? `Another hero costs ${coins(HERO_PRICE)}, whatever the class.` : 'Your first hero is free, whatever the class.'}`), heroSlots(hero, on.pick, on.make)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [el('p', {}, `Gear for ${nameOf(hero)}.`), gearPanel(hero, progress, on)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
-  return el('section', { class: `camp ${tab}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs, el('div', { class: 'body', role: 'tabpanel' }, ...body), el('p', { class: 'said', role: 'status' }, state.said));
+  const dressed = tab === 'arm' || tab === 'skill';
+  const who_ = tab === 'skill' ? characterOf(progress.characters, who(settings.classId)) : hero;
+  const stand = dressed && who_ ? heroStand(who_.classId, dressOf(wornOf(who_), heldBy(who_))) : null;
+  const body = tab === 'class' ? [el('p', {}, `Choose who goes in. ${progress.characters.length ? `Another hero costs ${coins(HERO_PRICE)}, whatever the class.` : 'Your first hero is free, whatever the class.'}`), heroSlots(hero, on.pick, on.make)] : tab === 'skill' ? skillsPage(on) : tab === 'arm' ? hero ? [gearPanel(hero, progress, on, stand?.show)] : [el('p', {}, 'Make a hero to choose their gear.')] : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
+  return el('section', { class: `camp ${tab}${dressed ? ' wardrobe' : ''}` }, el('h2', {}, 'The camp'), el('p', { class: 'purse' }, `You have ${coins(progress.coins)}`), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs,
+    el('div', { class: 'body', role: 'tabpanel' }, ...(stand ? [stand.node, el('div', { class: 'choices' }, ...body)] : body)), el('p', { class: 'said', role: 'status' }, state.said));
 }
 
 /** What has been bought, in a line. */

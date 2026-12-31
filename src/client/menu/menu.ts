@@ -23,7 +23,7 @@ import type { Member } from '../../net/protocol';
 import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
 import { el } from './el';
 import { creatorPage, freshDraft, heroPage, heroSlots, runCharacterPage } from './heroes';
-import { gearPanel, wornNames, type GearActions } from './gear';
+import { wornNames, type GearActions } from './gear';
 
 /** RUSH as Rush. */
 const titled = (pad: string): string => pad.charAt(0) + pad.slice(1).toLowerCase();
@@ -291,7 +291,8 @@ export class Menu {
 
   private characterPage(): HTMLElement {
     const hero = activeHero()!;
-    return heroPage(hero, gearPanel(hero, progress, this.trade), this.camp.said, pointsLeft(hero.classId), this.retiring, {
+    const armory = el('button', { type: 'button', class: 'buy', 'data-key': 'armory', click: () => { this.tab = 'arm'; this.go('camp'); } }, 'Open the Armory');
+    return heroPage(hero, armory, this.camp.said, pointsLeft(hero.classId), this.retiring, {
       back: () => this.go('main'),
       skills: () => this.toSkills(),
       retire: () => {
@@ -730,6 +731,12 @@ export class Menu {
       return;
     }
     const slider = tagName === 'INPUT';
+    // 1 and 2 turn between the Armory and Skills.
+    if ((e.code === 'Digit1' || e.code === 'Digit2') && !e.repeat && (this.screen === 'camp' || this.page === 'camp')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return this.trade.tab(e.code === 'Digit1' ? 'arm' : 'skill');
+    }
     if (e.code === 'Escape' || settings.bindings.pause.includes(e.code)) {
       if (e.repeat) return;
       this.back();

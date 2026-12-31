@@ -1252,3 +1252,338 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Armory and Skills: the hero on the left, choices on the right, the two tabs always at the top. */
+#menu .icon {
+  display: inline-block;
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+  background: currentColor;
+  -webkit-mask: var(--i) center / contain no-repeat;
+  mask: var(--i) center / contain no-repeat;
+  vertical-align: middle;
+}
+#menu > section.camp.wardrobe,
+#menu.title .scroll > section.camp.wardrobe {
+  width: min(100%, 1380px);
+}
+#menu .camp.wardrobe > :is(h2, .note) {
+  display: none;
+}
+#menu .tabs button.big {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 200px;
+  font-size: 22px;
+}
+#menu .tabs button.big .icon {
+  width: 30px;
+  height: 30px;
+}
+#menu .tabs button.small {
+  align-self: flex-end;
+  font-size: 14px;
+}
+#menu .wardrobe .body {
+  display: grid;
+  grid-template-columns: minmax(0, 290px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+#menu .wardrobe .choices {
+  min-width: 0;
+}
+#menu .stand {
+  position: sticky;
+  top: 0;
+  height: min(70vh, 700px);
+  margin: 0;
+  border: 1px solid rgb(125 114 95 / 0.5);
+  background: radial-gradient(ellipse 70% 55% at 50% 45%, #3a2c22, #0b0807 80%);
+}
+#menu .stand .figure {
+  position: absolute;
+  inset: 4px 0 34px;
+  width: 100%;
+  height: calc(100% - 38px);
+  object-fit: contain;
+  object-position: bottom;
+}
+#menu .stand .pet {
+  position: absolute;
+  right: 0;
+  bottom: 34px;
+  height: 32%;
+}
+#menu .stand figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 6px;
+  border-top: 1px solid rgb(125 114 95 / 0.4);
+  background: rgb(8 6 5 / 0.9);
+  color: var(--bone);
+  font: 600 14px/1.4 Cinzel, Georgia, serif;
+}
+#menu .armory {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+#menu .armory :is(.weight-head, .gear-column) {
+  display: grid;
+  grid-template-columns: 74px repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#menu .weight-head span:not(:first-child) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-bottom: 2px solid var(--iron);
+  color: var(--bone);
+  font: 700 16px/2 Cinzel, Georgia, serif;
+}
+#menu .armory .gear-column h3 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--bone);
+  font: 700 12px/1.3 Cinzel, Georgia, serif;
+  text-align: center;
+}
+#menu .armory .gear-column h3 .icon {
+  width: 34px;
+  height: 34px;
+  color: var(--ash);
+}
+#menu .armory .gear-card {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #4a4236;
+  background: rgb(14 11 10 / 0.85);
+}
+#menu .armory .gear-card:hover {
+  border-color: var(--bone);
+}
+#menu .armory .gear-card.worn {
+  border: 2px solid var(--gold);
+  background: #1c150f;
+}
+#menu .armory .art {
+  width: 84px;
+  height: 84px;
+  border: 1px solid #4a4236;
+  background-color: #14100e;
+  object-fit: contain;
+}
+#menu .armory .art.arm {
+  background-repeat: no-repeat;
+  background-size: 700% 400%;
+}
+#menu .armory .gear-card h4 {
+  margin: 0;
+  color: var(--bone);
+  font: 700 15px/1.25 Cinzel, Georgia, serif;
+}
+#menu .armory .gear-card p {
+  margin: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+#menu .armory .weight {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+#menu .armory .gear-card button.buy {
+  min-height: 30px;
+  margin-top: 2px;
+  padding: 2px 12px;
+  font-size: 13px;
+}
+#menu .armory .gear-rankups {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+#menu .armory .gear-rankups summary {
+  min-height: 24px;
+  font-size: 12px;
+  line-height: 24px;
+}
+#menu .wardrobe .skill-summary .face,
+#menu .wardrobe :is(.skill-rules, .path-jumps) {
+  display: none;
+}
+#menu .wardrobe .skill-summary {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 6px 12px;
+}
+#menu .skill-detail {
+  min-height: 44px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+#menu .skill-detail strong {
+  margin-right: 10px;
+  color: var(--bone);
+  font-family: Cinzel, Georgia, serif;
+}
+#menu .skill-detail small {
+  margin-left: 10px;
+  color: var(--cold);
+}
+#menu .wardrobe .skill .branches,
+#menu .wardrobe .branches {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+  text-align: left;
+}
+#menu .wardrobe .tier-choices {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+#menu .wardrobe .skill-tier {
+  padding: 5px 6px;
+}
+#menu .wardrobe .tier-head {
+  margin-bottom: 3px;
+}
+#menu .wardrobe .skill-choice {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: 0 6px;
+}
+#menu .wardrobe .skill-choice > :is(p, small) {
+  display: none;
+}
+#menu .wardrobe .skill-choice strong {
+  font-size: 12.5px;
+}
+#menu .wardrobe .skill-choice button {
+  grid-column: 2;
+  justify-self: start;
+  min-height: 26px;
+  margin: 2px 0 0;
+  padding: 1px 12px;
+  font-size: 12px;
+}
+#menu .badge {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid #4a4236;
+  border-radius: 50%;
+  background: #0c0908;
+  color: #8a7f6c;
+}
+#menu .badge .icon {
+  width: 26px;
+  height: 26px;
+}
+#menu .badge.active {
+  border-radius: 6px;
+}
+#menu .badge.cap {
+  border: 0;
+  border-radius: 0;
+  background: #2a221c;
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+}
+#menu .skill-choice.available .badge {
+  border-color: var(--gold);
+  color: var(--bone);
+}
+#menu .skill-choice.selected .badge {
+  border-color: var(--gold);
+  background: #5c1a13;
+  color: #f3e6c8;
+}
+#menu .skill-choice.excluded .badge,
+#menu .skill-choice.locked .badge {
+  opacity: 0.55;
+}
+@media (max-width: 1099px) {
+  #menu .wardrobe .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #menu .stand {
+    display: none;
+  }
+  #menu .armory .weight-head {
+    display: none;
+  }
+  #menu .armory .gear-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #menu .armory .weight {
+    display: inline-flex;
+  }
+  #menu .armory .gear-rankups {
+    grid-column: 1;
+  }
+  #menu .wardrobe .skill .branches,
+  #menu .wardrobe .branches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #menu .wardrobe .skill-choice > :is(p, small) {
+    display: block;
+    grid-column: 1 / -1;
+  }
+  #menu .wardrobe .skill-detail {
+    display: none;
+  }
+}
+#menu .gear-panel.armory {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+#menu .armory .gear-column {
+  padding: 6px;
+}
+#menu .armory .gear-card .gear-state {
+  min-height: 0;
+}
+/* Back and the purse share the tabs' row, so that nothing falls below the screen. */
+@media (min-width: 1100px) {
+  #menu .camp.wardrobe {
+    position: relative;
+    padding-top: 6px;
+  }
+  #menu .camp.wardrobe > :is(.purse, .list) {
+    position: absolute;
+    top: 14px;
+    z-index: 1;
+    margin: 0;
+  }
+  #menu .camp.wardrobe > .purse {
+    right: 0;
+  }
+  #menu .camp.wardrobe > .list {
+    left: 0;
+    width: auto;
+  }
+  #menu .camp.wardrobe > .list button {
+    min-height: 34px;
+    padding: 4px 14px;
+    font-size: 15px;
+  }
+  #menu .camp.wardrobe > .said:empty {
+    display: none;
+  }
+}

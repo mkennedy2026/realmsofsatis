@@ -1,9 +1,10 @@
 import { heldBy, keyOf, useOf, wornOf, type Character, type Wear } from '../../meta/characters';
 import { has, priceOf, refusal, type Profile, type Unlock } from '../../meta/profile';
-import { BASES, choices } from '../../sim/data/arms';
+import { BASES, choices, type BaseId } from '../../sim/data/arms';
 import { MARKS, RAISES, RAISE_IDS, RANK_AT, SUITS, rankAt, suitsFor, type Mark, type MarkKind, type Worn, type WornId } from '../../sim/data/worn';
 import type { ClassId, PlayerState, Slot } from '../../sim/types';
 import { el } from './el';
+import { armArt, icon, picture, type Dress } from './stand';
 
 export type GearMark = { id: WornId; rank: 2 | 3; pick: Mark };
 export interface GearActions {
@@ -54,13 +55,18 @@ function marksFor(col: Column, xp: number, marks: readonly Mark[], hero: string,
   }));
 }
 
-/** The same wardrobe on the hero's page and at camp. No suit portraits have been drawn. */
-export function gearPanel(hero: Character, profile: Profile, on: GearActions): HTMLElement {
+const WEIGHTS = ['Light', 'Medium', 'Heavy'] as const;
+/** Which tiers of marks are folded out, so that picking one does not fold them away again. */
+const unfolded = new Set<string>();
+
+/** The wardrobe: a row for each thing worn, a column for each weight. */
+export function gearPanel(hero: Character, profile: Profile, on: GearActions, tryOn: (change?: Partial<Dress>) => void = () => {}): HTMLElement {
   const worn = wornOf(hero);
   const key = keyOf(hero);
-  return el('div', { class: 'gear-panel' }, ...columns(hero.classId, heldBy(hero), worn).map((col) =>
-    el('section', { class: 'gear-column', 'aria-label': col.title }, el('h3', {}, col.title),
-      ...col.makes.map(({ id, name, note, choice, unlock }) => {
+  const head = el('div', { class: 'weight-head', 'aria-hidden': 'true' }, el('span', {}), ...WEIGHTS.map((w) => el('span', {}, icon(w.toLowerCase()), w)));
+  return el('div', { class: 'gear-panel armory' }, head, ...columns(hero.classId, heldBy(hero), worn).map((col) =>
+    el('section', { class: 'gear-column', 'aria-label': col.title }, el('h3', {}, icon(col.slot), el('span', {}, col.title), ...(col.slot === 'raise' ? [el('small', {}, '(no weight)')] : [])),
+      ...col.makes.map(({ id, name, note, choice, unlock }, i) => {
         const picked = col.chosen.id === id;
         const purchase = has(profile, unlock) ? undefined : unlock;
         const label = picked ? 'Worn' : purchase ? `${priceOf(purchase)} coins` : 'Wear';
@@ -68,10 +74,29 @@ export function gearPanel(hero: Character, profile: Profile, on: GearActions): H
         const state = picked || (purchase && refusal(profile, purchase))
           ? el('span', { ...focus, ...(picked ? { tabindex: '-1' } : {}), class: 'gear-state' }, label)
           : el('button', { ...focus, type: 'button', class: 'buy gear-wear', 'aria-label': purchase ? `Buy and wear ${name} for ${label}` : `Wear ${name}`, click: () => on.wear(key, choice, purchase) }, label);
-        return el('article', { class: `gear-card${picked ? ' worn' : ''}`, 'data-gear': id }, el('h4', {}, name), el('p', {}, note), rankLine(name, useOf(hero, id)), state);
+        const art = col.slot === 'suit' ? picture(`suit-${id}`) : col.slot === 'raise' ? picture(`summon-${id}`) : armArt(hero.classId, id as BaseId);
+        const weighed = col.slot !== 'raise';
+        const card = el('article', { class: `gear-card${picked ? ' worn' : ''}`, 'data-gear': id }, art,
+          el('div', {}, el('h4', {}, name), ...(weighed ? [el('span', { class: 'weight' }, icon(WEIGHTS[i].toLowerCase()), WEIGHTS[i])] : []), el('p', {}, note), rankLine(name, useOf(hero, id)), state));
+        const on_ = () => tryOn({ [col.slot]: id } as Partial<Dress>);
+        const off = () => tryOn();
+        card.addEventListener('pointerenter', on_);
+        card.addEventListener('pointerleave', off);
+        card.addEventListener('focusin', on_);
+        card.addEventListener('focusout', off);
+        return card;
       }),
-      marksFor(col, useOf(hero, col.chosen.id), worn.marks[col.slot] ?? [], key, on),
+      rankups(col, useOf(hero, col.chosen.id), worn.marks[col.slot] ?? [], key, on),
     )));
+}
+
+function rankups(col: Column, xp: number, marks: readonly Mark[], hero: string, on: GearActions): HTMLElement {
+  const fold = `${hero}-${col.slot}`;
+  const open = [0, 1].filter((i) => xp >= RANK_AT[i] && marks[i] === undefined).length;
+  const summary = el('summary', { 'data-key': `marks-${col.slot}` }, `${col.chosen.name}: rank marks${open ? ` · ${open} to pick` : ''}`);
+  const details = el('details', { class: 'gear-rankups', ...(unfolded.has(fold) ? { open: '' } : {}) }, summary, marksFor(col, xp, marks, hero, on));
+  details.addEventListener('toggle', () => void (details.open ? unfolded.add(fold) : unfolded.delete(fold)));
+  return details;
 }
 
 /** Read the actual run kit, not the next kit saved at camp. */

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.0 (2026-12-31)
+
+- Gear and skills have new pages: a large Armory tab and Skills tab at the top (keys 1 and 2), with your hero standing beside them.
+- The Armory lays gear out as light, medium and heavy, with a picture of every item. Point at one to try it on.
+- Skills have icons: circles are passives, squares are abilities and hexagons are capstones.
+- The new armor looks are menu pictures for now. In the dungeon your hero looks as before.
+
 ## 1.22.0 (2026-12-31)
 
 - A Windows app: one `.exe` that plays alone offline, hosts a game with an invite code, and joins a friend's, with no browser.
