@@ -144,6 +144,19 @@ Foes do not grow with you, and no number of yours grows by much more than a tent
 
 In the second half of a dungeon all but the bosses are tougher.
 
+## Windows app
+
+A single `.exe` to send to friends: no browser and nothing to install. It plays alone offline, and under
+**Play with friends** one player presses **Host a game** and sends the invite code; the others paste it
+under **Join a game**. A new code can take a few minutes to start working (the bar says when it is
+ready). F11 is full screen, F2 hides the bar at the top. The exe is not signed, so Windows may warn
+about it: **More info**, then **Run anyway**. Saves are kept in `%APPDATA%\Realms of Satis`, apart
+from any in a browser.
+
+To build it (on Windows): `npm ci`, then in `desktop/`: `npm ci` and `npm run dist`. The result is
+`desktop/release/RealmsOfSatis-<version>.exe`. The build downloads Cloudflare's `cloudflared` release
+named in `desktop/cloudflared.json` and checks it against that checksum.
+
 ## Play together
 
 Up to five players can share a run. One computer is the host: it runs the game, and everyone, the host included,

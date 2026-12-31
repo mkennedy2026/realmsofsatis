@@ -1,0 +1,29 @@
+{
+  "name": "realms-of-satis-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The Windows app of Realms of Satis",
+  "scripts": {
+    "stage": "node build.mjs",
+    "start": "node build.mjs && electron build",
+    "dist": "node build.mjs --exe",
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
+  },
+  "build": {
+    "appId": "com.realmsofsatis.desktop",
+    "productName": "Realms of Satis",
+    "electronVersion": "45.8.3",
+    "directories": { "app": "build", "output": "release" },
+    "files": ["**/*"],
+    "extraResources": [{ "from": "vendor/cloudflared.exe", "to": "cloudflared.exe" }],
+    "electronLanguages": ["en-US"],
+    "npmRebuild": false,
+    "win": { "signAndEditExecutable": false },
+    "portable": { "artifactName": "RealmsOfSatis-${buildVersion}.exe" }
+  }
+}

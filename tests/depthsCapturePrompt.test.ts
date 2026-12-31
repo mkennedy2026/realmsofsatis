@@ -5,6 +5,7 @@ class NodeStub extends EventTarget {
   children: Array<NodeStub | string> = [];
   hidden = false;
   style: Record<string, string> = {};
+  classList = { add() {} };
   append(...children: Array<NodeStub | string>) { this.children.push(...children); }
   setAttribute(k: string) { if (k === 'hidden') this.hidden = true; }
 }
