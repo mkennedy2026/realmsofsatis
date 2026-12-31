@@ -17,6 +17,7 @@ import { assetUrl } from '../assets';
 import { activeHero, askToKeep, change, progress, replaceProgress, selectHero, who } from '../progress';
 import { HUD_SIZE, PARTICLES, saveSettings, settings, type ParticlesId } from '../settings';
 import { desktop } from '../desktop';
+import { inviteAddress } from '../../net/invite';
 import { SIGNS, signSvg } from '../signs';
 import type { Member } from '../../net/protocol';
 import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, type CampActions, type Tab } from './camp';
@@ -64,7 +65,7 @@ export interface MenuActions extends GearActions {
   touched(): void;
 }
 
-type Page = 'main' | 'controls' | 'writings' | 'letter' | 'camp' | 'creator' | 'hero' | 'run-hero';
+type Page = 'main' | 'controls' | 'writings' | 'letter' | 'camp' | 'creator' | 'hero' | 'run-hero' | 'invite';
 
 /** What a run came to. */
 export interface Homecoming {
@@ -250,6 +251,7 @@ export class Menu {
     if (this.screen === 'tablet') return this.tabletPage();
     if (this.screen === 'camp' || this.page === 'camp') return this.campPage();
     if (this.page === 'controls') return this.controlsPage();
+    if (this.page === 'invite') return this.invitePage();
     if (this.page === 'writings') return this.writingsPage();
     if (this.page === 'run-hero' && this.me) return runCharacterPage(this.me, () => this.go('main'));
     if (this.page === 'creator') return creatorPage(this.draft, this.said, { redraw: () => this.draw(), make: () => this.make(), back: () => this.go('main') });
@@ -306,6 +308,28 @@ export class Menu {
     });
   }
 
+  /** A friend's computer runs the game, so joining is going to the page it serves. */
+  private invitePage(): HTMLElement {
+    const form = el('form', { class: 'join' });
+    const said = el('p', { role: 'status' }, '');
+    const code = el('input', { type: 'text', 'data-key': 'invite', placeholder: 'Invite code or link', 'aria-label': 'Invite code or link', autocomplete: 'off', spellcheck: 'false', maxlength: '500', required: '' });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const address = inviteAddress(code.value);
+      if (address) location.assign(address);
+      else said.textContent = 'That is not an invite code. Copy the whole code your friend sent and paste it here.';
+    });
+    form.append(
+      el('h2', {}, 'Join a friend’s game'),
+      el('p', {}, 'Your friend hosts from the Windows app and sends you a code. Only join people you know. A new code can take a few minutes to start working: if the page does not load, go back and try again.'),
+      code,
+      el('button', { type: 'submit', class: 'main' }, 'Join'),
+      el('button', { type: 'button', 'data-key': 'back', click: () => this.go('main') }, 'Back'),
+      said,
+    );
+    return form;
+  }
+
   private mainPage(): HTMLElement {
     const page = el('section');
     const list = el('div', { class: 'list' });
@@ -338,6 +362,8 @@ export class Menu {
       }
       controls();
       const app = desktop();
+      // The app has its own, under Play with friends.
+      if (!app && !this.party) item('Join a friend’s game', () => this.go('invite'));
       if (app && !this.party) {
         item('Play with friends', () => app.friends());
         item('Full screen (F11)', () => app.fullScreen());

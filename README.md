@@ -153,6 +153,9 @@ ready). F11 is full screen, F2 hides the bar at the top. The exe is not signed, 
 about it: **More info**, then **Run anyway**. Saves are kept in `%APPDATA%\Realms of Satis`, apart
 from any in a browser.
 
+Friends do not need the app to join: on the public website, **Join a friend’s game** on the title screen
+takes the same invite code.
+
 To build it (on Windows): `npm ci`, then in `desktop/`: `npm ci` and `npm run dist`. The result is
 `desktop/release/RealmsOfSatis-<version>.exe`. The build downloads Cloudflare's `cloudflared` release
 named in `desktop/cloudflared.json` and checks it against that checksum.

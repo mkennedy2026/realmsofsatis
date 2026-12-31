@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.22.0 (2026-12-31)
 
 - A Windows app: one `.exe` that plays alone offline, hosts a game with an invite code, and joins a friend's, with no browser.
+- Join a friend's game from the website too: paste the invite code on the title screen. Hosting still needs the app or your own computer.
+- Dutches Dungeon is played in third person, as Dongs Depths is: a vaulted castle overhead, a larger captain's hall and boss entrances. Third person now works in hosted games as well.
+- Winning Dutches Dungeon leads on to Dongs Depths in the same run, keeping powers, gear and coins. Fallen friends get back up.
+- Fighting rooms and boss halls are larger the more players there are.
 
 ## 1.19.1 (2026-12-30)
 
