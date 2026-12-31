@@ -1307,16 +1307,25 @@
 #menu .stand .figure {
   position: absolute;
   inset: 4px 0 34px;
+}
+#menu .stand .figure > :is(img, canvas) {
   width: 100%;
-  height: calc(100% - 38px);
+  height: 100%;
   object-fit: contain;
   object-position: bottom;
 }
+#menu .stand .figure.live .stand-still,
+#menu .stand .figure:not(.live) canvas {
+  display: none;
+}
+#menu .stand canvas { cursor: grab; }
+#menu .stand canvas:active { cursor: grabbing; }
 #menu .stand .pet {
   position: absolute;
   right: 0;
   bottom: 34px;
   height: 32%;
+  pointer-events: none;
 }
 #menu .stand figcaption {
   position: absolute;
@@ -1616,14 +1625,6 @@
 #menu .hero-head .gauge {
   width: 220px;
   margin: 2px 0;
-}
-#menu .wardrobe .stand.bust {
-  display: grid;
-  place-items: center;
-  padding: 10px;
-}
-#menu .stand.bust .face {
-  width: 100%;
 }
 #menu .compare {
   display: none;

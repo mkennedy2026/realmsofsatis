@@ -96,6 +96,8 @@ def grip(rig, side):
 
 
 def reduce_part(o, style, bone, low):
+    if 'special' in style and style['special'](o):
+        return style['reduce'](o, low)
     if o.name.startswith('tailored'):
         return panel(o, style, low)
     if o.name.startswith('fillet'):
@@ -137,6 +139,8 @@ def gather(objects, style, rig, meta, low):
             if bone.startswith(tag):
                 target = meta['rig']['spine' if tag == 'chest' else tag]
                 loc[:, 2] *= target / original
+        if 'fit' in style:
+            style['fit'](bone, loc)
         bake.attr(me, 'orig', p)
         bake.attr(me, 'loc', loc)
         bake.attr(me, 'bone', np.full(len(p), meta['bones'].index(bone)), 'FLOAT')
@@ -184,9 +188,9 @@ def cloth_atlas(style, name):
         im.save(path, quality=95, method=6)
 
 
-def bake_body(name, source, revision, size):
+def bake_body(name, source, revision, size, *, suit=None):
     style = STYLES[name]
-    meta = json.loads(subprocess.check_output(['git', 'show', f'{revision}:public/assets/{name}.json']))
+    meta = json.loads(subprocess.check_output(['git', 'show', f'{revision}:public/assets/{name}.json'])) if not suit else suit.metadata(name)
     del meta['data'], meta['parts']
     bpy.ops.wm.open_mainfile(filepath=str(source.resolve()), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
@@ -207,8 +211,10 @@ def bake_body(name, source, revision, size):
         # The arrow and quiver trim is grouped separately from the studio props.
         if name == 'archer' and o.name.startswith('fillet.') and 2249 <= int(o.name[7:]) <= 2272:
             continue
-        if not skip:
+        if not skip and not (suit and o.hide_render):
             objects.append(o)
+    if suit:
+        style, objects = suit.prepare(style, objects)
     for o in scene.objects:
         o.hide_render = True
     rig = kit.Rig('bake')
@@ -229,16 +235,21 @@ def bake_body(name, source, revision, size):
     for label, obj in [('body', body), ('low', low)]:
         mesh = bake.buffers(obj, turn)
         tags = {meta['bones'][i] for i in np.unique(mesh['bone'])}
-        assert not tags.intersection({'weapon', 'off', 'head'})
+        assert not tags.intersection({'weapon', 'off'} if meta.get('hideHair') else {'weapon', 'off', 'head'})
         assert {'handR', 'handL', 'flask', 'footL', 'footR'} <= tags
         assert np.isfinite(mesh['pos']).all() and mesh['idx'].max() < len(mesh['pos'])
         pack.add(label, mesh)
-    meta['cloth'].extend(style['extra'])
+    if suit:
+        name = suit.key
+        loose = set()
+    else:
+        meta['cloth'].extend(style['extra'])
     if size:
         mats = set(body.data.materials) | {bpy.data.objects[o].active_material for o in loose}
         bake.pin_coords(mats)
         bake.pictures([body], size, size, name, samples=8)
-        cloth_atlas(style, name)
+        if not suit:
+            cloth_atlas(style, name)
     pack.write(name, **meta)
 
 

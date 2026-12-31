@@ -5,6 +5,7 @@ import { attackOf, attackPhase, hidden, servantSize } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
 import { ENEMIES } from '../../sim/data/enemies';
 import { SKILLS, type AbilityKind } from '../../sim/data/skills';
+import type { Worn } from '../../sim/data/worn';
 import type { Dungeon } from '../../sim/dungeon/types';
 import { inRoom } from '../../sim/senses';
 import { kitOf } from '../../sim/items';
@@ -162,6 +163,11 @@ export class WorldView {
     );
   }
 
+  /** Wait for each distinct kit in the starting party before showing the world. */
+  async fetchHeroes(players: readonly { classId: PlayerState['classId']; worn?: Pick<Worn, 'suit'> }[]): Promise<void> {
+    await Promise.all(players.map(({ classId, worn }) => cast(classId, this.stage.env, worn?.suit)));
+  }
+
   private iron = (): THREE.MeshStandardMaterial => clad(this.arms.skin, this.stage.env, { thin: { value: 0 }, aura: { value: new THREE.Color(0.03, 0.032, 0.036) } });
 
   /** Puts a level up, in place of the last if there was one, and works out its light. */
@@ -273,16 +279,24 @@ export class WorldView {
   /** Someone's figure, made when they first come near the screen. Null while it is still on its way. */
   private figureOf(e: Entity): ActorFigure | null {
     const has = this.figures.get(e.id);
-    if (has) return has;
-    const name = e.kind === 'player' ? e.classId : e.type;
     let made: ActorFigure | null = null;
-    if (name === 'mimic') {
+    if (e.kind === 'player') {
+      const suit = e.worn?.suit;
+      const dressed = present(e.classId, suit);
+      // Hosted snapshots can add or refit a hero after the loading screen.
+      if (!dressed) void cast(e.classId, this.stage.env, suit);
+      const c = dressed ?? present(e.classId);
+      if (has instanceof Figure && (!c || has.cast === c)) return has;
+      if (c) made = new Figure(c, this.arms, e);
+    } else if (has) return has;
+    else if (e.type === 'mimic') {
       if (this.beast) made = new MimicFigure(this.beast.model, this.beast.skin, this.stage.env, e as EnemyState);
     } else {
-      const c = present(name);
+      const c = present(e.type);
       if (c) made = c.joints ? new DepthsFigure(c, e as EnemyState) : new Figure(c, this.arms, e);
     }
-    if (!made) return null;
+    if (!made) return has ?? null;
+    has?.dispose();
     this.stage.scene.add(made.group);
     this.figures.set(e.id, made);
     return made;

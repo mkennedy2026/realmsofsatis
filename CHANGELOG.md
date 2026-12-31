@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.0 (2026-12-31)
+
+- See your full hero in 3D on the title screen and in Armory, Skills and Appearance. Drag to turn them, and see looks and gear change as you try them on.
+- Your chosen armor now appears on your hero in the dungeon, including when you play with friends.
+
 ## 1.24.0 (2026-12-31)
 
 - A new landing screen, in sections: your hero, starting level, difficulty, instructions, settings and joining a friend.

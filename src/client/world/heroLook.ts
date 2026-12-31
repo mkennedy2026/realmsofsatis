@@ -100,10 +100,12 @@ export class HeroLook {
     at: THREE.Bone,
     makeMaterial: (skin: Skin) => THREE.MeshStandardMaterial,
     private readonly clothDye?: (colour?: string) => void,
+    hideHair = false,
   ) {
     this.defaults = defaultLook(classId);
     this.face = new THREE.Box3().setFromBufferAttribute(head.model.geometry('face').attributes.position as THREE.BufferAttribute);
     for (const name of ['face', 'eyes', 'hair', 'beard', 'brows'] as const) {
+      if (hideHair && name === 'hair') continue;
       const first = [name, `${name}1`, `${name}2`, `${name}3`].find(p => head.model.parts[p]);
       if (!first) continue;
       const material = makeMaterial(head.skin);

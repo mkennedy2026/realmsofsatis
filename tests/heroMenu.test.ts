@@ -3,7 +3,8 @@ import type { Look } from '../src/meta/characters';
 import type { ClassId } from '../src/sim/types';
 
 const render = vi.hoisted(() => vi.fn<(classId: ClassId, look: Look) => Promise<string>>());
-vi.mock('../src/client/world/heroPortrait', () => ({ heroPortrait: render }));
+const stand = vi.hoisted(() => vi.fn());
+vi.mock('../src/client/world/heroPortrait', () => ({ heroPortrait: render, showStandingHero: stand }));
 
 // This suite uses the real menu builders; only the Node DOM and WebGL renderer are substituted.
 class Element {
@@ -13,6 +14,7 @@ class Element {
   value = '';
   constructor(readonly tag: string) {}
   setAttribute(key: string, value: string) { this.attrs[key] = value; }
+  removeAttribute(key: string) { delete this.attrs[key]; }
   addEventListener(key: string, act: (e: { key?: string }) => void) { this.listeners.set(key, act); }
   append(...children: (Element | string)[]) { this.children.push(...children); }
   all(test: (e: Element) => boolean): Element[] {
@@ -31,7 +33,25 @@ const firstBust = 'data:image/png;base64,YQ==';
 const nextBust = 'data:image/png;base64,Yg==';
 const staleBust = 'data:image/png;base64,Yw==';
 
-afterEach(() => { vi.unstubAllGlobals(); render.mockReset(); });
+afterEach(() => { vi.unstubAllGlobals(); render.mockReset(); stand.mockReset(); });
+
+it('passes the full chosen look and hover kit to the live stand without changing what is worn', async () => {
+  useDom();
+  const { heroStand, syncHeroStand } = await import('../src/client/menu/stand');
+  const worn = { suit: 'swornplate', weapon: 'shortsword', offhand: 'heater' } as const;
+  const look = { ...classic, hairColour: 4 };
+  const preview = heroStand('knight', worn, look);
+  syncHeroStand(preview.node);
+  const stage = tree(preview.node).one('class', 'figure');
+  expect(stand).toHaveBeenLastCalledWith(stage, { classId: 'knight', look, ...worn });
+  preview.show({ suit: 'scoutmail' });
+  expect(stand).toHaveBeenLastCalledWith(stage, { classId: 'knight', look, ...worn, suit: 'scoutmail' });
+  expect(stage.one('src', 'wardrobe/knight-scoutmail-shortsword-heater.webp')).toBeDefined();
+  preview.show();
+  expect(stand).toHaveBeenLastCalledWith(stage, { classId: 'knight', look, ...worn });
+  syncHeroStand(null);
+  expect(stand).toHaveBeenLastCalledWith(null);
+});
 
 it('submits the focused creator name with Enter without leaking the key to the game', async () => {
   const { Menu } = await import('../src/client/menu/menu');

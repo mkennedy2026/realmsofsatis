@@ -24,15 +24,18 @@ export function watch(fn: (share: number) => void): void {
 }
 async function counted<T>(p: Promise<T>): Promise<T> {
   begun++;
-  const got = await p;
-  done++;
-  tell(done / begun);
-  return got;
+  try {
+    return await p;
+  } finally {
+    // An optional pack that fails is also finished; it cannot hold the loading bar back.
+    done++;
+    tell(done / begun);
+  }
 }
 
 /** One more try after a moment: phones lose a file now and then. */
-async function stubborn<T>(get: () => Promise<T>): Promise<T> {
-  for (let left = 3; ; left--) {
+async function stubborn<T>(get: () => Promise<T>, retries = 3): Promise<T> {
+  for (let left = retries; ; left--) {
     try {
       return await get();
     } catch (e) {
@@ -73,7 +76,7 @@ export function unpack(data: ArrayBuffer, p: Part): BufferGeometry {
 }
 
 const models = new Map<string, Promise<Model<unknown>>>();
-export function model<T = Record<string, unknown>>(name: string): Promise<Model<T>> {
+export function model<T = Record<string, unknown>>(name: string, retries = 3): Promise<Model<T>> {
   let p = models.get(name);
   if (!p) {
     p = counted(
@@ -97,7 +100,7 @@ export function model<T = Record<string, unknown>>(name: string): Promise<Model<
             return g;
           },
         };
-      }),
+      }, retries),
     );
     models.set(name, p);
   }
@@ -106,7 +109,7 @@ export function model<T = Record<string, unknown>>(name: string): Promise<Model<
 
 const pictures = new Map<string, Promise<Texture>>();
 /** colour: what is seen, not numbers. tiles: goes on for ever. */
-export function picture(name: string, { colour = false, tiles = false, sharp = 4 } = {}): Promise<Texture> {
+export function picture(name: string, { colour = false, tiles = false, sharp = 4, retries = 3 } = {}): Promise<Texture> {
   let p = pictures.get(name);
   if (!p) {
     p = counted(
@@ -125,7 +128,7 @@ export function picture(name: string, { colour = false, tiles = false, sharp = 4
         t.anisotropy = small ? Math.min(4, sharp) : sharp;
         t.needsUpdate = true;
         return t;
-      }),
+      }, retries),
     );
     pictures.set(name, p);
   }
@@ -138,7 +141,7 @@ export interface Skin {
   /** red: what gives light, or for a floor its height. green: roughness. blue: metal. */
   detail: Texture;
 }
-export async function skin(name: string, more: { tiles?: boolean; sharp?: number } = {}): Promise<Skin> {
+export async function skin(name: string, more: { tiles?: boolean; sharp?: number; retries?: number } = {}): Promise<Skin> {
   const [map, normalMap, detail] = await Promise.all([picture(`${name}_c`, { colour: true, ...more }), picture(`${name}_n`, more), picture(`${name}_r`, more)]);
   return { map, normalMap, detail };
 }

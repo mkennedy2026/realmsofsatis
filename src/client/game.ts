@@ -5,7 +5,6 @@ import { carry, cleared, finish, settle } from '../meta/profile';
 import type { OnlineSession } from '../net/online';
 import { LocalSession, type Session } from '../net/session';
 import { RISE_TIME } from '../sim/ai';
-import { CLASS_IDS } from '../sim/data/classes';
 import { ENEMIES } from '../sim/data/enemies';
 import { standing, type Standing } from '../sim/data/xp';
 import { kitOf } from '../sim/items';
@@ -92,8 +91,7 @@ export class Game {
 
   /** Fetches everyone, puts the level up behind the title screen and starts the clock. */
   async start(): Promise<void> {
-    // In a party, anyone may turn up as anything.
-    await this.view.fetch([...(this.online ? CLASS_IDS : [settings.classId]), ...FOES]);
+    await this.view.fetch(FOES);
     this.view.stage.setZoom(settings.fov);
     await this.enter();
     this.hud.open();
@@ -111,7 +109,7 @@ export class Game {
     this.busy = true;
     this.syncMouseLook();
     this.view.setShoulder(null);
-    await this.view.enter(this.session.dungeon);
+    await Promise.all([this.view.enter(this.session.dungeon), this.view.fetchHeroes(this.session.state.players)]);
     this.audio.dungeon = this.session.dungeon;
     this.show();
     this.busy = false;
@@ -223,7 +221,7 @@ export class Game {
   /** Whether the figure for a class is here to be shown. */
   async fetch(classId: ClassId): Promise<boolean> {
     try {
-      await this.view.fetch([classId]);
+      await this.view.fetchHeroes([{ classId, worn: unlocked(classId).worn }]);
       return true;
     } catch {
       return false;

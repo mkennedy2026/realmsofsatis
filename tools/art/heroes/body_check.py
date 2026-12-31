@@ -30,11 +30,23 @@ def decode(model, part):
 
 
 def check(name, folder, revision):
-    model = json.loads((folder / f'{name}.json').read_bytes())
-    old = json.loads(subprocess.check_output(['git', 'show', f'{revision}:public/assets/{name}.json']))
-    for key in old.keys() - {'parts', 'data', 'cloth'}:
+    pack = name
+    name, _, suit = pack.partition('_')
+    model = json.loads((folder / f'{pack}.json').read_bytes())
+    if suit:
+        old = json.loads((bake.OUT / f'{name}.json').read_bytes())
+    else:
+        old = json.loads(subprocess.check_output(['git', 'show', f'{revision}:public/assets/{name}.json']))
+    for key in old.keys() - {'parts', 'data', 'cloth', 'dyeFrom'}:
         assert old[key] == model[key], key
-    assert model['cloth'] == old['cloth'] + STYLES[name]['extra']
+    if suit:
+        from suits import Suit
+        assert model['cloth'] == Suit(pack).metadata(name)['cloth']
+        assert model.get('hideHair', False) == (suit == 'ironcowl')
+        assert 0 < model['dyeFrom'] < 1
+        assert model['parts']['body']['dye'][2] == model['parts']['body']['n']
+    else:
+        assert model['cloth'] == old['cloth'] + STYLES[name]['extra']
     rig = kit.Rig('check')
     rig.hero = name
     for k, v in model['rig'].items():
@@ -45,18 +57,23 @@ def check(name, folder, revision):
         p, n, uv, idx, bone = decode(model, part)
         assert np.all(bone[idx] == bone[idx[:, :1]])
         tags = np.array(model['bones'])[bone]
-        assert not {'weapon', 'off', 'head'}.intersection(tags)
+        assert not {'weapon', 'off'}.intersection(tags)
+        assert ('head' in tags) == bool(model.get('hideHair'))
+        if suit:
+            assert np.linalg.norm(np.diff(p[idx], axis=1), axis=2).max() < .55
         assert {'handR', 'handL', 'flask', 'chest', 'pelvis'} <= set(tags)
         visible = []
         for b in set(tags) - {'flask'}:
             visible.append(bake.apply(rig.M[b], p[tags == b]))
         v = np.concatenate(visible)
         print(part, len(p), 'vertices', len(idx), 'tris; idle bounds', v.min(0).round(4), v.max(0).round(4))
-        assert -.015 < v[:, 2].min() < .015 and 1.4 < v[:, 2].max() < 1.6
+        assert -.015 < v[:, 2].min() < .015 and 1.4 < v[:, 2].max() < (1.91 if suit in ('ironcowl','wardedrobe') else 1.6)
         assert np.max(np.abs(v[:, :2])) < .8
         if part == 'body':
             assert np.ptp(uv, axis=0).min() > .85
-            head_path = folder / f'{name}_head.json'
+            head_path = (bake.OUT if suit else folder) / f'{name}_head.json'
+            if suit:
+                assert head_path.exists()
             if head_path.exists():
                 head = json.loads(head_path.read_bytes())
                 face, _, _, _, ids = decode(head, 'face')
@@ -102,9 +119,9 @@ def check(name, folder, revision):
             nearest = min(tree.find_nearest(point)[3] for point in hands[slot])
             print(key, 'idle fist to equipment surface (m)', round(nearest, 4))
             assert nearest < .004
-    for atlas in (name, name + '_cloth'):
+    for atlas in (pack, name + '_cloth'):
         for suffix in ('c', 'n', 'r'):
-            path = folder / f'{atlas}_{suffix}.webp'
+            path = (bake.OUT if suit and atlas.endswith('_cloth') else folder) / f'{atlas}_{suffix}.webp'
             with Image.open(path) as image:
                 assert image.width == image.height * (len(model['cloth']) if atlas.endswith('_cloth') else 1)
                 assert np.asarray(image).std() > 1
@@ -113,7 +130,7 @@ def check(name, folder, revision):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('name', choices=STYLES)
+    parser.add_argument('name')
     parser.add_argument('--out', type=Path, default=bake.OUT)
     parser.add_argument('--revision', default='623e741')
     args = parser.parse_args()

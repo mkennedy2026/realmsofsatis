@@ -65,7 +65,7 @@ def mark(name):
         return im[np.clip(((1 - mid[:, 1]) * h).astype(int), 0, h - 1), np.clip((mid[:, 0] * w).astype(int), 0, w - 1)]
     colour, metal = sample('c'), sample('r')[:, 2]
     of = group[tri[:, 0]]
-    low, high, least = HUES[name]
+    low, high, least = HUES[name.split('_')[0]]
     chosen, light, total = [], 0, 0
     for g in np.unique(of):
         m = of == g
@@ -88,5 +88,6 @@ def mark(name):
     print(f'{name}: {len(chosen)} pieces, {total / area.sum():.0%} of the surface, brightness {pack["dyeFrom"]}')
 
 
-for hero in sys.argv[1:] or HUES:
-    mark(hero)
+if __name__ == '__main__':
+    for hero in sys.argv[1:] or HUES:
+        mark(hero)

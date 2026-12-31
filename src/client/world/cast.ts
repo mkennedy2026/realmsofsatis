@@ -1,5 +1,6 @@
 /** The figures as they were made: their shapes, what they are clad in, their poses, and what they can hold. Each is fetched once. */
 import * as THREE from 'three';
+import { SUITS, USUAL_SUIT, type SuitId } from '../../sim/data/worn';
 import type { ClassId, EnemyTypeId } from '../../sim/types';
 import { HERO_MODEL_CLASSES } from '../assets';
 import type { Walk } from './gait';
@@ -26,6 +27,7 @@ export interface Meta {
   cloth: ClothShape[];
   /** How bright the cloth on its body was painted, on average: what a dye is measured against. */
   dyeFrom?: number;
+  hideHair?: boolean;
 }
 
 export interface Cast {
@@ -52,6 +54,7 @@ export interface Cast {
   edge: [number, number];
   env: THREE.Texture;
   dyeFrom?: number;
+  hideHair?: boolean;
 }
 
 export interface HeroHead {
@@ -114,15 +117,29 @@ function endOf(g: THREE.BufferGeometry, bone: number): number {
   return far;
 }
 
+/** The usual suit and non-heroes use their original packs. */
+export function suitPack(name: CastId, suit?: SuitId): string {
+  return suit && SUITS[suit]?.for === name && suit !== USUAL_SUIT[SUITS[suit].for] ? `${name}_${suit}` : name;
+}
+
 /** Portraits use the same packed assets, but must not register their studio environment in the world. */
-export async function loadCast(name: CastId, env: THREE.Texture): Promise<Cast> {
+export async function loadCast(name: CastId, env: THREE.Texture, suit?: SuitId): Promise<Cast> {
   const enabled = HERO_MODEL_CLASSES.some(id => id === name);
   const head = enabled
     ? model(`${name}_head`).then(async model => ({ model, skin: await skin(`${name}_head`, { sharp: 8 }) })).catch(() => undefined)
     : undefined;
-  const m = await model<Meta>(name);
-  const [own, cloth, topper] = await Promise.all([skin(name, { sharp: 8 }), m.meta.cloth?.length ? skin(`${name}_cloth`) : null, head]);
-  return assemble(name, m, own, cloth, env, topper);
+  const load = async (pack: string): Promise<Cast> => {
+    const optional = pack !== name;
+    const m = optional ? await model<Meta>(pack, 0) : await model<Meta>(pack);
+    const [own, cloth, topper] = await Promise.all([
+      skin(pack, { sharp: 8, ...(optional ? { retries: 0 } : {}) }),
+      m.meta.cloth?.length ? skin(`${name}_cloth`) : null,
+      head,
+    ]);
+    return assemble(name, m, own, cloth, env, topper);
+  };
+  const pack = suitPack(name, suit);
+  return pack === name ? load(name) : load(pack).catch(() => load(name));
 }
 
 /** A figure from what was fetched for it. */
@@ -165,6 +182,7 @@ export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | 
   } else head = undefined;
   return {
     dyeFrom: meta.dyeFrom,
+    hideHair: meta.hideHair === true,
     name,
     body,
     low: m.geometry('low'),
@@ -187,25 +205,27 @@ export function assemble(name: CastId, m: Model<Meta>, own: Skin, cloth: Skin | 
   };
 }
 
-const casts = new Map<CastId, Promise<Cast>>();
-const here = new Map<CastId, Cast>();
-export function cast(name: CastId, env: THREE.Texture): Promise<Cast> {
-  let p = casts.get(name);
+const casts = new Map<string, Promise<Cast>>();
+const here = new Map<string, Cast>();
+export function cast(name: CastId, env: THREE.Texture, suit?: SuitId): Promise<Cast> {
+  const key = suitPack(name, suit);
+  let p = casts.get(key);
   if (!p) {
-    p = loadCast(name, env).then((c) => {
-      here.set(name, c);
+    const load = key === name ? loadCast(name, env) : loadCast(name, env, suit);
+    p = load.then((c) => {
+      here.set(key, c);
       return c;
     });
     // Asked for again, it is tried again.
-    p.catch(() => casts.delete(name));
-    casts.set(name, p);
+    void p.catch(() => casts.delete(key));
+    casts.set(key, p);
   }
   return p;
 }
 /** Has a figure stand ready that did not come over the wire. */
 export const enlist = (c: Cast): void => void here.set(c.name, c);
 /** The figure, if it has come. */
-export const present = (name: CastId): Cast | undefined => here.get(name);
+export const present = (name: CastId, suit?: SuitId): Cast | undefined => here.get(suitPack(name, suit));
 
 /** All that can be held. */
 export interface Arms {

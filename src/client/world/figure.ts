@@ -208,7 +208,7 @@ export class Figure {
     readonly cast: Cast,
     private readonly arms: Arms | null,
     e: { facing: number; kind?: string; elite?: string | null; champion?: true; raise?: RaiseId; look?: Look },
-    studio = false,
+    private readonly studio = false,
   ) {
     this.group.name = cast.name;
     this.rig = new Rig(cast.bones, cast.rig);
@@ -246,11 +246,12 @@ export class Figure {
     low.castShadow = true;
     const hero = cast.head && HERO_MODEL_CLASSES.find(id => id === cast.name);
     let clothDye: ((colour?: string) => void) | undefined;
+    if (hero && cast.body.hasAttribute('dyed')) clothDye = dye(own, cast.dyeFrom ? cast.dyeFrom * DEEP : CLOTH_DYE, true, true);
     if (cast.cloth) {
       const wool = makeMaterial(cast.cloth);
       if (hero) {
         const drapes = dye(wool, CLOTH_DYE, true);
-        const robe = cast.body.hasAttribute('dyed') ? dye(own, cast.dyeFrom ? cast.dyeFrom * DEEP : CLOTH_DYE, true, true) : null;
+        const robe = clothDye;
         clothDye = (colour) => {
           drapes(colour);
           robe?.(colour);
@@ -271,7 +272,7 @@ export class Figure {
       });
     }
     if (hero && cast.head) {
-      this.heroLook = new HeroLook(hero, cast.head, this.bones[cast.bones.indexOf('head')], makeMaterial, clothDye);
+      this.heroLook = new HeroLook(hero, cast.head, this.bones[cast.bones.indexOf('head')], makeMaterial, clothDye, cast.hideHair);
       this.heroLook.set(e.look);
     }
     if (cast.name === 'dutchman') this.drag = { x: 0, y: 0 };
@@ -302,17 +303,25 @@ export class Figure {
     for (const slot of ['weapon', 'offhand'] as const) if (this.held[slot]?.base !== gear[slot].base) this.take(slot, gear[slot].base);
   }
 
+  /** Changes the head and dyes without rebuilding the figure. */
+  restyle(look: Look): void {
+    this.heroLook?.set(look);
+  }
+
   private take(slot: Slot, base: BaseId): void {
     if (!this.arms) return;
     const { model, skin, env } = this.arms;
-    this.iron ??= this.metal(clad(skin, env, this.glaze));
+    this.iron ??= this.metal(clad(skin, env, this.glaze, this.studio));
     this.held[slot]?.mesh.removeFromParent();
     const part = base === 'heater' && this.cast.name === 'paladin' ? 'crossed' : base;
     const info = model.parts[part] as unknown as { bone: string; tip: number; foot: number };
     const mesh = new THREE.Mesh(model.geometry(part), this.iron);
     mesh.castShadow = mesh.receiveShadow = true;
     this.held[slot] = { base, part, bone: info.bone, mesh, tip: info.tip, foot: info.foot };
-    if (slot === 'offhand') this.hang = null;
+    if (slot === 'offhand') {
+      this.hang?.group.removeFromParent();
+      this.hang = null;
+    }
     if (info.bone === 'hang') {
       const group = new THREE.Object3D();
       group.matrixAutoUpdate = false;
@@ -328,6 +337,7 @@ export class Figure {
     }
     const bow = model.meta.bows[base];
     if (slot === 'weapon') {
+      this.bow?.line.geometry.dispose();
       this.bow?.line.removeFromParent();
       this.bow?.arrow.removeFromParent();
       this.bow = null;

@@ -24,7 +24,7 @@ import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, lea
 import { el } from './el';
 import { creatorPage, freshDraft, heroSlots, runCharacterPage } from './heroes';
 import { type GearActions } from './gear';
-import { dressOf, heroStand } from './stand';
+import { dressOf, heroStand, syncHeroStand } from './stand';
 
 /** RUSH as Rush. */
 const titled = (pad: string): string => pad.charAt(0) + pad.slice(1).toLowerCase();
@@ -184,6 +184,7 @@ export class Menu {
     this.screen = null;
     this.waiting = null;
     this.root.hidden = true;
+    syncHeroStand(null);
     this.root.replaceChildren();
     window.focus();
   }
@@ -243,6 +244,7 @@ export class Menu {
       this.root.replaceChildren(page);
       this.root.scrollTop = at;
     }
+    syncHeroStand(this.root.querySelector<HTMLElement>('.stand'));
     // In the bottom left corner of the two screens the game can always be got back to, so a report can say which game it was.
     if ((this.screen === 'title' || this.screen === 'pause') && this.page === 'main') this.root.append(el('small', { class: 'version' }, `v${__VERSION__}`));
     const held = keep ? this.root.querySelector<HTMLElement>(`[data-key="${keep}"]`) : null;
@@ -346,7 +348,7 @@ export class Menu {
     const app = desktop();
     const button = (key: string, text: string, click: () => void) => el('button', { type: 'button', class: 'buy plain', 'data-key': key, click }, text);
     const box = (name: string, title: string, ...children: (Node | string)[]) => el('div', { class: `box ${name}` }, el('h2', {}, title), ...children);
-    const stand = hero ? heroStand(hero.classId, dressOf(wornOf(hero), heldBy(hero))) : null;
+    const stand = hero ? heroStand(hero.classId, dressOf(wornOf(hero), heldBy(hero)), hero.look) : null;
     const free = hero ? pointsLeft(settings.classId) : 0;
     const slots = heroSlots(hero, (picked) => {
       selectHero(picked);

@@ -248,10 +248,8 @@ export function campPage(tab: Tab, state: CampState, on: CampActions, locked = '
   const hero = activeHero();
   const dressed = HERO_TABS.includes(tab);
   const shown = tab === 'skill' ? characterOf(progress.characters, who(settings.classId)) : hero;
-  const stand = tab === 'look' ? null : dressed && shown ? heroStand(shown.classId, dressOf(wornOf(shown), heldBy(shown))) : null;
+  const stand = dressed && shown ? heroStand(shown.classId, dressOf(wornOf(shown), heldBy(shown)), shown.look) : null;
   const compare = tab === 'arm' && hero ? comparePanel(hero.classId, heldBy(hero), wornOf(hero)) : null;
-  // Only the live bust can show a chosen face, so Appearance has that in place of the full figure.
-  const bust = tab === 'look' && hero ? el('figure', { class: 'stand bust', 'aria-label': 'Your hero' }, portrait(hero.classId, heldBy(hero), hero.look)) : null;
   const tryOn = (change?: Partial<ReturnType<typeof dressOf>>): void => {
     stand?.show(change);
     const [piece, id] = Object.entries(change ?? {})[0] ?? [];
@@ -263,7 +261,7 @@ export function campPage(tab: Tab, state: CampState, on: CampActions, locked = '
     : tab === 'arm' ? hero ? [gearPanel(hero, progress, on, tryOn)] : none('choose their gear')
     : tab === 'look' ? hero ? [appearancePage(hero, locked, retiring, on)] : none('change their looks')
     : tab === 'power' ? powersPage(on) : tab === 'perk' ? perksPage(on) : savePage(state, on);
-  const side = stand?.node ?? bust;
+  const side = stand?.node;
   return el('section', { class: `camp ${tab}${dressed ? ' wardrobe' : ''}` }, el('h2', {}, 'The camp'), ...(dressed && shown ? [heroHead(shown)] : []), purse(), el('p', { class: 'note' }, 'Choose your gear before the run. Chests give powers, flasks and coins.'), tabs,
     el('div', { class: 'body', role: 'tabpanel' }, ...(side ? [side, el('div', { class: 'choices' }, ...body), ...(compare ? [compare.node] : [])] : body)), el('p', { class: 'said', role: 'status' }, state.said));
 }
