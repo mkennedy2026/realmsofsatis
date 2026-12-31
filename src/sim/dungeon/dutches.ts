@@ -41,9 +41,9 @@ const COURT_NAME = 'The Castle Gate Court';
 const HOARD: Plan = { w: [9, 11], h: [6, 7], shapes: ['plain'] };
 const ROUND: Side[] = ['n', 'e', 'w', 's'];
 
-export function buildDutchesDungeon(seed = 1): Dungeon {
+export function buildDutchesDungeon(seed = 1, party = 1): Dungeon {
   for (let attempt = 0; attempt < 200; attempt++) {
-    const d = assemble(new Dice(seed + attempt * 0x10001), seed);
+    const d = assemble(new Dice(seed + attempt * 0x10001), seed, party);
     if (d && sound(d)) return d;
   }
   throw new Error(`No dungeon came of seed ${seed}`);
@@ -62,12 +62,12 @@ function sound(d: Dungeon): boolean {
 }
 
 /** Null if the pieces did not fit together this time. */
-function assemble(dice: Dice, seed: number): Dungeon | null {
-  const layout = new Layout(dice);
+function assemble(dice: Dice, seed: number, party: number): Dungeon | null {
+  const layout = new Layout(dice, party);
   const kinds = new Map<Placed, RoomKind>();
 
   const road = layout.begin(outline('plain', 16, 8, dice));
-  const gatehouse = layout.attach(GATEHOUSE, { from: [road], sides: ['n'], length: [5, 5] });
+  const gatehouse = layout.attach(GATEHOUSE, { from: [road], sides: ['n'], length: [5, 5], roomy: true });
   if (!gatehouse) return null;
   kinds.set(gatehouse, GATEHOUSE);
   let chapel: Placed | null = null;
@@ -77,7 +77,7 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   const lair = dice.pick(LAIRS);
   order.splice(dice.whole(5, 8), 0, lair);
   for (const kind of order) {
-    const room = layout.attach(kind, { from: [...kinds.keys()].filter((r) => r.doors.length < 4), sides: ROUND, length: [4, 8] });
+    const room = layout.attach(kind, { from: [...kinds.keys()].filter((r) => r.doors.length < 4), sides: ROUND, length: [4, 8], roomy: true });
     if (!room) return null;
     kinds.set(room, kind);
     if (kind.note !== 'chaplain') continue;
@@ -94,7 +94,7 @@ function assemble(dice: Dice, seed: number): Dungeon | null {
   let hall: Placed | null = null;
   for (const from of [...rooms].sort((a, b) => depth.get(b)! - depth.get(a)!)) {
     if (from === chapel || from === den || depth.get(from)! < 4) continue;
-    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 11, tries: 40 });
+    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 11, tries: 40, roomy: true });
     if (hall) break;
   }
   if (!hall) return null;

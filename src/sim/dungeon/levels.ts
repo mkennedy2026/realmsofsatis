@@ -7,7 +7,8 @@ export interface LevelDef {
   number: number;
   name: string;
   /** Null until it has been built. */
-  build: ((seed: number) => Dungeon) | null;
+  /** party: how many are going in, which decides how large the fighting rooms are. */
+  build: ((seed: number, party?: number) => Dungeon) | null;
 }
 
 export function playableRealm(raw: string | null | undefined): number {

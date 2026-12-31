@@ -39,9 +39,9 @@ const LOCKED = 3;
 const ELITES = 2;
 const ODD = 0.35;
 
-export function buildDongsDepths(seed = 1): DepthsDungeon {
+export function buildDongsDepths(seed = 1, party = 1): DepthsDungeon {
   for (let attempt = 0; attempt < 300; attempt++) {
-    const d = assemble(new Dice((seed ^ 0x0d0e9) + attempt * 0x10001), seed);
+    const d = assemble(new Dice((seed ^ 0x0d0e9) + attempt * 0x10001), seed, party);
     if (d && sound(d)) return d;
   }
   throw new Error(`No depths came of seed ${seed}`);
@@ -71,14 +71,14 @@ function sound(d: DepthsDungeon): boolean {
 }
 
 /** Null if the pieces did not fit together this time. */
-function assemble(dice: Dice, seed: number): DepthsDungeon | null {
-  const layout = new Layout(dice);
+function assemble(dice: Dice, seed: number, party: number): DepthsDungeon | null {
+  const layout = new Layout(dice, party);
   const kinds = new Map<Placed, RoomKind>();
   const stage = new Map<Placed, number>();
   const hoards: { from: Placed; room: Placed }[] = [];
 
   const camp = layout.begin(outline('plain', 16, 9, dice));
-  const adit = layout.attach(ADIT, { from: [camp], sides: ['n'], length: [5, 6] });
+  const adit = layout.attach(ADIT, { from: [camp], sides: ['n'], length: [5, 6], roomy: true });
   if (!adit) return null;
   kinds.set(adit, ADIT);
 
@@ -91,7 +91,7 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
     if (i === 1) chosen.splice(dice.whole(1, chosen.length), 0, SHAFT);
     for (const kind of chosen) {
       const from = (here.length ? [...here, ...workings[i]] : workings[i]).filter((r) => r.doors.length < 4 && kinds.get(r) !== SHAFT);
-      const room = from.length ? layout.attach(kind, { from, sides: ROUND, length: [4, 8] }) : null;
+      const room = from.length ? layout.attach(kind, { from, sides: ROUND, length: [4, 8], roomy: true }) : null;
       if (!room) return null;
       kinds.set(room, kind);
       here.push(room);
@@ -112,7 +112,7 @@ function assemble(dice: Dice, seed: number): DepthsDungeon | null {
   let depth = layout.distances(camp);
   let hall: Placed | null = null;
   for (const from of [...workings[3]].sort((a, b) => depth.get(b)! - depth.get(a)!)) {
-    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 'center', tries: 40 });
+    hall = layout.attach(HALL, { from: [from], sides: ['n'], length: [6, 9], at: 'center', tries: 40, roomy: true });
     if (hall) break;
   }
   if (!hall) return null;

@@ -133,6 +133,8 @@ export class Room {
   private readonly told = { players: new Told(), enemies: new Told() };
   private ticks = 0;
   private joined = 0;
+  /** How many the dungeon standing now was laid out for. */
+  private laidFor = 1;
   /** The level the run set out from, which is where the next one begins. */
   private first = 1;
 
@@ -161,7 +163,8 @@ export class Room {
     const { build, name } = LEVELS[this.level - 1];
     if (!build) throw new Error(`${name} has not been built yet`);
     // One that has only been seen from outside will still do.
-    if (!this.built || this.started || elsewhere) this.built = build(this.seed());
+    const party = started ? this.seats.size : 1;
+    if (!this.built || this.started || elsewhere || party !== this.laidFor) this.built = build(this.seed(), (this.laidFor = party));
     this.started = started;
     this.sim = new Simulation(this.built, this.seed(), this.difficulty, this.level);
     this.gone.clear();
@@ -256,7 +259,7 @@ export class Room {
     const away = [...this.gone];
     this.level = level;
     // Not build(): its opening payment is of the level being left, which has been made.
-    this.built = LEVELS[level - 1].build!(this.seed());
+    this.built = LEVELS[level - 1].build!(this.seed(), (this.laidFor = this.seats.size + away.length));
     this.sim = new Simulation(this.built, this.seed(), this.difficulty, level);
     this.gone.clear();
     for (const [token, left] of away) {
@@ -286,7 +289,7 @@ export class Room {
   }
 
   private world(seat: Seat, fresh: boolean, deeper?: boolean): void {
-    seat.send({ t: 'world', seed: this.built.seed, level: this.level, difficulty: this.difficulty, started: this.started, fresh, deeper, state: this.sim.state });
+    seat.send({ t: 'world', seed: this.built.seed, level: this.level, party: this.laidFor, difficulty: this.difficulty, started: this.started, fresh, deeper, state: this.sim.state });
   }
 
   private party(): void {

@@ -52,6 +52,8 @@ export interface Wanted {
   /** Rooms it may be joined to. */
   from: Placed[];
   sides: readonly Side[];
+  /** A room to fight in, which is larger the more there are to fight. */
+  roomy?: boolean;
   /** Tiles of passage, least and most. */
   length: [number, number];
   /** Width of the passage, if not the usual. */
@@ -62,6 +64,8 @@ export interface Wanted {
 }
 
 const SIZE = 260;
+/** How much longer each side of a fighting room is for every player after the first. */
+const GROWTH = 0.05;
 const OPPOSITE: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 const WIDTH = { x: 3, y: 4 } as const;
 /** Rock left between any two floors that are not joined: columns, and rows. */
@@ -74,7 +78,11 @@ export class Layout {
   /** Nothing is built south of this, where the wood is. */
   south = SIZE;
 
-  constructor(private readonly dice: Dice) {}
+  private readonly grow: number;
+
+  constructor(private readonly dice: Dice, party = 1) {
+    this.grow = 1 + GROWTH * (Math.max(1, party) - 1);
+  }
 
   private free(x0: number, y0: number, x1: number, y1: number): boolean {
     if (x0 < 0 || y0 < 0 || x1 >= SIZE || y1 >= SIZE) return false;
@@ -122,10 +130,14 @@ export class Layout {
       const side = dice.pick(wanted.sides);
       const axis = side === 'n' || side === 's' ? 'y' : 'x';
       const width = wanted.width ?? WIDTH[axis];
-      const o = outline(dice.pick(plan.shapes), dice.whole(...plan.w), dice.whole(...plan.h), dice);
+      const shape = dice.pick(plan.shapes);
+      const [w, h] = [dice.whole(...plan.w), dice.whole(...plan.h)];
+      const grow = wanted.roomy ? this.grow : 1;
+      const o = outline(shape, Math.round(w * grow), Math.round(h * grow), dice);
       const outs = openings(a.outline, side, width);
       const ins = wanted.at === undefined ? openings(o, OPPOSITE[side], width)
-        : [wanted.at === 'center' ? Math.floor(((axis === 'y' ? o.w : o.h) - width) / 2) : wanted.at];
+        // A doorway given by count keeps its place from the middle when the room has grown.
+        : [wanted.at === 'center' ? Math.floor(((axis === 'y' ? o.w : o.h) - width) / 2) : wanted.at + Math.floor((axis === 'y' ? o.w - w : o.h - h) / 2)];
       if (!outs.length || !ins.length) continue;
       const [out, into] = [dice.pick(outs), dice.pick(ins)];
       const long = dice.whole(...wanted.length);

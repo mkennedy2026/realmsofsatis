@@ -44,6 +44,8 @@ export class OnlineSession implements Session {
   /** False if this seat was taken back up in a run it had already set out on. */
   fresh = true;
   level = 1;
+  /** How many the dungeon was laid out for. */
+  private laidFor = 1;
   /** A new dungeon, or the same one seen for the first time. */
   onWorld: (started: boolean, fresh: boolean, deeper?: boolean) => void = () => {};
   onParty: () => void = () => {};
@@ -106,10 +108,11 @@ export class OnlineSession implements Session {
       this.started = message.started;
       this.onParty();
     } else if (message.t === 'world') {
-      const { seed, level, difficulty, state } = message;
-      if (!this.sim || seed !== this.seed || difficulty !== this.sim.state.difficulty || level !== this.level) {
+      const { seed, level, party, difficulty, state } = message;
+      if (!this.sim || seed !== this.seed || difficulty !== this.sim.state.difficulty || level !== this.level || party !== this.laidFor) {
         const { build } = LEVELS[level - 1];
-        this.sim = new Simulation(build!(seed), 1, difficulty, level);
+        this.sim = new Simulation(build!(seed, party), 1, difficulty, level);
+        this.laidFor = party;
       }
       this.seed = seed;
       this.fresh = message.fresh;

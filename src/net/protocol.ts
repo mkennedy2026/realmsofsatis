@@ -68,7 +68,7 @@ export type ToPlayer =
   | { t: 'welcome'; id: PlayerId; host: boolean }
   | { t: 'refused'; why: 'full' | 'version' }
   /** A dungeon to stand in, and everything in it. */
-  | { t: 'world'; seed: number; level: number; difficulty: DifficultyId; started: boolean; fresh: boolean; deeper?: boolean; state: WorldState }
+  | { t: 'world'; seed: number; level: number; party: number; difficulty: DifficultyId; started: boolean; fresh: boolean; deeper?: boolean; state: WorldState }
   /** The parts of the state that have changed, what happened, and the last input of each player that has been acted on. */
   | { t: 'state'; change: Partial<WorldState>; players: Patch; enemies: Patch; events: SimEvent[]; acks: Record<PlayerId, number> }
   | { t: 'party'; members: Member[]; started: boolean };

@@ -16,7 +16,7 @@ it.each([2, 5])('keeps the way in to the king open for a party of %i until all o
   sends.forEach((send, i) => room.receive(send, { t: 'hello', version: 'v', token: `g${i}`, hostKey: i ? undefined : 'key', classId: 'knight' }));
   room.receive(sends[0], { t: 'start', difficulty: 'knight' });
   const s = room.state;
-  const gate = LEVELS[1].build!(4242).barriers.find(b => b.kind === 'gate')!;
+  const gate = LEVELS[1].build!(4242, size).barriers.find(b => b.kind === 'gate')!;
   const hallId = s.enemies.find(e => e.type === 'kingdong')!.roomId;
   s.fragments = FRAGMENTS;
   Object.assign(s.players[0], { x: (gate.x0 + gate.x1 + 1) / 2, y: gate.y1 + 1.2 });

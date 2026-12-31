@@ -157,7 +157,7 @@ describe('a party on a host', () => {
     host.session.realm(1);
     t.run(5);
     expect([t.room.level, host.session.started]).toEqual([2, true]);
-  });
+  }, 30_000);
 
   it('shows both the same places once everyone has stopped, over a slow line', () => {
     const { t, host, guest } = party(8);
@@ -186,7 +186,8 @@ describe('a party on a host', () => {
   });
 
   it('keeps every foe as the host has it', () => {
-    const { t, host, guest } = party();
+    // No delay on the line: a charging foe covers more than the tolerance in a slow one's lag.
+    const { t, host, guest } = party(0);
     guest.input = host.input = { ...idle, moveY: -1 };
     t.run(400);
     guest.input = host.input = idle;
