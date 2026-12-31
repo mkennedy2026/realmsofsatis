@@ -45,7 +45,7 @@ export class OnlineSession implements Session {
   fresh = true;
   level = 1;
   /** A new dungeon, or the same one seen for the first time. */
-  onWorld: (started: boolean, fresh: boolean) => void = () => {};
+  onWorld: (started: boolean, fresh: boolean, deeper?: boolean) => void = () => {};
   onParty: () => void = () => {};
   /** The host has said what you have learned. */
   onRecord: (characters: Character[]) => void = () => {};
@@ -126,7 +126,7 @@ export class OnlineSession implements Session {
       const me = this.mine();
       if (me) this.previous = { x: me.x, y: me.y };
       this.off = { x: 0, y: 0 };
-      this.onWorld(message.started, message.fresh);
+      this.onWorld(message.started, message.fresh, message.deeper);
     } else if (message.t === 'state' && this.sim) {
       const was = this.mine();
       Object.assign(this.sim.state, structuredClone(message.change));
@@ -274,6 +274,11 @@ export class OnlineSession implements Session {
 
   stop(): void {
     this.line.send({ t: 'stop' });
+  }
+
+  /** The host leads the party on from a level it has won. */
+  descend(): void {
+    this.line.send({ t: 'descend' });
   }
 
   /** The host takes the party to another level; the word comes back as a new world. */

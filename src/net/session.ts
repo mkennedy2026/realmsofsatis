@@ -6,7 +6,7 @@
  */
 import type { CollisionMap } from '../sim/collision';
 import type { DifficultyId } from '../sim/data/difficulty';
-import { LEVELS } from '../sim/dungeon/levels';
+import { LEVELS, deeperThan } from '../sim/dungeon/levels';
 import type { Dungeon } from '../sim/dungeon/types';
 import type { Vec } from '../sim/math';
 import type { Actor, Bolt, ClassId, Gear, PlayerId, PlayerInput, SimEvent, WorldState } from '../sim/types';
@@ -51,7 +51,7 @@ export class LocalSession implements Session {
   private readonly previous = new Map<number, Vec>();
 
   constructor(
-    readonly level = 1,
+    public level = 1,
     classId: ClassId = 'knight',
     brought?: Partial<Gear>,
     unlocked?: Unlocked,
@@ -69,6 +69,20 @@ export class LocalSession implements Session {
 
   get state(): WorldState {
     return this.sim.state;
+  }
+
+  /** On from a level that has been won to the one below it, as the same hero. */
+  descend(): boolean {
+    const next = deeperThan(this.level);
+    if (!next || this.state.phase !== 'victory') return false;
+    const old = this.state.players[0];
+    const { difficulty, stones } = this.state;
+    this.level = next;
+    this.trodden = true;
+    this.restart(difficulty, old.classId);
+    this.sim.carryOver(old);
+    this.state.stones = stones;
+    return true;
   }
 
   restart(difficulty: DifficultyId, classId: ClassId, brought?: Partial<Gear>, unlocked?: Unlocked): void {

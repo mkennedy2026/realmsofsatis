@@ -194,6 +194,7 @@ export class Hud {
     this.menu = new Menu({
       play: () => void this.play(),
       again: () => void this.play(),
+      descend: () => void this.world.descend(),
       picked: () => void (this.screen === 'camp' ? this.refit() : this.showClass()),
       bought: () => this.world.audio.play('coins'),
       train: (order) => {

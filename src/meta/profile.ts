@@ -196,6 +196,19 @@ export function finish(p: Profile, coins: number, won: boolean, xp = 0): { purse
   return { purse, triumph };
 }
 
+/**
+ * A level won with another below it. What was learned is put down and the win is paid for; the purse stays
+ * with the run, to be spent or brought home later.
+ */
+export function cleared(p: Profile, coins: number, xp = 0): number {
+  carry(p, coins, xp);
+  remember(p);
+  if (p.run) p.run.xp = 0;
+  p.coins += TRIUMPH;
+  p.earned += TRIUMPH;
+  return TRIUMPH;
+}
+
 /** The old camp cannot store items while its interface is being retired. */
 export function keep(_p: Profile, _item: Item | null): void {}
 

@@ -46,7 +46,9 @@ export type ToHost =
   | { t: 'start'; difficulty: DifficultyId }
   | { t: 'stop' }
   /** The host's alone, and only between runs: which level the party goes down to. */
-  | { t: 'realm'; level: number };
+  | { t: 'realm'; level: number }
+  /** The host's alone, once a level is won: everyone goes down to the next, as they are. */
+  | { t: 'descend' };
 
 export interface Member {
   id: PlayerId;
@@ -66,7 +68,7 @@ export type ToPlayer =
   | { t: 'welcome'; id: PlayerId; host: boolean }
   | { t: 'refused'; why: 'full' | 'version' }
   /** A dungeon to stand in, and everything in it. */
-  | { t: 'world'; seed: number; level: number; difficulty: DifficultyId; started: boolean; fresh: boolean; state: WorldState }
+  | { t: 'world'; seed: number; level: number; difficulty: DifficultyId; started: boolean; fresh: boolean; deeper?: boolean; state: WorldState }
   /** The parts of the state that have changed, what happened, and the last input of each player that has been acted on. */
   | { t: 'state'; change: Partial<WorldState>; players: Patch; enemies: Patch; events: SimEvent[]; acks: Record<PlayerId, number> }
   | { t: 'party'; members: Member[]; started: boolean };

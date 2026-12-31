@@ -8,7 +8,7 @@ import { DIFFICULTIES, type DifficultyId } from '../../sim/data/difficulty';
 import { SKILLS } from '../../sim/data/skills';
 import { NOTES, type NoteId } from '../../sim/data/notes';
 import type { Standing } from '../../sim/data/xp';
-import { LEVELS } from '../../sim/dungeon/levels';
+import { LEVELS, deeperThan } from '../../sim/dungeon/levels';
 import { ACTIONS, ACTION_NAMES, DEFAULT_BINDINGS, bind, copyBindings, hint, keyName, refused, type ActionId } from '../input/bindings';
 import { isTouchDevice } from '../input/controls';
 import { MenuPad, standardPad } from '../input/menuPad';
@@ -48,6 +48,8 @@ export interface MenuActions extends GearActions {
   bought(): void;
   resume(): void;
   again(): void;
+  /** On from a level won to the one below it. */
+  descend(): void;
   leave(): void;
   volume(v: number): void;
   music(v: number): void;
@@ -383,14 +385,19 @@ export class Menu {
       const { found, all } = this.rooms;
       page.append(el('p', {}, `Rooms found: ${found} of ${all}.${this.writings ? ` Writings found: ${this.read.length} of ${this.writings}.` : ''}`));
       const next = LEVELS[this.level.number];
+      const deeper = won && deeperThan(this.level.number) !== undefined;
       if (won && next && !next.build) page.append(el('p', { class: 'next' }, `The stair goes down to level ${next.number}, which is still being dug.`));
       if (this.home) {
         const { purse, triumph, learned } = this.home;
         page.append(learnedPage(CLASSES[this.me?.classId ?? settings.classId].name, learned));
-        page.append(el('p', { class: 'purse' }, `You brought home ${coins(purse)}${triumph ? `, and ${triumph} more for the win` : ''}. You have ${coins(progress.coins)}.`));
+        page.append(el('p', { class: 'purse' }, deeper
+          ? `Your powers, gear and ${coins(purse)} go down with you. ${triumph} coins for the win are yours already.`
+          : `You brought home ${coins(purse)}${triumph ? `, and ${triumph} more for the win` : ''}. You have ${coins(progress.coins)}.`));
       }
-      if (!this.party || this.party.host) item(won ? 'Play again' : 'Try again', this.on.again, true);
-      else page.append(el('p', {}, 'The host can begin another run.'));
+      if (!this.party || this.party.host) {
+        if (deeper) item(`Go down to ${next.name}`, this.on.descend, true);
+        item(won ? 'Play again from the start' : 'Try again', this.on.again, !deeper);
+      } else page.append(el('p', {}, deeper ? `The host can lead the way down to ${next.name}.` : 'The host can begin another run.'));
       const free = pointsLeft(this.me?.classId ?? settings.classId);
       if (free) item(`Spend skill points (${free})`, () => this.toSkills(this.me?.classId));
       item('Spend coins at the camp', () => this.go('camp'));
@@ -703,7 +710,11 @@ export class Menu {
     } else if ((this.screen === 'note' || this.screen === 'tablet') && settings.bindings.use.includes(e.code)) {
       if (e.repeat) return;
       this.on.resume(); // the key that picked it up puts it away
-    } else if (e.code === 'KeyR' && this.page === 'main' && (this.screen === 'pause' || this.screen === 'victory' || this.screen === 'defeat')) this.on.again();
+    } else if (e.code === 'KeyR' && this.page === 'main' && (this.screen === 'pause' || this.screen === 'victory' || this.screen === 'defeat')) {
+      // With a way down on offer, R takes it: it must not throw the run away.
+      if (this.screen === 'victory' && deeperThan(this.level.number)) this.on.descend();
+      else this.on.again();
+    }
     else if (this.screen === 'boon' && e.code === 'KeyR' && this.rerolls) this.on.choose(3);
     else if (this.screen === 'boon' && /^(Digit|Numpad)[1-3]$/.test(e.code) && this.offer[Number(e.code.slice(-1)) - 1]) this.on.choose(Number(e.code.slice(-1)) - 1);
     else if (/^Arrow/.test(e.code) && !(slider && /Left|Right/.test(e.code))) {

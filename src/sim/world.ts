@@ -326,6 +326,20 @@ export class Simulation {
     return now;
   }
 
+  /**
+   * Someone coming down from the level above, standing where addPlayer put them. They keep what the run gave
+   * them and arrive whole, fallen or not.
+   */
+  carryOver(old: PlayerState): PlayerState {
+    const at = this.state.players.find((p) => p.playerId === old.playerId);
+    if (!at) throw new Error(`Player ${old.playerId} is not here`);
+    const { classId, gear, worn, look, skills, ability, perks, known, boons, offer, owed, coins, curse, toll, rerolls, tally, radius, maxHp, maxStamina, flaskCap, parryEase } = structuredClone(old);
+    return Object.assign(at, {
+      classId, gear, worn, look, skills, ability, perks, known, boons, offer, owed, coins, curse, toll, rerolls, tally, radius, maxHp, maxStamina, flaskCap, parryEase,
+      hp: maxHp, stamina: maxStamina, flasks: Math.min(flaskCap, Math.max(old.flasks, at.flasks)),
+    });
+  }
+
   removePlayer(playerId: PlayerId): void {
     this.state.players = this.state.players.filter((p) => p.playerId !== playerId);
   }

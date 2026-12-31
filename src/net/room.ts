@@ -7,7 +7,7 @@ import { boonsOf, count, fitted, fresh, gearFor, perksOf, type Profile } from '.
 import { DIFFICULTIES, type DifficultyId } from '../sim/data/difficulty';
 import { CLASS_IDS } from '../sim/data/classes';
 import { standing } from '../sim/data/xp';
-import { LEVELS } from '../sim/dungeon/levels';
+import { LEVELS, deeperThan } from '../sim/dungeon/levels';
 import type { Dungeon } from '../sim/dungeon/types';
 import { cleanInput } from '../sim/input';
 import { begun } from '../sim/things';
@@ -44,6 +44,8 @@ interface Seat {
   /** The hero who stands in the dungeon, and is paid for what is done there. */
   who: string;
   worn?: RunWear;
+  /** Came down from the level above, so what they are is not to be rebuilt from their record. */
+  carried?: boolean;
   /** Has pressed the way in, so who they are is settled for this run. */
   entered: boolean;
   /** How much experience the run had given when they went in, and when they were last paid. */
@@ -131,6 +133,8 @@ export class Room {
   private readonly told = { players: new Told(), enemies: new Told() };
   private ticks = 0;
   private joined = 0;
+  /** The level the run set out from, which is where the next one begins. */
+  private first = 1;
 
   constructor(
     private readonly version: string,
@@ -139,6 +143,7 @@ export class Room {
     public level = 1,
     private readonly book: Book = NO_BOOK,
   ) {
+    this.first = level;
     this.build(false);
   }
 
@@ -164,6 +169,7 @@ export class Room {
       const { brought, unlocked } = this.kit(seat);
       this.sim.addPlayer(seat.id, seat.loadout.classId, brought, unlocked);
       seat.entered = started;
+      seat.carried = false;
       seat.since = seat.counted = 0;
       seat.queue.length = 0;
       seat.last = null;
@@ -227,7 +233,7 @@ export class Room {
 
   /** Who someone is can be changed until they have gone in. */
   private settled(seat: Seat): boolean {
-    return seat.entered && (begun(this.sim.state) || this.sim.state.xp > seat.since);
+    return seat.entered && (!!seat.carried || begun(this.sim.state) || this.sim.state.xp > seat.since);
   }
 
   /** What they have learned can be changed then as well, and once the run is over, for the next one. */
@@ -241,8 +247,46 @@ export class Room {
     this.sim.replacePlayer(seat.id, seat.loadout.classId, brought, unlocked);
   }
 
-  private world(seat: Seat, fresh: boolean): void {
-    seat.send({ t: 'world', seed: this.built.seed, level: this.level, difficulty: this.difficulty, started: this.started, fresh, state: this.sim.state });
+  /** Down to the next level with everyone as they are, those who have dropped out included. */
+  private descend(level: number): void {
+    this.pay();
+    const { players, stones } = this.sim.state;
+    const old = new Map(players.map((p) => [p.playerId, p]));
+    const inside = new Set([...this.seats.values()].filter((s) => s.entered).map((s) => s.id));
+    const away = [...this.gone];
+    this.level = level;
+    // Not build(): its opening payment is of the level being left, which has been made.
+    this.built = LEVELS[level - 1].build!(this.seed());
+    this.sim = new Simulation(this.built, this.seed(), this.difficulty, level);
+    this.gone.clear();
+    for (const [token, left] of away) {
+      this.sim.addPlayer(left.player.playerId, left.player.classId);
+      this.gone.set(token, { ...left, player: this.sim.carryOver(left.player), since: -(left.counted - left.since), counted: 0 });
+      this.sim.removePlayer(left.player.playerId);
+    }
+    for (const seat of this.seats.values()) {
+      const before = inside.has(seat.id) ? old.get(seat.id) : undefined;
+      const { brought, unlocked } = this.kit(seat);
+      this.sim.addPlayer(seat.id, before?.classId ?? seat.loadout.classId, brought, unlocked);
+      if (before) this.sim.carryOver(before);
+      seat.entered = true;
+      seat.carried = !!before;
+      seat.since = seat.counted = 0;
+      seat.queue.length = 0;
+      seat.last = null;
+    }
+    this.sim.state.stones = stones;
+    this.pending = [];
+    this.forget();
+    this.count();
+    for (const seat of this.seats.values()) {
+      this.world(seat, !seat.carried, seat.carried);
+      this.record(seat);
+    }
+  }
+
+  private world(seat: Seat, fresh: boolean, deeper?: boolean): void {
+    seat.send({ t: 'world', seed: this.built.seed, level: this.level, difficulty: this.difficulty, started: this.started, fresh, deeper, state: this.sim.state });
   }
 
   private party(): void {
@@ -326,16 +370,25 @@ export class Room {
     } else if (message.t === 'start') {
       if (!seat.host || !Object.hasOwn(DIFFICULTIES, message.difficulty)) return;
       this.difficulty = message.difficulty;
-      this.build(true);
+      const elsewhere = this.level !== this.first;
+      this.level = this.first;
+      this.build(true, elsewhere);
       this.party();
     } else if (message.t === 'realm') {
       if (!seat.host || this.started || message.level === this.level || !LEVELS.some((l) => l.build && l.number === message.level)) return;
-      this.level = message.level;
+      this.level = this.first = message.level;
       this.build(false, true);
+      this.party();
+    } else if (message.t === 'descend') {
+      const next = deeperThan(this.level);
+      if (!seat.host || !this.started || !next || this.sim.state.phase !== 'victory') return;
+      this.descend(next);
       this.party();
     } else if (message.t === 'stop') {
       if (!seat.host || !this.started) return;
-      this.build(false);
+      const elsewhere = this.level !== this.first;
+      this.level = this.first;
+      this.build(false, elsewhere);
       this.party();
     }
   }
@@ -380,7 +433,11 @@ export class Room {
     if (me && this.started && seat.entered) this.gone.set(seat.token, { player: me, who: seat.who, worn: seat.worn, since: seat.since, counted: seat.counted });
     this.sim.removePlayer(seat.id);
     // With nobody left, the next to arrive finds it as new.
-    if (!this.seats.size) this.build(false);
+    if (!this.seats.size) {
+      const elsewhere = this.level !== this.first;
+      this.level = this.first;
+      this.build(false, elsewhere);
+    }
     else this.party();
   }
 

@@ -21,3 +21,6 @@ export const LEVELS: LevelDef[] = [
   { number: 4, name: 'Level 4', build: null },
   { number: 5, name: 'Level 5', build: null },
 ];
+
+/** Where a party that has won a level may go on to, if anywhere. */
+export const deeperThan = (level: number): number | undefined => (LEVELS[level]?.build ? level + 1 : undefined);

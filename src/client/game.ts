@@ -1,7 +1,7 @@
 /** Runs the game a Session describes: feeds it the local player's input, and hands what comes of it to the eye and the ear. */
-import { playableRealm } from '../sim/dungeon/levels';
+import { deeperThan, playableRealm } from '../sim/dungeon/levels';
 import { xpOf } from '../meta/characters';
-import { carry, finish, settle } from '../meta/profile';
+import { carry, cleared, finish, settle } from '../meta/profile';
 import type { OnlineSession } from '../net/online';
 import { LocalSession, type Session } from '../net/session';
 import { RISE_TIME } from '../sim/ai';
@@ -55,6 +55,8 @@ export class Game {
   private out = false;
   /** What whoever is playing had learned before this run. */
   private knew = 0;
+  /** The level this run set out from. */
+  private first = 1;
   private readonly hud: Hud;
   /** Worlds from the host are put up one at a time. */
   private arriving: Promise<void> = Promise.resolve();
@@ -70,6 +72,7 @@ export class Game {
     readonly online?: OnlineSession,
   ) {
     this.session = online ?? new LocalSession(playableRealm(new URLSearchParams(location.search).get('realm')), settings.classId, startingGear(settings.classId), localKit());
+    this.first = this.session.level;
     this.audio = new Sound(this.session.dungeon);
     this.view.onWarn = (id, on, where) => this.audio.warn(id, on, where);
     this.controls = new Controls(over, () => this.unit(), () => this.density);
@@ -95,8 +98,8 @@ export class Game {
     await this.enter();
     this.hud.open();
     if (this.online) {
-      this.online.onWorld = (started, fresh) => {
-        this.arriving = this.arriving.then(() => this.arrive(started, fresh));
+      this.online.onWorld = (started, fresh, deeper) => {
+        this.arriving = this.arriving.then(() => this.arrive(started, fresh, deeper));
       };
       this.online.onParty = () => this.hud.party();
       this.hud.party();
@@ -115,13 +118,14 @@ export class Game {
   }
 
   /** The host has put up a new world: a run is beginning, or has been called off. */
-  private async arrive(started: boolean, fresh: boolean): Promise<void> {
+  private async arrive(started: boolean, fresh: boolean, deeper = false): Promise<void> {
     this.paused = false;
-    if (fresh) this.mouseLook?.reset();
+    if (fresh || deeper) this.mouseLook?.reset();
     await this.enter();
     this.home = null;
     if (started) {
-      if (fresh) this.setOut();
+      if (deeper) this.goOn();
+      else if (fresh) this.setOut();
       this.hud.begin();
     } else {
       if (this.out) change(settle);
@@ -129,6 +133,36 @@ export class Game {
       this.started = false;
       this.hud.title();
     }
+  }
+
+  /** Down the stair as they were: the run and its purse go on, with nothing set out afresh. */
+  private goOn(): void {
+    this.started = true;
+    this.out = true;
+    this.controls.swallow();
+  }
+
+  /** Whether the level just won has another below it. */
+  get deeper(): number | undefined {
+    return this.session.state.phase === 'victory' ? deeperThan(this.session.level) : undefined;
+  }
+
+  /** The party's host, or a player on their own, leads the way down. */
+  async descend(): Promise<void> {
+    this.audio.unlock();
+    if (this.online) {
+      if (this.online.host && this.deeper) this.online.descend();
+      return;
+    }
+    if (this.busy || !(this.session instanceof LocalSession) || !this.session.descend()) return;
+    this.busy = true;
+    this.home = null;
+    this.paused = false;
+    this.knew = xpOf(progress.characters, who());
+    this.mouseLook?.reset();
+    await this.enter();
+    this.goOn();
+    this.hud.begin();
   }
 
   private setOut(): void {
@@ -288,6 +322,7 @@ export class Game {
     if (this.online) return this.online.realm(level);
     if (this.busy || this.started || level === this.session.level || playableRealm(String(level)) !== level) return;
     this.session = new LocalSession(level, settings.classId, startingGear(settings.classId), localKit());
+    this.first = level;
     this.mouseLook?.reset();
     await this.enter();
     const url = new URL(location.href);
@@ -339,6 +374,8 @@ export class Game {
   }
 
   private async begin(gear: Gear): Promise<void> {
+    // A run that has gone below starts again from the top.
+    if (this.session.level !== this.first) this.session = new LocalSession(this.first, settings.classId, gear, localKit());
     this.paused = false;
     this.mouseLook?.reset();
     this.knew = xpOf(progress.characters, who());
@@ -471,7 +508,12 @@ export class Game {
     }
     // Noted at every room, so that a page that closes loses very little.
     if (ev.type === 'coins' || ev.type === 'bought' || ev.type === 'roomEntered' || ev.type === 'roomCleared' || ev.type === 'solved' || ev.type === 'xp') change((p) => carry(p, me.coins, this.learned()));
-    else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
+    else if (ev.type === 'victory' && this.out && deeperThan(this.session.level)) {
+      // Still out: the purse is brought home when the run ends.
+      const learned = this.lesson();
+      const triumph = change((p) => cleared(p, me.coins, this.learned()));
+      this.home = { purse: me.coins, triumph, learned };
+    } else if ((ev.type === 'victory' || ev.type === 'defeat') && this.out) {
       this.out = false;
       const learned = this.lesson();
       const came = change((p) => finish(p, me.coins, ev.type === 'victory', this.learned()));
