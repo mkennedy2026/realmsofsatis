@@ -139,6 +139,12 @@ function wound(target: Entity, amount: number, sourceId: number, dir: number, ar
     return;
   }
   target.hp = Math.max(0, target.hp - damage);
+  if (target.kind === 'enemy' && target.owner === undefined && target.hp > 0 && target.intro <= 0 && sourceId >= 0) {
+    const threat = target.threat ??= [];
+    const entry = threat.find((t) => t.by === sourceId);
+    if (entry) entry.score += damage;
+    else threat.push({ by: sourceId, score: damage });
+  }
   events.push({ type: 'hit', targetId: target.id, sourceId, damage, x: target.x, y: target.y, dir, armored, ...more });
   if (target.hp > 0) return;
   setAction(target, 'dead');

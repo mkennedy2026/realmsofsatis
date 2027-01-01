@@ -105,7 +105,10 @@ export function runPassives(ctx: PowerContext): void {
       if (!p || !foe || (ev.how !== 'strike' && ev.how !== 'heavy' && ev.how !== 'skill')) continue;
       if (ev.how === 'heavy') caught.set(p, (caught.get(p) ?? 0) + 1);
       if (!there(foe)) continue;
-      if (knows(p, 'k_challenge')) foe.targetId = p.id;
+      if (knows(p, 'k_challenge')) {
+        foe.targetId = p.id;
+        foe.retargetIn = 1.1;
+      }
       if (ev.how === 'heavy' && knows(p, 'w_weak')) foe.weak = 5;
       if (ev.how === 'heavy' && knows(p, 'w_terror') && !ENEMIES[foe.type].boss && foe.intro <= 0 && foe.action !== 'roar') {
         foe.weak = Math.max(foe.weak, 2.5);

@@ -256,6 +256,10 @@ export interface EnemyState extends Actor {
   homeY: number;
   mode: AiMode;
   targetId: number | null;
+  /** Recent damage threat by attacker, decaying in real simulation time. */
+  threat?: { by: number; score: number }[];
+  /** Seconds before another voluntary target switch. */
+  retargetIn?: number;
   /** Seconds left in the current AI decision. */
   think: number;
   /** Seconds before it may attack again. */

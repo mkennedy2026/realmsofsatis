@@ -94,6 +94,29 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): Prey | null {
   return best;
 }
 
+/** Recent damage can win attention; the lead must be clear and the next move uncommitted. */
+function reconsider(e: EnemyState, target: Prey, def: EnemyDef, ctx: AiContext): Prey {
+  if (!e.threat || e.retargetIn || ctx.state.players.length < 2 || (e.action !== 'idle' && e.action !== 'move')) return target;
+  if (ctx.state.servants.some((s) => s.id === target.id && s.decoyLeft !== undefined)) return target;
+  const current = e.threat.find((t) => t.by === target.id)?.score ?? 0;
+  let threshold = 8 + current * 1.25;
+  let best = target;
+  const hall = def.boss ? ctx.map.dungeon.rooms[e.roomId] : ctx.bounds;
+  for (const p of preyFor(e, ctx)) {
+    if (p.id === target.id || p.action === 'dead') continue;
+    const score = e.threat.find((t) => t.by === p.id)?.score ?? 0;
+    if (score <= threshold || (hall && !inRoom(hall, p.x, p.y)) || !ctx.map.lineOfSight(e.x, e.y, p.x, p.y)) continue;
+    best = p;
+    threshold = score;
+  }
+  if (best !== target) {
+    e.targetId = best.id;
+    e.unseen = 0;
+    e.retargetIn = 1.1;
+  }
+  return best;
+}
+
 export function updateEnemy(e: EnemyState, given: AiContext): void {
   const def = ENEMIES[e.type];
   // Time itself goes slower for the chilled, so that steps, swings and pauses all drag alike.
@@ -110,6 +133,13 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
   const { dt } = ctx;
   e.actionTime += dt;
   if (e.action === 'dead') return;
+  if (e.retargetIn) e.retargetIn = Math.max(0, e.retargetIn - given.dt);
+  if (e.threat) {
+    const decay = 0.5 ** (given.dt / 1.75);
+    for (const entry of e.threat) entry.score *= decay;
+    e.threat = e.threat.filter((entry) => entry.score >= 1);
+    if (!e.threat.length) delete e.threat;
+  }
   // Dread is stronger than any ceremony, for those it can touch.
   if (e.intro > 0 && e.dread <= 0) return;
   if (e.action === 'sunk') return lieInWait(e, ctx);
@@ -159,7 +189,7 @@ export function updateEnemy(e: EnemyState, given: AiContext): void {
     // Struck out of nowhere.
     alert(e, target, ctx);
     shout(e, target, ctx);
-  }
+  } else if (e.intro <= 0) target = reconsider(e, target, def, ctx);
 
   if (!target) return goHome(e, def, ctx);
   if (def.style === 'boss' || def.style === 'captain' || def.style === 'caller' || def.style === 'delver' || def.style === 'king') return holdHall(e, target as PlayerState, def, ctx);

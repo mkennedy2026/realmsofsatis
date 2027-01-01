@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.2 (2027-01-01)
+
+- In co-op, enemies and bosses can turn on a different player who is dealing more recent damage. They finish their current attack before changing targets.
+
 ## 1.25.1 (2026-12-31)
 
 - The archer's shot is redrawn: side on, bow arm straight at the target, string drawn to the chin with the elbow back.

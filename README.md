@@ -16,7 +16,7 @@ Heads adapt [Infinite, 3D Head Scan by Lee Perry-Smith](https://www.tripleganger
 
 A roster holds persistent characters, each with a class, appearance, experience and progression.
 Choose one hero for a run; class-specific tier choices and equipped abilities shape its build.
-In hosted play, hero progress and loadouts are saved by hero identity.
+In hosted play, hero progress and loadouts are saved by hero identity. In co-op combat, enemies and bosses can switch to a different player who is dealing more recent damage, so the first player to draw their attention won't necessarily keep it.
 
 ## Play
 
