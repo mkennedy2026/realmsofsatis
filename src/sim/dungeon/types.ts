@@ -100,7 +100,9 @@ export type ThingKind =
   // puzzle pieces
   | 'lamp' | 'plate' | 'block' | 'bell' | 'candle' | 'hearth' | 'mirror' | 'lens' | 'eye' | 'lever'
   | 'statue' | 'slab' | 'flag' | 'ossuary' | 'skull' | 'wisp' | 'scrap'
-  | 'revival';
+  | 'revival'
+  // a fighting room's gathering stone in a party: held together to bring its bars down (not the revival stone)
+  | 'gatherstone';
 
 export interface ThingSpot {
   kind: ThingKind;

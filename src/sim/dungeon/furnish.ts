@@ -2,7 +2,7 @@
 import type { DifficultyId } from '../data/difficulty';
 import type { Dungeon } from './types';
 
-const LEVEL: Record<DifficultyId, 0 | 1 | 2> = { squire: 0, knight: 1, lord: 2 };
+const LEVEL: Record<DifficultyId, 0 | 1 | 2> = { page: 0, squire: 0, knight: 1, lord: 2 };
 
 /**
  * The map itself is shared: only what stands in the puzzle rooms, and what is asked of you

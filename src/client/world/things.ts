@@ -5,6 +5,7 @@ import type { CollisionMap } from '../../sim/collision';
 import { type BoonId, GIFT_IDS } from '../../sim/data/boons';
 import { type Dungeon, type PuzzleSpot, inSecret } from '../../sim/dungeon/types';
 import { spikeUp } from '../../sim/puzzles/floors';
+import { GATHER_TIME } from '../../sim/gather';
 import { begun } from '../../sim/things';
 import type { Thing, Ware, WorldState } from '../../sim/types';
 import { FAMILY_COLORS, familiesOf } from '../config';
@@ -135,6 +136,13 @@ export class Pieces {
       case 'relic':
         v.part = this.add(v, 'relics', 'relic', dyed('relics'));
         v.part.scale.setScalar(1.3);
+        break;
+      case 'gatherstone':
+        v.stand = this.stand(v, 'gathering stone pedestal');
+        v.stand.visible = true;
+        v.part = this.add(v, 'relics', 'relic');
+        v.part.name = 'gathering stone';
+        v.part.scale.setScalar(1.25);
         break;
       case 'revival':
         v.part = this.add(v, 'relics', 'relic', dyed('relics'));
@@ -329,6 +337,14 @@ export class Pieces {
         if (!had) this.glow(x, up + 0.3, y, [1, 0.8, 0.45], 1.5, 14 + 6 * breath);
         break;
       }
+      case 'gatherstone': {
+        const progress = Math.min(1, (state.rooms[t.roomId].gather ?? 0) / GATHER_TIME);
+        v.part!.position.y = 0.88 + 0.05 * breath + 0.16 * progress;
+        v.part!.rotation.y = 0.5 * seconds;
+        shadow(0.45);
+        this.glow(x, v.part!.position.y + 0.18, y, [0.48, 0.92, 0.68], 0.85 + 0.6 * progress, 5 + 7 * progress);
+        break;
+      }
       case 'revival': {
         // Cold and pale, so it is not taken for a power.
         v.part!.position.y = 0.34 + Math.sin(seconds * 1.6 + t.id) * 0.05;
@@ -468,7 +484,7 @@ export class Pieces {
         v.part!.rotation.z = Math.sin(v.shake * 40) * 0.05 * v.shake;
         // The one that is not what it seems draws breath: less of it, the harder the game.
         const breathes = !fallen && puzzle && t.mark === puzzle.order[0];
-        const deep = state.difficulty === 'squire' ? 0.022 : state.difficulty === 'knight' ? 0.013 : 0.008;
+        const deep = (state.difficulty === 'page' || state.difficulty === 'squire') ? 0.022 : state.difficulty === 'knight' ? 0.013 : 0.008;
         const air = breathes ? Math.sin(seconds * 2.6) : 0;
         v.part!.scale.y = 1 + deep * air;
         if (shoulder && this.d.realm !== 'depths') v.part!.rotation.x += 2.7 * deep * air;

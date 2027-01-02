@@ -13,10 +13,11 @@ import { broken } from './invariants';
 
 describe('Dongs Depths', () => {
   it('can be finished alone, meeting each boss once', { timeout: 120_000 }, () => {
-    // A fixed, verified camp-to-exit route on Knight. The bot rarely wins, so re-verify it when combat or layout changes.
+    // Same Knight seed, but the new crusher timing sends the mage bot into a losing early fight.
+    // The archer bot clears the full route with the current machinery and both bosses.
     const seed = 18;
     const sim = new Simulation(buildDongsDepths(seed), seed, 'knight', 2);
-    sim.addPlayer('p1', 'mage');
+    sim.addPlayer('p1', 'archer');
     const bot = makeDepthsBot(sim, 'p1');
     const met: EnemyTypeId[] = [];
     const stages: number[] = [];

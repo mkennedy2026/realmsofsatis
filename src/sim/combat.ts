@@ -156,7 +156,7 @@ function wound(target: Entity, amount: number, sourceId: number, dir: number, ar
 function parry(attacker: EnemyState, target: PlayerState, dir: number, heavy: boolean, events: SimEvent[], reel: boolean): void {
   if (reel) {
     attacker.poise = 0;
-    stagger(attacker, ENEMIES[attacker.type].parryStagger);
+    stagger(attacker, ENEMIES[attacker.type].parryStagger, true);
     knock(attacker, dir + Math.PI, 3);
   }
   target.parried = 0.28;

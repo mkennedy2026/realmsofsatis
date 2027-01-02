@@ -62,7 +62,7 @@ export function readSettings(raw: unknown): Settings {
     fov: typeof fov === 'number' && fov >= 0 && fov <= 1 ? fov : 0.5,
     mapSize: typeof mapSize === 'number' && mapSize >= 0 && mapSize <= 1 ? mapSize : 0.4,
     hudSize: typeof hudSize === 'number' && hudSize >= HUD_SIZE.min && hudSize <= HUD_SIZE.max ? hudSize : HUD_SIZE.initial,
-    difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'knight',
+    difficulty: typeof difficulty === 'string' && Object.hasOwn(DIFFICULTIES, difficulty) ? (difficulty as DifficultyId) : 'squire',
     classId: typeof classId === 'string' && Object.hasOwn(CLASSES, classId) ? (classId as ClassId) : 'knight',
     heroId: typeof saved.heroId === 'string' ? saved.heroId.slice(0, 16) : '',
     loadouts: readLoadouts(saved.loadouts),

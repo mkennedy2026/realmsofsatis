@@ -18,7 +18,7 @@ export function strikeStatue(spot: PuzzleSpot, now: PuzzleState, t: Thing, ctx: 
   ctx.state.things = ctx.state.things.filter((o) => o !== t);
   updateOpenings(ctx.state, ctx.map);
   ctx.events.push({ type: 'woke', ...eventOf(t) });
-  ctx.raise?.(ctx.state.difficulty === 'squire' ? 'skeleton' : 'armored', t.x, t.y, spot.roomId);
+  ctx.raise?.((ctx.state.difficulty === 'page' || ctx.state.difficulty === 'squire') ? 'skeleton' : 'armored', t.x, t.y, spot.roomId);
   wrong(spot, t, { ...ctx, disturb: undefined });
 }
 

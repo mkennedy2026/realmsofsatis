@@ -151,7 +151,7 @@ export class DungeonBuilder {
   }
 
   /** A blade swinging east and west along the line at y. */
-  blade(x0: number, x1: number, y: number, phase = 0, period = 2.6): void {
+  blade(x0: number, x1: number, y: number, phase = 0, period = 1.8): void {
     this.d.traps.push({ id: this.d.traps.length, kind: 'blade', x0, y0: y, x1, y1: y, period, phase });
   }
 

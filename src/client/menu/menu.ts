@@ -22,7 +22,7 @@ import { SIGNS, signSvg } from '../signs';
 import type { Member } from '../../net/protocol';
 import { boughtLine, campPage, campState, coins, familyName, gem, isSkilled, learnedPage, pointsLeft, purse, type CampActions, type Tab } from './camp';
 import { el } from './el';
-import { creatorPage, freshDraft, heroSlots, runCharacterPage } from './heroes';
+import { creatorPage, freshDraft, heroSlots, runCharacterPage, type RunSummary } from './heroes';
 import { type GearActions } from './gear';
 import { dressOf, heroStand, syncHeroStand } from './stand';
 
@@ -86,6 +86,8 @@ export class Menu {
   order: number[] = [];
   /** Whoever is playing. */
   me: PlayerState | null = null;
+  /** Read the current host state when opening or refreshing the sheet. */
+  runSnapshot: (() => { hero: PlayerState; stats: RunSummary } | null) | null = null;
   /** For the two endings. */
   home: Homecoming | null = null;
   /** The scroll or note in hand. */
@@ -258,7 +260,10 @@ export class Menu {
     if (this.page === 'controls') return this.controlsPage();
     if (this.page === 'invite') return this.invitePage();
     if (this.page === 'writings') return this.writingsPage();
-    if (this.page === 'run-hero' && this.me) return runCharacterPage(this.me, () => this.go('main'));
+    if (this.page === 'run-hero' && this.me) {
+      const current = this.runSnapshot?.();
+      return runCharacterPage(current?.hero ?? this.me, () => this.go('main'), current?.stats);
+    }
     if (this.page === 'creator') return creatorPage(this.draft, this.said, { redraw: () => this.draw(), make: () => this.make(), back: () => this.go('main') });
     return this.page === 'letter' || this.screen === 'note' ? this.letterPage() : this.mainPage();
   }
@@ -389,7 +394,7 @@ export class Menu {
     if (this.screen === 'pause') {
       page.append(el('h1', {}, this.party ? 'The fight goes on' : 'Paused'), el('p', {}, `${CLASSES[settings.classId].name}. Difficulty: ${DIFFICULTIES[settings.difficulty].name}.`));
       item('Return to the fight', this.on.resume, true);
-      if (this.me) item('Character', () => this.go('run-hero'));
+      if (this.me) item('Run summary', () => this.go('run-hero'));
       if (this.read.length) item(`Writings (${this.read.length} of ${this.writings})`, () => this.go('writings'));
       controls();
       if (!this.party || this.party.host) item('Start again', this.on.again);

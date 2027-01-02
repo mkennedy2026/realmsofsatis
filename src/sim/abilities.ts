@@ -8,8 +8,12 @@ import { kitOf } from './items';
 import { strikeThings, type LootContext } from './loot';
 import { angleDiff, dist } from './math';
 import { chill, ignite, lay, mend, setSnare, type PowerContext } from './powers';
-import { miracleTarget, raiseByPrayer } from './revive';
+import { fallenWithin, raiseByPrayer } from './revive';
 import type { EnemyState, PlayerState } from './types';
+
+/** Of their health, what the fallen get up with from Lay on hands, and with Miracle learned. */
+export const HANDS_RISEN = 0.35;
+export const MIRACLE_RISEN = 0.6;
 
 export interface AbilityContext extends PowerContext {
   loot: LootContext;
@@ -87,10 +91,11 @@ function goOff(p: PlayerState, def: AbilityDef, ctx: AbilityContext): { x: numbe
       p.spans.p_shelter = def.lasts!;
       return here;
     case 'hands': {
-      const fallen = knows(p, 'p_miracle') && miracleTarget(p, state, ctx.map, def.reach);
-      if (fallen) {
-        raiseByPrayer(fallen, 0.35, events);
-        return { x: fallen.x, y: fallen.y, r: 1 };
+      // Every fallen ally in reach gets up at once; Miracle brings them up stronger.
+      const fallen = fallenWithin(p, state, ctx.map, def.reach);
+      if (fallen.length) {
+        for (const o of fallen) raiseByPrayer(o, knows(p, 'p_miracle') ? MIRACLE_RISEN : HANDS_RISEN, events);
+        return fallen.length === 1 ? { x: fallen[0].x, y: fallen[0].y, r: 1 } : here;
       }
       const worst = near(def.reach).reduce((a, o) => (o.hp / o.maxHp < a.hp / a.maxHp ? o : a), p);
       mend(worst, worst.maxHp * def.gives!, events);

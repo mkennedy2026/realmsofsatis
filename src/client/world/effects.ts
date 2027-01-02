@@ -1,8 +1,9 @@
 /** What is seen for a moment when something happens: blood, sparks, dust, rings on the floor, lightning, and flashes of light. */
 import * as THREE from 'three';
-import { attackOf } from '../../sim/combat';
+import { attackOf, hidden } from '../../sim/combat';
 import { CLASSES } from '../../sim/data/classes';
-import type { Element, EnemyTypeId, Entity, SimEvent, WorldState } from '../../sim/types';
+import { BOLT_HIGH, SHOWN } from '../../sim/data/silhouettes';
+import type { Element, EnemyState, EnemyTypeId, Entity, SimEvent, WorldState } from '../../sim/types';
 import { PARTICLES, settings } from '../settings';
 import { SIP } from '../audio/sound';
 import { dropsIn } from './figure';
@@ -22,8 +23,7 @@ const MADE: Record<EnemyTypeId, 'bone' | 'blood' | 'sparks' | 'stones' | 'shards
 };
 /** The colours of a staff's blow: by what it is made of, or by whose it is. */
 const hues = (...hex: number[]): Tone[] => hex.map(tone);
-const MAGIC: Record<Element | 'mage' | 'warlock', Tone[]> = {
-  mage: hues(0x5aaaff, 0xaadcff, 0x466eff),
+const MAGIC: Record<Element | 'warlock', Tone[]> = {
   warlock: hues(0x9650e6, 0xc496ff, 0x5a28aa),
   fire: hues(0xff8c32, 0xffc878, 0xe6501e),
   cold: hues(0x96dcff, 0xe6f8ff, 0x64aadc),
@@ -38,6 +38,7 @@ const CHEST = 1.05;
 const FIRE: Tone = [1, 0.52, 0.2];
 const COLD: Tone = [0.72, 0.86, 0.95];
 const GOLD: Tone = [0.95, 0.78, 0.46];
+const BOW_GLINT = hues(0xfff5d7, 0xffe8af);
 const STONE: Tone = [0.72, 0.65, 0.54];
 
 /** A light in the world: its colour, how many watts of it, and how far it carries. */
@@ -85,6 +86,9 @@ export class Effects {
   private later: { left: number; run: () => void }[] = [];
   /** Players whose hammer-blow has landed and not yet been taken back. */
   private readonly smitten = new Set<number>();
+  /** Short particle cooldowns driven by visible enemies' authoritative status timers. */
+  private readonly smoulder = new Map<number, number>();
+  private readonly frost = new Map<number, number>();
 
   constructor(
     scene: THREE.Scene,
@@ -122,9 +126,10 @@ export class Effects {
     if (!this.wet({ x, y })) this.stains.add('blood', x, y, dir + (Math.random() - 0.5) * 0.5, size, alpha);
   }
 
-  /** A paladin's heavy blow shakes the floor whether or not anyone is under it. Called once a frame for each player. */
+  /** Physical cues driven by the actor rather than a one-shot event. */
   watch(e: Entity): void {
-    if (e.kind !== 'player') return;
+    if (e.kind === 'enemy') return this.watchElements(e);
+    // A paladin's heavy blow shakes the floor whether or not anyone is under it.
     const def = attackOf(e);
     if (e.action !== 'attack' || def.shape !== 'slam' || e.actionTime < def.windup) return void this.smitten.delete(e.id);
     if (this.smitten.has(e.id)) return;
@@ -143,9 +148,14 @@ export class Effects {
       case 'hit': {
         const target = find(ev.targetId);
         const source = state.players.find((p) => p.id === ev.sourceId);
-        const caster = source?.classId === 'mage' || source?.classId === 'warlock' ? source.classId : null;
-        if (caster && target?.kind === 'enemy' && (ev.how === 'strike' || ev.how === 'heavy')) {
-          const colours = MAGIC[ev.element ?? caster];
+        const weaponHit = ev.how === 'strike' || ev.how === 'heavy';
+        if (target?.kind === 'enemy') {
+          // Ember projectiles and their blasts report the Mage's weapon hit, not an element tag.
+          const element = ev.element ?? (source?.classId === 'mage' && weaponHit ? 'fire' : undefined);
+          if (element === 'cold' || (element === 'fire' && ev.how !== 'power')) return this.elementImpact(ev, target, element);
+        }
+        if (source?.classId === 'warlock' && target?.kind === 'enemy' && weaponHit) {
+          const colours = MAGIC[ev.element ?? 'warlock'];
           this.spray('nova', 1, ev.x, CHEST, ev.y, undefined, colours);
           return this.spray('arcane', 20, ev.x, CHEST, ev.y, undefined, colours);
         }
@@ -224,14 +234,21 @@ export class Effects {
       case 'raised':
         specks.burst('motes', 40, ev.x, 0.7, ev.y, undefined, 1.6);
         return this.halo(ev.x, 0.8, ev.y, 1.2, GOLD);
-      case 'shot':
+      case 'shot': {
         if (ev.kind === 'hex') return this.flash(ev.x, 1.2, ev.y, SHADOW, ev.heavy ? 130 : 55, 5, 0.2);
         if (ev.kind === 'ember') {
           const [x, y] = [ev.x + Math.cos(ev.dir) * 0.75, ev.y + Math.sin(ev.dir) * 0.75];
           specks.burst('blaze', ev.heavy ? 14 : 5, x, 1.15, y);
           this.flash(x, 1.2, y, FIRE, ev.heavy ? 160 : 70, 5, 0.18);
         }
+        if (ev.kind === 'arrow' && ev.heavy) {
+          const x = ev.x + Math.cos(ev.dir) * 0.55;
+          const y = ev.y + Math.sin(ev.dir) * 0.55;
+          this.spray('steel', 14, x, BOLT_HIGH, y, ev.dir + Math.PI, BOW_GLINT);
+          this.spray('puff', 5, x, BOLT_HIGH, y, ev.dir + Math.PI);
+        }
         return;
+      }
       case 'swing': {
         const who = ev.weapon === 'kick' && find(ev.actorId);
         if (who) specks.burst('dust', 5, who.x, 0.08, who.y);
@@ -392,6 +409,8 @@ export class Effects {
       case 'exitOpened':
         specks.burst('fog', 26, ev.x, 0.5, ev.y, undefined, 2.5);
         return this.wave(ev.x, ev.y, 2.2, [0.5, 0.75, 0.76], 0.7, 0.7);
+      case 'headshot':
+        return this.spray('steel', 7, ev.x, ev.h, ev.y, undefined, BOW_GLINT);
       case 'boltStopped':
         if (ev.kind === 'hex') return this.flash(ev.x, 1, ev.y, SHADOW, 70, 4, 0.22);
         if (ev.kind === 'ember') {
@@ -401,11 +420,18 @@ export class Effects {
         }
         if (ev.kind === 'bone') return void specks.burst('chips', 7, ev.x, 0.95, ev.y);
         if (ev.kind === 'wave') return void specks.burst('dust', 5, ev.x, 0.3, ev.y);
-        specks.burst('splinters', 5, ev.x, 0.95, ev.y);
-        return void specks.burst('sparks', 5, ev.x, 0.95, ev.y);
+        specks.burst('splinters', 5, ev.x, ev.h ?? 0.95, ev.y);
+        return void specks.burst('sparks', 5, ev.x, ev.h ?? 0.95, ev.y);
       case 'charged': {
         const who = find(ev.actorId);
-        if (who) this.halo(who.x, 1.55, who.y, 0.4, [1, 0.94, 0.8], 0.24, 0.035);
+        if (!who) return;
+        if (who.kind === 'player' && who.classId === 'archer') {
+          const x = who.x + Math.cos(who.facing) * 0.45;
+          const y = who.y + Math.sin(who.facing) * 0.45;
+          this.halo(x, 1.45, y, 0.72, GOLD, 0.36, 0.045);
+          this.spray('flash', 1, x, 1.45, y, undefined, BOW_GLINT);
+          this.spray('steel', 11, x, 1.45, y, who.facing, BOW_GLINT);
+        } else this.halo(who.x, 1.55, who.y, 0.4, [1, 0.94, 0.8], 0.24, 0.035);
         return;
       }
       case 'death': {
@@ -524,6 +550,50 @@ export class Effects {
     if (scale) this.specks.burst(kind, count === 1 ? 1 : Math.round(count * scale), x, h, y, way, 1, colours);
   }
 
+  /** Heat rises as sparks and sooty flame; cold breaks into hard slivers and falls off the body. */
+  private elementImpact(ev: Extract<SimEvent, { type: 'hit' }>, e: EnemyState, element: 'fire' | 'cold'): void {
+    const [half, high] = SHOWN[e.type];
+    const x = ev.x - Math.cos(ev.dir) * half * 0.8;
+    const y = ev.y - Math.sin(ev.dir) * half * 0.8;
+    const h = Math.min(BOLT_HIGH, high * 0.67);
+    if (element === 'fire') {
+      const heavy = ev.how === 'heavy';
+      this.spray('flare', heavy ? 22 : 14, x, h, y);
+      this.spray('embers', heavy ? 20 : 13, x, h, y);
+      this.spray('soot', heavy ? 6 : 4, x, h, y);
+      this.flash(x, h, y, FIRE, heavy ? 82 : 40, 3.3, 0.18);
+    } else {
+      this.spray('icechips', 12, x, h, y);
+      this.spray('frost', 11, x, h, y);
+      this.spray('rime', 6, x, h - 0.18, y);
+      // Don't duplicate this impact with the persistent status cue on the next rendered frame.
+      this.frost.set(e.id, 0.32);
+    }
+  }
+
+  /** Ward, Wildfire and status boons can apply without a typed hit. Read the actual enemy state. */
+  private watchElements(e: EnemyState): void {
+    if (e.action === 'dead' || hidden(e) || settings.particles === 'off') return;
+    const heat = e.burn > 0 && !this.smoulder.has(e.id);
+    const cold = e.chill > 0 && !this.frost.has(e.id);
+    if (!heat && !cold) return;
+    const [half, high] = SHOWN[e.type];
+    if (heat) {
+      this.smoulder.set(e.id, 0.34);
+      this.spray('blaze', 4, e.x, high * 0.66, e.y);
+      this.spray('embers', 5, e.x, high * 0.79, e.y);
+    }
+    if (cold) {
+      this.frost.set(e.id, 0.32);
+      // Give the cold mist room to spill past both shoulders, clear of the model's depth.
+      const dx = Math.sin(e.facing) * half * 0.85;
+      const dy = Math.cos(e.facing) * half * 0.85;
+      this.spray('rime', 2, e.x + dx, high * 0.48, e.y - dy);
+      this.spray('rime', 2, e.x - dx, high * 0.48, e.y + dy);
+      this.spray('icechips', 6, e.x, high * 0.68, e.y);
+    }
+  }
+
   /** What a power leaves on whoever it touches: a few marks of its own kind, and no more, because it may touch them often. */
   private touch(element: Element, x: number, y: number): void {
     const kind = ({ fire: 'blaze', cold: 'frost', blood: 'blood', storm: 'sparks', holy: 'motes', shadow: 'gloom' } as const)[element];
@@ -549,6 +619,10 @@ export class Effects {
 
   /** Lights of the moment, brightest first. Called once a frame, with everything that has to be drawn afresh. */
   update(dt: number, marks: Marks, over: Marks, eye: THREE.Vector3): Spark[] {
+    for (const cooldowns of [this.smoulder, this.frost]) for (const [id, left] of cooldowns) {
+      if (left <= dt) cooldowns.delete(id);
+      else cooldowns.set(id, left - dt);
+    }
     for (const l of this.later) l.left -= dt;
     const due = this.later.filter((l) => l.left <= 0);
     this.later = this.later.filter((l) => l.left > 0);
@@ -597,5 +671,7 @@ export class Effects {
     this.flashes.length = this.waves.length = this.bolts.length = 0;
     this.later = [];
     this.smitten.clear();
+    this.smoulder.clear();
+    this.frost.clear();
   }
 }

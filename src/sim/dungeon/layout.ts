@@ -65,7 +65,7 @@ export interface Wanted {
 
 const SIZE = 260;
 /** How much longer each side of a fighting room is for every player after the first. */
-const GROWTH = 0.05;
+const GROWTH = 0.105;
 const OPPOSITE: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 const WIDTH = { x: 3, y: 4 } as const;
 /** Rock left between any two floors that are not joined: columns, and rows. */

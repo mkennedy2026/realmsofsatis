@@ -97,6 +97,26 @@ describe('pursuit', () => {
     }
   });
 
+  it('times its crossing of a swinging blade rather than walking into the sweep', () => {
+    const b = new DungeonBuilder(24, 30);
+    const home = b.room('Home', 6, 3, 14, 11);
+    b.carve(8, 12, 11, 17);
+    b.room('Far', 6, 18, 14, 26);
+    b.blade(8.1, 11.9, 15, 0.6);
+    b.enemy('sailor', 9.5, 9.5, home);
+    b.playerSpawn(9.5, 24.5);
+    const sim = new Simulation(b.build(), 3);
+    const me = sim.addPlayer('p1', 'knight');
+    const [e] = sim.state.enemies;
+    e.action = 'idle';
+    rouse(e, me);
+
+    for (let t = 0; t < 6 * 60; t++) sim.step({ p1: NO_INPUT });
+
+    expect(e.y).toBeGreaterThan(18);
+    expect(e.hp).toBe(e.maxHp);
+  });
+
   it('leaves alone those who have not noticed anyone', () => {
     const run = start([['skeleton', 10, 9], ['sailor', 5, 5]], FAR, { pool: true });
     run.step(10);

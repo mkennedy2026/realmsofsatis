@@ -17,7 +17,7 @@
  */
 import { setAction, stagger, walk } from './actor';
 import { holdHall } from './bosses';
-import { waitAtSpikes } from './traps';
+import { waitAtBlade, waitAtSpikes } from './traps';
 import { compose } from './depthsBosses';
 import { leaveGround } from './ground';
 import { attackDuration, attackOf, attackPhase, hidden } from './combat';
@@ -94,12 +94,16 @@ function look(e: EnemyState, def: EnemyDef, ctx: AiContext): Prey | null {
   return best;
 }
 
+/** The ordinary temper: see EnemyDef.attention. */
+const ATTENTION = { margin: 8, lead: 1.25, rest: 1.1 };
+
 /** Recent damage can win attention; the lead must be clear and the next move uncommitted. */
 function reconsider(e: EnemyState, target: Prey, def: EnemyDef, ctx: AiContext): Prey {
   if (!e.threat || e.retargetIn || ctx.state.players.length < 2 || (e.action !== 'idle' && e.action !== 'move')) return target;
   if (ctx.state.servants.some((s) => s.id === target.id && s.decoyLeft !== undefined)) return target;
+  const { margin, lead, rest } = def.attention ?? ATTENTION;
   const current = e.threat.find((t) => t.by === target.id)?.score ?? 0;
-  let threshold = 8 + current * 1.25;
+  let threshold = margin + current * lead;
   let best = target;
   const hall = def.boss ? ctx.map.dungeon.rooms[e.roomId] : ctx.bounds;
   for (const p of preyFor(e, ctx)) {
@@ -112,7 +116,7 @@ function reconsider(e: EnemyState, target: Prey, def: EnemyDef, ctx: AiContext):
   if (best !== target) {
     e.targetId = best.id;
     e.unseen = 0;
-    e.retargetIn = 1.1;
+    e.retargetIn = rest;
   }
   return best;
 }
@@ -269,7 +273,8 @@ function step(e: EnemyState, def: EnemyDef, ctx: AiContext, v: Vec, speed: numbe
   if (length > 0.01) {
     const vx = v.x / length * speed, vy = v.y / length * speed;
     const pace = !def.seaborn && ctx.map.inWater(e.x, e.y) ? 0.78 : 1;
-    if (waitAtSpikes(ctx.map, e, vx * pace, vy * pace, ctx.state.tick / 60, ctx.dt)) e.moving = false;
+    const time = ctx.state.tick / 60;
+    if (waitAtSpikes(ctx.map, e, vx * pace, vy * pace, time, ctx.dt) || waitAtBlade(ctx.map, e, vx * pace, vy * pace, time, ctx.dt)) e.moving = false;
     else {
       walk(e, ctx.map, vx, vy, ctx.dt, def.seaborn);
       if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;

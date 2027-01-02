@@ -12,7 +12,7 @@ export const PUZZLE_XP = 25;
 /** For seeing a level through to the end. */
 export const WIN_XP = 100;
 /** What all of it is multiplied by. */
-export const XP_RATE: Record<DifficultyId, number> = { squire: 0.8, knight: 1, lord: 1.3 };
+export const XP_RATE: Record<DifficultyId, number> = { page: 0.8, squire: 0.8, knight: 1, lord: 1.3 };
 
 export const LEVEL_CAP = 20;
 /** What it takes to get from this level to the next. */

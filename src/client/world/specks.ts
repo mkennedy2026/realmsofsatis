@@ -43,8 +43,11 @@ export const KINDS = {
   gloom: { speed: [0.1, 0.9], up: [0.2, 1.1], spread: ALL, fall: -0.2, drag: 1.2, life: [0.4, 1], size: [0.07, 0.015], alpha: [0.9, 0], tones: tones(0x8a4fd0, 0x54308a, 0xb48af0), glow: true, about: [0.3, 0.35] },
   embers: { speed: [0.05, 0.4], up: [0.5, 1.7], spread: ALL, fall: -0.5, drag: 0.7, life: [0.5, 1.5], size: [0.04, 0.01], alpha: [1, 0], tones: tones(0xffb060, 0xff7a2c, 0xffd48a), glow: true, about: [0.3, 0.2] },
   blaze: { speed: [0.3, 3.2], up: [0.3, 2.6], spread: ALL, fall: -1.4, drag: 3, life: [0.2, 0.6], size: [0.2, 0.05], alpha: [0.75, 0], tones: tones(0xffc070, 0xe8701c, 0xa83410), glow: true, smoke: true, about: [0.12, 0.12] },
+  flare: { speed: [0.4, 2.2], up: [1.1, 2.9], spread: ALL, fall: -0.9, drag: 1.6, life: [0.34, 0.66], size: [0.4, 0.12], alpha: [1, 0], tones: tones(0xff9a30, 0xff6d19, 0xffb959), glow: true, smoke: true, drawn: 0.16, about: [0.26, 0.2] },
   soot: { speed: [0.2, 1.4], up: [0.5, 1.6], spread: ALL, fall: -0.5, drag: 1.8, life: [0.7, 1.7], size: [0.3, 1.1], alpha: [0.5, 0], tones: tones(0x1c1612, 0x2b221b), smoke: true, about: [0.2, 0.2] },
   frost: { speed: [2.6, 6], up: [0.1, 1.4], spread: ALL, fall: 3, drag: 1.6, life: [0.22, 0.5], size: [0.06, 0.02], alpha: [0.9, 0], tones: tones(0xc7e2f2, 0x8fb6cc, 0xf0fbff), glow: true, drawn: 0.03, about: [0.1, 0.1] },
+  icechips: { speed: [1.4, 3.8], up: [-0.25, 1.5], spread: ALL, fall: 5.8, drag: 0.9, life: [0.32, 0.62], size: [0.17, 0.1], alpha: [0.9, 0], tones: tones(0xa4edff, 0x58c8f9, 0xe3faff), glow: true, look: 'sliver', about: [0.24, 0.23] },
+  rime: { speed: [0.35, 1.3], up: [-0.4, 0.1], spread: ALL, fall: 0.16, drag: 2, life: [0.36, 0.78], size: [0.34, 0.85], alpha: [0.44, 0], tones: tones(0x6aaccd, 0xaddef0), glow: true, smoke: true, about: [0.26, 0.21] },
   water: { speed: [0.3, 1.5], up: [1.2, 3.8], spread: ALL, fall: 9.8, drag: 0.4, life: [0.4, 0.85], size: [0.055, 0.03], alpha: [0.85, 0.5], tones: tones(0xa9c6c8, 0x7a9ea2, 0xd8eaea), drawn: 0.025, about: [0.2, 0.03] },
   fog: { speed: [0.1, 0.9], up: [0, 0.4], spread: ALL, fall: 0, drag: 1.5, life: [0.7, 1.7], size: [0.5, 1.3], alpha: [0.4, 0], tones: tones(0x9fc6c6, 0xc2d6d6), smoke: true, about: [0.35, 0.6] },
   // What a blow throws, after the approved concept

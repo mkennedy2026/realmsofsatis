@@ -160,6 +160,7 @@ const HAMMER_REACH = 2.1;
 /** How long the Dutchman takes to fade, and how long he is gone. */
 export const FADE_TIME = 0.45;
 const GONE_TIME = 1.35;
+const OPENING_GONE_TIME = 0.95;
 const CALL_TIME = 1.3;
 /** Close enough for the cutlass. */
 const CUTLASS_REACH = 2.2;
@@ -207,7 +208,7 @@ function captain(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiConte
 
   if (e.action === 'vanish') {
     e.moving = false;
-    if (e.actionTime < GONE_TIME) return;
+    if (e.actionTime < (e.enraged ? GONE_TIME : OPENING_GONE_TIME)) return;
     // Behind you if there is room there, or as near to it as he can stand.
     for (const turn of [0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, Math.PI]) {
       const angle = target.facing + Math.PI + turn;
@@ -282,37 +283,39 @@ function captain(e: EnemyState, target: PlayerState, def: EnemyDef, ctx: AiConte
       }
       e.chain = 0;
       setAction(e, 'idle');
-      e.cooldown = rest(def, ctx) * (e.enraged ? 0.7 : 1);
+      // The attacks already have their own punish windows; shorten the extra circling, not those windows.
+      e.cooldown = rest(def, ctx) * (e.enraged ? 0.7 : 0.65);
     }
     return;
   }
 
   if (e.cooldown <= 0 && inside(target) && Math.abs(angleDiff(toTarget, e.facing)) < 0.55) {
-    const pick = nextRandom(state);
     if (d - target.radius < CUTLASS_REACH) {
+      const pick = nextRandom(state);
       if (pick < 0.58) begin(CUT);
-      else if (pick < 0.84) begin(WHIRL);
+      else if (pick < 0.84) begin(!e.enraged && e.move === WHIRL ? CUT : WHIRL);
       else vanish(e, ctx);
       return;
     }
+    // Take a clear opening anchor opportunity now; after a throw, close in rather than throwing again.
+    if (!e.enraged && e.move !== THROW && d < 8 && map.clearShot(e.x, e.y, target.x, target.y, 0.4)) return begin(THROW);
     if (e.think <= 0) {
+      const pick = nextRandom(state);
       e.think = between(ctx, 0.3, 0.75);
-      const clear = map.clearShot(e.x, e.y, target.x, target.y, 0.4);
-      if (d < 8 && clear && pick < 0.42) return begin(THROW);
+      if (e.enraged && pick < 0.42 && d < 8 && map.clearShot(e.x, e.y, target.x, target.y, 0.4)) return begin(THROW);
       if (pick > 0.74) return vanish(e, ctx);
     }
   }
 
-  const speed = def.speed * (e.enraged ? 1.2 : 1);
   let v: Vec = { x: 0, y: 0 };
   if (d - target.radius > CUTLASS_REACH * 0.8) v = approach(e, target, ctx);
   else if (e.cooldown > 0) v = { x: (-dy / d) * 0.45 * e.strafe, y: (dx / d) * 0.45 * e.strafe };
   if (v.x || v.y) {
-    walk(e, map, v.x * speed, v.y * speed, dt, true);
+    walk(e, map, v.x * def.speed, v.y * def.speed, dt, true);
     stay();
     if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
   } else e.moving = false;
-  e.facing = turnTowards(e.facing, toTarget, 4.2 * dt);
+  e.facing = turnTowards(e.facing, toTarget, (e.enraged ? 4.2 : 5.8) * dt);
   setAction(e, e.moving ? 'move' : 'idle');
 }
 

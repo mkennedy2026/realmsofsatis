@@ -64,7 +64,8 @@ it.each(['x', 'y'] as const)('a cart on %s carries an idle body, but not through
 });
 
 const press: DepthsMachine = { kind: 'crusher', id: 0, axis: 'x', x0: 17, y0: 12, x1: 18, y1: 13, roomId: 1,
-  period: 4.2, warn: 0.9, active: 0.6, phase: 0.9 };
+  period: 4.2, warn: 0.9, active: 0.3, phase: 0.9 };
+const slam = ticks(0.1);
 
 it('routes pursuit along sidings and through the centre of open claws, never into their backs', () => {
   const d = buildDongsDepths(42);
@@ -96,11 +97,12 @@ it.each(['x', 'y'] as const)('claws on %s eject a caught body down the passage, 
   Object.assign(me, { x: m.x0 + 0.5, y: m.y0 + 0.5 });
   me[axis] = centre(m)[axis] - 0.1;
   sim.state.tick = ticks(2 * m.period + m.warn - m.phase) - 1;
-  expect(only(sim.step({}), 'hit').map(h => h.targetId)).toEqual([me.id]);
+  const hits = Array.from({ length: slam + 1 }, () => only(sim.step({}), 'hit')).flat();
+  expect(hits.map(h => h.targetId)).toEqual([me.id]);
   expect(me[axis]).toBeCloseTo(centre(m)[axis] - 1 - me.radius);
   expect(sim.map.isFree(me.x, me.y, me.radius)).toBe(true);
   const head = (way: 'x' | 'y') => ({ miner: { ...NO_INPUT, moveX: way === 'x' ? 1 : 0, moveY: way === 'y' ? 1 : 0 } });
-  for (let i = 1; i < ticks(m.active); i++) {
+  for (let i = slam + 1; i < ticks(m.active); i++) {
     expect(only(sim.step(head(me[cross] < centre(m)[cross] ? cross : axis)), 'hit')).toEqual([]);
     expect(me[axis]).toBeLessThan(centre(m)[axis] - 1);
   }
@@ -118,10 +120,14 @@ it('a boss reveal protects both sides through the current stroke, not just the p
   const boss = sim.state.enemies.find(e => e.type === 'warlord')!;
   expect(only(events, 'bossIntro')).toHaveLength(1);
   expect(only(events, 'hit')).toEqual([]);
+  for (let i = 1; i <= slam; i++) expect(only(sim.step({}), 'hit')).toEqual([]);
   boss.intro = 0.001;
   expect(only(sim.step({}), 'hit')).toEqual([]);
+  Object.assign(me, { x: 18.6, y: 13 });
+  Object.assign(boss, { x: 17.4, y: 13 });
   sim.state.tick = ticks(press.period) - 1;
-  expect(only(sim.step({}), 'hit').map(e => e.targetId)).toEqual([me.id, boss.id]);
+  const hits = Array.from({ length: slam + 1 }, () => only(sim.step({}), 'hit')).flat();
+  expect(hits.map(h => h.targetId).sort()).toEqual([boss.id, me.id].sort());
 });
 
 it('a timed roll avoids a descending press for that stroke; walking in unprotected still hurts', () => {
@@ -131,8 +137,10 @@ it('a timed roll avoids a descending press for that stroke; walking in unprotect
   const me = Object.assign(sim.addPlayer('rolling'), { x: 18, y: 13 });
   me.action = 'roll';
   me.actionTime = 0.12;
-  expect(only(sim.step({}), 'hit')).toEqual([]);
+  for (let i = 0; i <= slam; i++) expect(only(sim.step({}), 'hit')).toEqual([]);
   me.action = 'idle';
+  // Re-entering a closed jaw doesn't spend the protected actor's stroke twice.
+  Object.assign(me, { x: 18.6, y: 13 });
   const late = Object.assign(sim.addPlayer('late'), { x: 17.2, y: 13 });
   expect(only(sim.step({}), 'hit').map(e => e.targetId)).toEqual([late.id]);
 });
@@ -148,11 +156,13 @@ it.each(['steamvent', 'crusher', 'lavaflow'] as const)('%s warns, hits lightly o
   sim.state.tick = ticks(m.period - m.phase);
   const wait = (n: number) => Array.from({ length: n }, () => only(sim.step({}), 'hit')).flat();
   expect(wait(ticks(m.warn) - 1)).toEqual([]);
-  const hit = wait(1);
+  const strike = kind === 'crusher' ? slam + 1 : 1;
+  const hit = wait(strike);
   expect(hit).toHaveLength(1);
   expect(hit[0].damage).toBeGreaterThan(0);
   expect(hit[0].damage).toBeLessThanOrEqual(12);
-  expect(wait(ticks(m.period) - 1)).toEqual([]);
-  expect(wait(1)).toHaveLength(1);
+  expect(wait(ticks(m.period) - strike)).toEqual([]);
+  Object.assign(player, centre(m));
+  expect(wait(strike)).toHaveLength(1);
   expect(player.hp).toBe(player.maxHp - 2 * hit[0].damage);
 });

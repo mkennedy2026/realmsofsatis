@@ -202,7 +202,7 @@ export function updatePlayer(p: PlayerState, input: PlayerInput, map: CollisionM
   }
 
   // An archer follows the mark until the string goes.
-  const aiming = p.action === 'attack' && !!attackOf(p).ranged && p.actionTime < attackOf(p).windup;
+  const aiming = p.action === 'attack' && !!attackOf(p).ranged && (cls.weapon === 'bow' ? !p.struck.includes(-1) : p.actionTime < attackOf(p).windup);
   if (p.action === 'drink' || p.action === 'charge' || aiming) p.facing = input.aim;
   else if (p.action !== 'attack' && p.action !== 'skill' && p.action !== 'ability') {
     p.facing = input.aim;

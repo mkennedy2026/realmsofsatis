@@ -33,9 +33,9 @@ export interface DepthsMachine {
 type Rect = Pick<DepthsMachine, 'x0' | 'y0' | 'x1' | 'y1'>;
 
 const BEAT: Record<DepthsMachineKind, { period: number; warn: number; active: number }> = {
-  orecart: { period: 7, warn: 1.2, active: 1.8 },
+  orecart: { period: 7, warn: 1.2, active: 0.3 },
   steamvent: { period: 4.5, warn: 1, active: 1.2 },
-  crusher: { period: 4.2, warn: 0.9, active: 0.6 },
+  crusher: { period: 4.2, warn: 0.9, active: 0.3 },
   lavaflow: { period: 8, warn: 1.5, active: 3 },
 };
 
@@ -60,7 +60,12 @@ export function setMachinery(d: Dungeon, dice: Dice, passages: readonly Passage[
     return ![...out, ...d.traps, ...d.barriers].some((o) => o.x0 <= r.x1 + 1 && o.x1 >= r.x0 - 1 && o.y0 <= r.y1 + 1 && o.y1 >= r.y0 - 1);
   };
   const add = (kind: DepthsMachineKind, r: Rect, axis: 'x' | 'y', roomId: number | null) => {
-    out.push({ id: out.length, kind, roomId, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, axis, ...BEAT[kind], phase: Math.round(dice.between(0, BEAT[kind].period) * 10) / 10 });
+    const { warn, period: basePeriod, active: baseActive } = BEAT[kind];
+    const travel = axis === 'x' ? r.x1 - r.x0 : r.y1 - r.y0;
+    // A one-tile siding shouldn't take as long to cross as an entire haulage tunnel.
+    const active = kind === 'orecart' ? baseActive + Math.max(0, travel - 1) / 5 : baseActive;
+    const period = kind === 'orecart' ? Math.max(basePeriod, warn + active + 2.2) : basePeriod;
+    out.push({ id: out.length, kind, roomId, ...r, axis, warn, period, active, phase: Math.round(dice.between(0, period) * 10) / 10 });
   };
 
   /** Up to `count` of these somewhere in rooms of the stages given. */

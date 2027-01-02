@@ -40,7 +40,7 @@ describe('Dongs Depths camera inputs', () => {
     const aim = kitOf(me).attack.ranged ? 0 : null;
     expect(Boolean(depths.shotReticle(me, aim))).toBe(classId !== 'knight' && classId !== 'paladin');
   });
-  it.each(['archer', 'mage', 'warlock'] as const)('the %s main shot crosses the projected reticle horizontally after a turn', (classId) => {
+  it.each(['mage', 'warlock'] as const)('the %s main shot crosses the projected reticle horizontally after a turn', (classId) => {
     const { me, press } = arena({ classId, at: { x: 15, y: 13 } });
     const yaw = Math.PI / 2, pitch = -0.15;
     const pivot = new Vector3(me.x, 1.47, me.y);
@@ -62,6 +62,24 @@ describe('Dongs Depths camera inputs', () => {
     const staleEye = followCamera(pivot, 0, pitch, 5, []).position;
     const stale = depths.shotReticle(me, planarReticle(me, yaw, staleEye).aim)!;
     expect(Math.abs(new Vector3(stale.x, depths.BOLT_HEIGHT, stale.y).project(camera).x - point.x)).toBeGreaterThan(0.05);
+  });
+  it('the Archer shot crosses the centre of the screen at the sighted height after a turn', () => {
+    const { me, sim, step } = arena({ classId: 'archer', at: { x: 15, y: 13 } });
+    const yaw = Math.PI / 2, pitch = -0.25;
+    const { position, direction } = followCamera(new Vector3(me.x, 1.47, me.y), yaw, pitch, 5, []);
+    const camera = new PerspectiveCamera(58, 1.6, 0.1, 55);
+    camera.position.copy(position);
+    camera.lookAt(position.clone().add(direction));
+    camera.updateMatrixWorld();
+    const { aim, sight } = depths.bowReticle(me, yaw, depths.crosshairSight(position, yaw, pitch, me, [], () => true, 13));
+    step(1 / 60, { aim, sight, attack: true });
+    const events = step(0.3, { aim, sight });
+    expect(events.some((ev) => ev.type === 'shot')).toBe(true);
+    const [b] = sim.state.bolts;
+    const time = (sight.x - b.x) / b.vx;
+    const projected = new Vector3(b.x + b.vx * time, b.h! + b.vh! * time, b.y + b.vy * time).project(camera);
+    expect(projected.x).toBeCloseTo(0, 8);
+    expect(projected.y).toBeCloseTo(0, 8);
   });
   it('aims at the flat projectile reticle, converging with the shoulder offset, never an enemy', () => {
     const sameSide = planarReticle({ x: 10, y: 20 }, 0, { x: 10.48, z: 23 });

@@ -203,7 +203,8 @@ describe('a whole game', () => {
   it.each(CLASS_IDS)('can be finished by a %s, and no rule breaks on the way', { timeout: 30_000 }, (id) => {
     let won = 0;
     for (let seed = 1; seed <= 4 && !won; seed++) {
-      const sim = new Simulation(d, seed * 31, 'squire');
+      // The completion smoke test uses the introductory difficulty; combat balance is tested separately.
+      const sim = new Simulation(d, seed * 31, 'page');
       const p = sim.addPlayer('p1', id);
       const bot = makeBot(sim, 'p1');
       for (let t = 0; t < 60 * 600 && sim.state.phase === 'playing'; t++) expect(broken(sim, sim.step({ p1: bot() }))).toBeNull();

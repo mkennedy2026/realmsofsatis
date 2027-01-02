@@ -9,7 +9,7 @@ import { ENEMIES } from '../sim/data/enemies';
 import { standing, type Standing } from '../sim/data/xp';
 import { kitOf } from '../sim/items';
 import { begun } from '../sim/things';
-import type { ClassId, EnemyState, Gear, PlayerState, SimEvent } from '../sim/types';
+import type { ClassId, EnemyState, Gear, PlayerState, Sight, SimEvent } from '../sim/types';
 import { type Mood, Sound } from './audio/sound';
 import { Hud } from './hud/hud';
 import { Controls } from './input/controls';
@@ -18,7 +18,7 @@ import type { Homecoming } from './menu/menu';
 import { followDistance } from './camera/shoulder';
 import { cameraDistanceControl, lookSensitivityControl } from './camera/cameraDistance';
 import { kingIntroFor } from './camera/kingIntro';
-import { BOLT_HEIGHT, shouldUseShoulder, shotReticle, planarReticle } from './camera/shoulderInput';
+import { BOLT_HEIGHT, bowReticle, crosshairSight, shouldUseShoulder, shotReticle, planarReticle } from './camera/shoulderInput';
 import { MouseLook } from './camera/mouseLook';
 import { change, depart, localKit, progress, startingGear, unlocked, who } from './progress';
 import { saveSettings, settings } from './settings';
@@ -426,6 +426,7 @@ export class Game {
     const orbit = this.shoulderCamera ? this.mouseLook : undefined;
     const intro = orbit && kingIntroFor(session.state, session.dungeon, me);
     let reticleAim: number | null = null;
+    let bowSight: Sight | undefined;
     let cameraPrepared = false;
     this.syncMouseLook();
     view.setShoulder(orbit && this.started ? { ...orbit.view, distance: followDistance(orbit.distance), map: session.map } : null);
@@ -436,7 +437,7 @@ export class Game {
       for (const ev of events) this.react(ev);
     } else if (playing) {
       const at = session.positionOf(me);
-      const { attack } = kitOf(me);
+      const { attack, weapon } = kitOf(me);
       const reach = attack.ranged ? Math.min(8, attack.reach) : 0;
       const under = (px: number, py: number) => view.stage.under(px / this.density, py / this.density, 1) ?? at;
       const finished = session.state.phase !== 'playing' || me.action === 'dead';
@@ -445,14 +446,20 @@ export class Game {
       if (orbit && canControl) {
         view.prepareShoulder(at, dt);
         cameraPrepared = true;
-        const { yaw } = orbit.view;
-        heading = { yaw, aim: attack.ranged ? planarReticle(me, yaw, view.stage.camera.position).aim : yaw - Math.PI / 2 };
+        const { yaw, pitch } = orbit.view;
+        const eye = view.stage.camera.position;
+        if (weapon === 'bow') {
+          const foes = session.state.enemies.map((foe) => ({ foe, ...session.positionOf(foe) }));
+          const shot = bowReticle(at, yaw, crosshairSight(eye, yaw, pitch, at, foes, (ax, ay, bx, by) => session.map.clearShot(ax, ay, bx, by), attack.reach));
+          heading = { yaw, aim: shot.aim };
+          bowSight = shot.sight;
+        } else heading = { yaw, aim: attack.ranged ? planarReticle(me, yaw, eye).aim : yaw - Math.PI / 2 };
       }
       const input = canControl ? controls.read(at.x, at.y, under, session.state.enemies, reach, (e) => session.map.clearShot(me.x, me.y, e.x, e.y), heading) : controls.idle();
       if (heading && attack.ranged && me.action !== 'dead') reticleAim = input.aim;
       // Only solo waits for capture. A host needs neutral input now rather than replaying our last held movement.
       const elapsed = this.online || canControl || intro || finished || input.choose !== -1 ? dt : 0;
-      const { events, consumed } = session.update(elapsed, input);
+      const { events, consumed } = session.update(elapsed, bowSight ? { ...input, sight: bowSight } : input);
       if (consumed) controls.consumed();
       for (const ev of events) this.react(ev);
     } else {
@@ -490,8 +497,10 @@ export class Game {
     this.syncMouseLook();
     if (orbit) {
       const { stage } = view;
-      const mark = shotReticle(at, view.kingEntrance || watched || me.action === 'dead' ? null : reticleAim);
-      orbit.drawReticle(mark && stage.project(mark.x, BOLT_HEIGHT, mark.y), stage.width, stage.height);
+      const show = !view.kingEntrance && !watched && me.action !== 'dead';
+      const mark = shotReticle(at, show ? reticleAim : null);
+      const reticle = show && bowSight ? { x: stage.width / 2, y: stage.height / 2, z: 0 } : mark && stage.project(mark.x, BOLT_HEIGHT, mark.y);
+      orbit.drawReticle(reticle, stage.width, stage.height);
     }
   }
 

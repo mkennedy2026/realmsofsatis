@@ -566,9 +566,10 @@ describe('fighting', () => {
       const parried = strike(foe, p, []) === 'parried';
       return [p.maxHp - p.hp, foe.maxHp, p.flasks, parried];
     };
-    expect(at('squire')).toEqual([8, 61, 5, true]);
+    expect(at('page')).toEqual([6, 54, 5, true]);
+    expect(at('squire')).toEqual([10, 66, 4, true]);
     expect(at('knight')).toEqual([11, 72, 3, false]);
-    expect(at('lord')).toEqual([15, 79, 2, false]);
+    expect(at('lord')).toEqual([13, 75, 3, false]);
   });
 
   it('a heavy blow on a tired knight breaks the guard', () => {

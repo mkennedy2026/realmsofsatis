@@ -1,6 +1,7 @@
 /** Everything that flies: quarrels, arrows, hatchets, bones, embers, and the edge of a blow that went on without the blade. */
 import * as THREE from 'three';
 import type { Bolt } from '../../sim/types';
+import { MUZZLE } from '../../sim/aim';
 import { BOLT_GIRTH, BOLT_HIGH as HIGH } from '../../sim/data/silhouettes';
 import type { Arms } from './cast';
 import type { Flame } from './flames';
@@ -13,6 +14,26 @@ import type { Spark } from './stage';
 const PALE: Tone = [0.85, 0.79, 0.68];
 const FIRE: Tone = [1, 0.5, 0.18];
 const COLD: Tone = [0.62, 0.82, 0.92];
+export const FLAT_HEIGHT = HIGH;
+
+/** The held asset points +z from the nock; in flight the arrowhead is at the origin, facing -z. */
+export function arrowFlightGeometry(held: THREE.BufferGeometry): THREE.BufferGeometry {
+  const flight = held.clone().rotateY(Math.PI);
+  flight.computeBoundingBox();
+  return flight.translate(0, 0, -(flight.boundingBox?.min.z ?? 0));
+}
+
+/** Rewind height with the network picture, but never place a new arrow behind its launch. */
+export function drawnFlight(b: Bolt, at: { x: number; y: number }) {
+  const speed = Math.hypot(b.vx, b.vy);
+  const ux = speed ? b.vx / speed : 0, uy = speed ? b.vy / speed : 0;
+  const climb = speed ? (b.vh ?? 0) / speed : 0;
+  const launch = b.from;
+  const before = launch && (at.x - launch.x) * ux + (at.y - launch.y) * uy < 0;
+  const { x, y } = before ? launch : at;
+  const h = (b.h ?? (launch && b.kind === 'arrow' ? MUZZLE.high : HIGH)) + climb * ((x - b.x) * ux + (y - b.y) * uy);
+  return { x, y, h, climb };
+}
 
 /** Which way round each is made: an arrow lies along z, a quarrel along x with its head at the far end, and the rest turn end over end. */
 const MADE = {
@@ -51,7 +72,7 @@ export class Bolts {
     }
     bone.computeVertexNormals();
     this.shapes = {
-      arrow: [arms.model.geometry('arrow'), iron],
+      arrow: [arrowFlightGeometry(arms.model.geometry('arrow')), iron],
       bolt: [upright(kit.sheets.relics, 'quarrel'), kit.stuff.relics],
       axe: [upright(kit.sheets.relics, 'hatchet'), kit.stuff.relics],
       bone: [bone, new THREE.MeshStandardMaterial({ color: 0xb9ac8c, roughness: 0.6, emissive: 0x2a251b })],
@@ -85,11 +106,15 @@ export class Bolts {
     const tail = new THREE.Vector3();
     for (const b of bolts) {
       here.add(b.id);
-      const { x, y } = at(b);
+      const { x, y, h, climb } = drawnFlight(b, at(b));
       const speed = Math.hypot(b.vx, b.vy) || 1;
       const [ux, uy] = [b.vx / speed, b.vy / speed];
       const facing = Math.atan2(b.vy, b.vx);
-      const line = (long: number, wide: number, c: Tone, k: number, h = HIGH) => this.ribbons.line(head.set(x, h, y), tail.set(x - ux * long, h, y - uy * long), wide, wide * 0.3, c, k, 0);
+      const line = (long: number, wide: number, c: Tone, k: number) => {
+        if (b.from) long = Math.min(long, (x - b.from.x) * ux + (y - b.from.y) * uy);
+        if (long <= 0) return;
+        this.ribbons.line(head.set(x, h, y), tail.set(x - ux * long, h - climb * long, y - uy * long), wide, wide * 0.3, c, k, 0);
+      };
       if (b.kind === 'ember') {
         const size = b.heavy ? 0.42 : 0.27;
         this.flames.push({ x, y: HIGH - size * 0.42, z: y, size, seed: (b.id * 0.37) % 1, glow: b.heavy ? 1.3 : 1 });
@@ -111,11 +136,11 @@ export class Bolts {
         continue;
       }
       const m = this.mesh(b, b.kind);
-      m.position.set(x, HIGH, y);
+      m.position.set(x, h, y);
       marks.shining(false).gleam(x, 0.014, y, b.kind === 'arrow' ? 0.3 : 0.24, 0.14, [0, 0, 0], 0.6, false);
       if (b.kind === 'arrow') {
         // Made with its head at the far end of −z once it lies in this world
-        m.rotation.set(0, -facing - Math.PI / 2, 0);
+        m.rotation.set(Math.atan(climb), -facing - Math.PI / 2, 0);
         line(b.heavy ? 1.9 : 1, 0.05, PALE, b.heavy ? 0.42 : 0.26);
       } else if (b.kind === 'bolt') {
         m.rotation.set(0, -facing, 0);

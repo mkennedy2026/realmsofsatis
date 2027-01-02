@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.26.0-playtest.1 (2027-01-01)
+
+- Archer arrows launch from the bow and follow the crosshair in third person. Aim at the head for bonus damage; charged shots hit harder and show a clearer full-draw cue.
+- Warlock staffs fire more slowly and hit harder. Flames, embers, ice fragments and mist distinguish fire and chill on enemies.
+- The Furnace Guard only staggers when parried. King Dong moves, turns and switches targets faster. The Dutchman closes distance faster in phase one; Dutches' armored knights are more agile, and traps move more briskly.
+- Three-player combat rooms are roomier. Page is the new Easy setting, Squire is Medium, and Lord is less punishing.
+- Ordinary co-op combat rooms use a gathering stone to close the gates together. Revive allies by holding Use without a stone, spend a stone for an instant revive, or raise allies in range with Lay on Hands.
+- Pause → Run summary lists acquired powers, equipment, health, flasks, XP and gold.
+
 ## 1.25.2 (2027-01-01)
 
 - In co-op, enemies and bosses can turn on a different player who is dealing more recent damage. They finish their current attack before changing targets.

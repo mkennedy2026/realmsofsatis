@@ -165,10 +165,9 @@ named in `desktop/cloudflared.json` and checks it against that checksum.
 Up to five players can share a run. One computer is the host: it runs the game, and everyone, the host included,
 plays it in a browser. It needs [Node](https://nodejs.org) 22 or newer.
 
-A run ends only when everyone has fallen. To raise a fallen companion, stand still over them and hold use for four
-seconds; a blow starts it over. It takes the run's one revival stone, or a Paladin who has bought the Rite of Return
-at the camp. Foes have more health the bigger the party. Once you have fallen, left and right (or the arrows and
-portraits on screen) choose whom you watch.
+A run ends only when everyone has fallen. Stand beside a fallen companion and hold **Use** for four seconds to raise them without an item. Moving or taking a hit interrupts the attempt. A revival stone raises one ally on the first press and is spent. A Paladin with Lay on Hands can instantly raise fallen allies in range; the Rite of Return perk also offers a quick individual revive.
+
+In ordinary combat rooms, any bars stay open until all living party members stand at the gathering stone and hold **Use** together. Enemies can chase through open gates. Boss rooms keep their entrance sequences. Open **Pause → Run summary** to see your powers, curse, gear, health, flasks, XP and gold. Once you have fallen, left and right (or the arrows and portraits on screen) choose whom you watch.
 
 On Windows, double-click `host.bat`. On a Mac or Linux, run `sh host.command`. Either one installs what is
 needed the first time, builds the game and starts it. (By hand: `npm ci` once, then `npm run host`.)

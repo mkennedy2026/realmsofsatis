@@ -54,6 +54,19 @@ it('shows the actual warlock kit, marks, powers and skills without any changing 
   expect(page.all((e) => e.tag === 'button').map((e) => e.text)).toEqual(['Back']);
 });
 
+it('shows the run health, flask supply, XP progress, gold and acquired buffs together', async () => {
+  useDom();
+  const { runCharacterPage } = await import('../src/client/menu/heroes');
+  const { outfit } = await import('../src/sim/items');
+  const { usualWorn } = await import('../src/sim/data/worn');
+  const { BOONS } = await import('../src/sim/data/boons');
+  const boon = 'gravebound';
+  const page = asTree(runCharacterPage({ classId: 'warlock', gear: outfit('warlock'), worn: usualWorn('warlock'), boons: [boon], skills: [], ability: null }, () => {}, {
+    hp: 72, maxHp: 100, flasks: 2, flaskCap: 3, coins: 37, banked: 128, xp: { level: 4, into: 22, next: 310 },
+  }));
+  for (const value of ['72 / 100 HP', '2 / 3', 'Level 4', '22 / 310 XP', '37 gold', '128 gold', BOONS[boon].name]) expect(page.text).toContain(value);
+});
+
 it('offers both marks of each reached rank and previews later marks with XP remaining', async () => {
   useDom();
   const { gearPanel } = await import('../src/client/menu/gear');

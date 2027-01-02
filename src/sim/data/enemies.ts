@@ -59,6 +59,15 @@ export interface EnemyDef {
   seaborn?: boolean;
   /** Fraction of a shove that moves it. */
   heft?: number;
+  /** Nothing but a parry staggers it: not blows, cold or skills. */
+  steadfast?: boolean;
+  /** How fast a boss wheels between blows, radians per second. */
+  pivot?: number;
+  /**
+   * How readily it leaves one attacker for another: the other's recent damage must beat `margin`, plus `lead` times
+   * the present target's, and `rest` seconds must pass before it changes again. Others use the ordinary temper.
+   */
+  attention?: { margin: number; lead: number; rest: number };
 }
 
 export interface TrickDef {
@@ -204,7 +213,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     id: 'armored',
     name: 'Armored Knight',
     maxHp: 170,
-    speed: 1.9,
+    speed: 2.55,
     radius: 0.42,
     sight: 8,
     attack: { windup: 0.78, active: 0.16, recovery: 0.95, damage: 30, reach: 1.8, arc: 160 * deg, knockback: 7, poise: 0, blockCost: 55, heavy: true },
@@ -217,7 +226,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     lunge: 4.2,
     creep: 0.9,
     frontArmor: 0.35,
-    turnRate: 2.6,
+    turnRate: 4.1,
     style: 'heavy',
   },
   mimic: {
@@ -336,7 +345,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     id: 'dutchman',
     name: 'The Flying Dutchman',
     maxHp: 1400,
-    speed: 2.7,
+    speed: 3.24, // Starts at his former enraged pursuit pace; attack movement is separate.
     radius: 0.46,
     sight: 14,
     attack: CUTLASS,
@@ -459,6 +468,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     frontArmor: 0.5,
     turnRate: 2.5,
     style: 'heavy',
+    // Blows in the back do not stop that maul. Turn it aside, or wait for him to open the furnace.
+    steadfast: true,
   },
   sentinelstone: {
     id: 'sentinelstone',
@@ -508,7 +519,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     id: 'kingdong',
     name: 'King Dong',
     maxHp: 1200,
-    speed: 2,
+    speed: 2.6,
     radius: 0.62,
     sight: 14,
     attack: KING_SWING,
@@ -522,6 +533,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     creep: 0.8,
     frontArmor: 0.15,
     turnRate: 2.6,
+    pivot: 5.4,
+    attention: { margin: 5, lead: 1.1, rest: 0.7 },
     style: 'king',
     boss: true,
     epithet: 'Lord Under the Mountain',

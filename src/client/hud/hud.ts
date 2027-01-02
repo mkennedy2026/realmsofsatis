@@ -11,7 +11,7 @@ import { HINTS } from '../../sim/data/hints';
 import { kitOf } from '../../sim/items';
 import { FRAGMENTS, explored, inReach } from '../../sim/loot';
 import { begun, tollOf, wareName } from '../../sim/things';
-import type { EnemyTypeId, PlayerState, SimEvent, Ware, WorldState } from '../../sim/types';
+import type { EnemyTypeId, PlayerState, SimEvent, Thing, Ware, WorldState } from '../../sim/types';
 import { actionFor, hint } from '../input/bindings';
 import { touchButtons } from '../input/controls';
 import { coins, isSkilled, type Tab } from '../menu/camp';
@@ -21,6 +21,7 @@ import { FAMILY_COLORS, familiesOf } from '../config';
 import { Chart } from './chart';
 import { PartyView } from './party';
 import { fallenNear, means } from '../../sim/revive';
+import { foesOutside, gatherNear } from '../../sim/gather';
 import { BossCard, bossIntroOf, prefersReducedMotion } from './bossIntro';
 import { kingIntroFor } from '../camera/kingIntro';
 import { wordsFor } from './realm';
@@ -569,6 +570,10 @@ export class Hud {
     this.screen = screen;
     this.tellMenu();
     this.menu.me = this.world.me();
+    this.menu.runSnapshot = screen === 'pause' ? () => {
+      const hero = this.world.me();
+      return hero ? { hero, stats: { ...hero, xp: this.world.standing(), banked: progress.coins } } : null;
+    } : null;
     this.menu.home = this.world.home;
     this.world.controls.release();
     this.world.controls.menuOpen = screen !== 'none';
@@ -846,11 +851,13 @@ export class Hud {
 
     const fallen = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? fallenNear(state, me) : null;
     const usable = visible && this.screen === 'none' && state.phase === 'playing' && me.action !== 'dead' ? inReach(state, dungeon, me) : null;
+    const stone = !fallen && visible && this.screen === 'none' && state.phase === 'playing' ? gatherNear(state, me) : undefined;
     // Someone lying here who can be raised comes before anything else in reach. While they are being raised the bar says it all.
     const name = fallen && this.world.online?.members.find((o) => o.id === fallen.playerId)?.name;
     const how = fallen && means(me, state);
-    const prompt: Prompt | null = fallen && (how || !usable)
-      ? me.raising ? null : { text: how ? `Hold to bring back ${name}` : `${name} has fallen`, more: how === 'rite' ? 'Your rite. It will be three minutes before you can again.' : how === 'stone' ? 'It takes the revival stone.' : 'You need a revival stone.', pad: 'RAISE' }
+    const prompt: Prompt | null = fallen
+      ? me.raising ? null : { text: `${how === 'stone' ? 'Use revival stone on' : 'Hold to bring back'} ${name ?? 'them'}`, more: how === 'rite' ? 'Your rite makes it quick. It will be three minutes before you can again.' : how === 'stone' ? 'Brings them back immediately and spends the stone.' : 'Stand still and keep holding. A blow starts it over.', pad: 'RAISE' }
+      : stone ? this.gatherPrompt(stone, me)
       : usable && this.promptFor(usable, me);
     controls.canUse = prompt !== null || fallen !== null;
     this.padLabels[4].setText(prompt?.pad ?? (fallen ? 'RAISE' : ''));
@@ -892,6 +899,21 @@ export class Hud {
       }
     }
     this.drawOrder(width, u, visible && this.screen === 'none');
+  }
+
+  /** The stone in the middle of a fighting room: the whole living party holds it at once to bring every bar down. */
+  private gatherPrompt(stone: Thing, me: PlayerState): Prompt {
+    const { state, dungeon } = this.world.session;
+    const living = state.players.filter((p) => p.action !== 'dead');
+    const holding = living.filter((p) => stone.used.includes(p.id)).length;
+    const outside = foesOutside(state, dungeon, stone.roomId);
+    return {
+      text: stone.used.includes(me.id) ? `Holding the stone  ·  ${holding} of ${living.length}` : 'Hold the stone with your party to begin the fight',
+      more: outside ? 'Enemies are outside. Bring them back in or defeat them before closing the bars.'
+        : holding < living.length ? 'Every living hero must hold it at once. Then all the bars come down together.' : 'The bars are coming down.',
+      pad: 'HOLD',
+      color: 0xd9b765,
+    };
   }
 
   private promptFor(it: NonNullable<ReturnType<typeof inReach>>, me: PlayerState): Prompt | null {

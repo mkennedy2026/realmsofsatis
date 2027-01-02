@@ -20,8 +20,8 @@ describe('rooms for a party', () => {
       });
       process.stdout.write(`level ${number} room area against solo: ${mean.map((m) => (m / mean[0]).toFixed(2)).join(' ')}\n`);
       for (let i = 1; i < 5; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1]);
-      expect(mean[4] / mean[0]).toBeGreaterThan(1.25);
-      expect(mean[4] / mean[0]).toBeLessThan(1.7);
+      expect(mean[2] / mean[0]).toBeGreaterThan(1.4);
+      expect(mean[4] / mean[0]).toBeLessThan(2.15);
     });
   }
 
@@ -31,8 +31,9 @@ describe('rooms for a party', () => {
     const got: ToPlayer[][] = [[], []];
     const sends = got.map((list) => (m: ToPlayer) => void list.push(m));
     sends.forEach((send, i) => room.receive(send, { t: 'hello', version: 'v', hostKey: i ? undefined : 'k', classId: 'knight', unlocked: {}, token: `t${i}` }));
-    room.receive(sends[0], { t: 'start', difficulty: 'knight' });
+    room.receive(sends[0], { t: 'start', difficulty: 'page' });
     const world = got[1].filter((m) => m.t === 'world').at(-1) as Extract<ToPlayer, { t: 'world' }>;
+    expect(world.difficulty).toBe('page');
     expect(world.party).toBe(2);
     const same = LEVELS[0].build!(world.seed, 2);
     for (const e of world.state.enemies) expect(same.enemySpawns.some((s) => s.x === e.homeX && s.y === e.homeY)).toBe(true);

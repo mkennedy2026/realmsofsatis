@@ -1239,6 +1239,11 @@
   text-align: left;
   font-size: 14px;
 }
+#menu .run-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .55rem; margin: .75rem 0; text-align: left; }
+#menu .run-stats > div { padding: .55rem .7rem; border: 1px solid #524332; background: #1a1511; }
+#menu .run-stats dt { color: #bca888; font-size: .8rem; }
+#menu .run-stats dd { margin: .2rem 0 0; color: #f3dfb2; font-weight: 700; }
+
 #menu .run-character .label {
   margin-top: 20px;
 }

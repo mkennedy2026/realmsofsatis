@@ -1,6 +1,7 @@
 /** Things every body in the world can do: change action, be shoved, walk. */
 import type { CollisionMap } from './collision';
-import type { Action, Actor } from './types';
+import { ENEMIES } from './data/enemies';
+import type { Action, Actor, Entity } from './types';
 
 export function setAction(a: Actor, action: Action): void {
   if (a.action === action) return;
@@ -8,7 +9,10 @@ export function setAction(a: Actor, action: Action): void {
   a.actionTime = 0;
 }
 
-export function stagger(a: Actor, seconds: number): void {
+/** Puts someone off their stroke. Some foes only a parry can do that to: see `steadfast`. */
+export function stagger(a: Actor, seconds: number, parried = false): void {
+  const body = a as Entity;
+  if (!parried && body.kind === 'enemy' && ENEMIES[body.type].steadfast) return;
   a.action = 'stagger';
   a.actionTime = 0;
   a.staggerFor = seconds;

@@ -56,7 +56,7 @@ function stalk(b: Bout, reach: number, speed: number): void {
     keepIn(b);
     if (!e.moving) e.strafe = e.strafe === 1 ? -1 : 1;
   } else e.moving = false;
-  e.facing = turnTowards(e.facing, Math.atan2(dy, dx), 3.6 * ctx.dt);
+  e.facing = turnTowards(e.facing, Math.atan2(dy, dx), (b.def.pivot ?? 3.6) * ctx.dt);
   setAction(e, e.moving ? 'move' : 'idle');
 }
 

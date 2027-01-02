@@ -3,6 +3,7 @@ import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, P
 import { Stage } from '../src/client/world/stage';
 import { heroThinAt, WorldView } from '../src/client/world/view';
 import { lookDirection } from '../src/client/camera/shoulder';
+import { turnShoulderLook } from '../src/client/camera/shoulderInput';
 import { CollisionMap } from '../src/sim/collision';
 import { buildDongsDepths } from '../src/sim/dungeon/dongs';
 
@@ -66,6 +67,21 @@ it('shortens immediately against a wall, eases out, and restores the legacy proj
   expect(stage.view()).toEqual(old);
   stage.prepareShoulder({ pivot, yaw: 0, pitch: 0, distance: 4, solids: [] }, 1 / 60);
   expect(stage.camera.position.distanceTo(pivot)).toBeCloseTo(4);
+});
+
+it('keeps the shoulder camera upright when mouse-look crosses the yaw wrap at either pitch limit', () => {
+  const stage = stageAt();
+  const pivot = new Vector3(10, 1.47, 10);
+  for (const pitch of [-1.15, 1.16]) {
+    const yaw = Math.PI - 0.002;
+    stage.prepareShoulder({ pivot, yaw, pitch, distance: 8, solids: [] }, 1 / 60);
+    const before = stage.camera.quaternion.clone();
+    const next = turnShoulderLook({ yaw, pitch }, 2, 0);
+    expect(next.yaw).toBeLessThan(0);
+    stage.prepareShoulder({ pivot, ...next, distance: 8, solids: [] }, 1 / 60);
+    expect(stage.camera.quaternion.angleTo(before)).toBeLessThan(0.01);
+    expect(new Vector3(0, 1, 0).applyQuaternion(stage.camera.quaternion).y).toBeGreaterThan(0);
+  }
 });
 
 it('thins the local hero as the boom is squeezed, so the view past them stays open', () => {

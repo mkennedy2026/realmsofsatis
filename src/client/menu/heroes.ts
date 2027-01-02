@@ -3,7 +3,7 @@ import { LOOKS, LOOK_KEYS, MAX_HEROES, NAME_LENGTH, defaultLook, heldBy, keyOf, 
 import { heroPrice } from '../../meta/profile';
 import { CURSES } from '../../sim/data/hazards';
 import { CLASSES, CLASS_IDS } from '../../sim/data/classes';
-import { standing } from '../../sim/data/xp';
+import { standing, type Standing } from '../../sim/data/xp';
 import { BASES } from '../../sim/data/arms';
 import { SKILLS, skillNote } from '../../sim/data/skills';
 import type { ClassId, PlayerState } from '../../sim/types';
@@ -117,16 +117,30 @@ export function appearancePage(hero: Character, locked: string, retiring: boolea
     el('p', { class: 'note' }, `Class cannot be changed: ${CLASSES[hero.classId].name}.`),
     ...(locked ? [] : [el('button', { type: 'button', class: 'retire', 'data-key': 'retire', click: on.retire }, retiring ? `Retire ${nameOf(hero)} for good? Level and skills are lost. Press again.` : 'Retire this hero')]));
 }
+export type RunSummary = Pick<PlayerState, 'hp' | 'maxHp' | 'flasks' | 'flaskCap' | 'coins'> & { xp: Pick<Standing, 'level' | 'into' | 'next'>; banked: number };
+
+function runStats({ hp, maxHp, flasks, flaskCap, coins, xp, banked }: RunSummary): HTMLElement {
+  const row = (label: string, value: string) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
+  return el('dl', { class: 'run-stats', 'aria-label': 'Run summary' },
+    row('Health', `${Math.ceil(hp)} / ${maxHp} HP`),
+    row('Flasks', `${flasks} / ${flaskCap}`),
+    row('Hero XP', `Level ${xp.level} · ${xp.next ? `${xp.into} / ${xp.next} XP` : 'Highest level'}`),
+    row('Run purse', `${coins.toLocaleString()} gold`),
+    row('Banked', `${banked.toLocaleString()} gold`));
+}
+
 /** The kit and gifts actually in use; changes must wait until camp. */
-export function runCharacterPage(me: Pick<PlayerState, 'classId' | 'gear' | 'worn' | 'boons' | 'skills' | 'ability' | 'look'> & Partial<Pick<PlayerState, 'curse'>>, back: () => void): HTMLElement {
+export function runCharacterPage(me: Pick<PlayerState, 'classId' | 'gear' | 'worn' | 'boons' | 'skills' | 'ability' | 'look'> & Partial<Pick<PlayerState, 'curse'>>, back: () => void, summary?: RunSummary): HTMLElement {
   return el('section', { class: 'wide run-character' },
-    el('h2', {}, CLASSES[me.classId].name),
+    el('h2', {}, `Run summary · ${CLASSES[me.classId].name}`),
+    ...(summary ? [runStats(summary)] : []),
+    el('h3', { class: 'label' }, 'Gifts and powers'), me.boons.length ? boonList(me.boons, me.classId) : el('p', {}, 'None yet.'),
+    ...(me.curse ? [el('p', { class: 'short' }, `${CURSES[me.curse.id].name}: ${CURSES[me.curse.id].note}. Rooms left: ${me.curse.rooms}.`)] : []),
+    el('h3', { class: 'label' }, 'Equipped gear'),
     el('div', { class: 'sheet' }, portrait(me.classId, { weapon: me.gear.weapon.base, offhand: me.gear.offhand.base }, me.look)),
     el('p', { class: 'note' }, 'Gear is fixed until the run ends.'),
     wornPanel(me),
     ...(me.classId === 'warlock' ? [el('p', { class: 'note' }, `In your other hand: ${BASES[me.gear.offhand.base].name}.`)] : []),
-    el('h3', { class: 'label' }, 'Gifts and powers'), me.boons.length ? boonList(me.boons, me.classId) : el('p', {}, 'None yet.'),
-    ...(me.curse ? [el('p', { class: 'short' }, `${CURSES[me.curse.id].name}: ${CURSES[me.curse.id].note}. Rooms left: ${me.curse.rooms}.`)] : []),
     el('h3', { class: 'label' }, 'Skills'),
     me.skills.length ? el('ul', { class: 'run-skills' }, ...[...new Set(me.skills)].map((id) => el('li', {}, el('strong', {}, SKILLS[id].name), ` · ${skillNote(id)}${me.ability === id ? ' (On your ability button)' : ''}`))) : el('p', {}, 'None learned.'),
     el('div', { class: 'list' }, el('button', { type: 'button', class: 'main', 'data-key': 'back', click: back }, 'Back')));

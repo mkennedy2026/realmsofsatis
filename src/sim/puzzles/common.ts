@@ -10,7 +10,7 @@ import type { EnemyTypeId, PlayerState, PuzzleState, Thing } from '../types';
 export const BITE = 0.8;
 export const SPIKES = 14;
 /** What a harder difficulty makes of a wrong answer: none, two or three of the dead. */
-export const RAISED: Record<DifficultyId, number> = { squire: 1, knight: 2, lord: 3 };
+export const RAISED: Record<DifficultyId, number> = { page: 1, squire: 1, knight: 2, lord: 3 };
 
 export interface PuzzleContext extends LootContext {
   dt: number;

@@ -2,7 +2,7 @@
 import { defaultLook, LOOK_KEYS, type Look } from '../../meta/characters';
 import { choices } from '../../sim/data/arms';
 import { CLASS_IDS } from '../../sim/data/classes';
-import { RITE_TIME } from '../../sim/revive';
+import { raiseNeeds } from '../../sim/revive';
 import type { ClassId, PlayerState } from '../../sim/types';
 import { ASSETS, HERO_MODEL_CLASSES, assetName } from '../assets';
 import type { Member } from '../../net/protocol';
@@ -158,7 +158,8 @@ export class PartyView {
   /** How far along a raising is, for whoever is doing it and whoever it is being done to. */
   raising(width: number, height: number, u: number): void {
     const me = this.world.me();
-    const { players } = this.world.session.state;
+    const { state } = this.world.session;
+    const { players } = state;
     const helper = me.raising ? me : players.find((p) => p.raising?.id === me.id);
     if (!helper?.raising) return;
     const other = players.find((p) => p.id === (helper === me ? me.raising!.id : helper.id));
@@ -167,7 +168,8 @@ export class PartyView {
     const [x, y] = [width / 2 - wide / 2, height * 0.58];
     const g = this.pen;
     g.fillStyle(0x0c0908, 0.9).fillRect(x - 3 * u, y - 3 * u, wide + 6 * u, 14 * u);
-    g.fillStyle(0xd9b765, 1).fillRect(x, y, wide * Math.min(1, helper.raising.time / RITE_TIME), 8 * u);
+    const needed = raiseNeeds(helper, state);
+    g.fillStyle(0xd9b765, 1).fillRect(x, y, wide * Math.min(1, needed > 0 ? helper.raising.time / needed : 1), 8 * u);
     this.write('raise', helper === me ? `Bringing back ${this.member(other)}. Stay still.` : `${this.member(other)} is bringing you back`, 13 * u, '#e3d7bd', width / 2, y - 16 * u);
   }
 }

@@ -62,8 +62,8 @@ export class DepthsMachines {
     put(group, 'steamvent');
     const relief = put(group, 'relief');
     const { x, z: y } = group.position;
-    return ({ state, progress }, marks, lights) => {
-      relief.position.y = state === 'active' ? 0.087 + 0.009 * Math.sin(progress * 45)
+    return ({ state, progress, elapsed }, marks, lights) => {
+      relief.position.y = state === 'active' ? 0.087 + 0.009 * Math.sin(elapsed * 55)
         : state === 'warn' ? progress * (0.017 + 0.008 * Math.sin(progress * 55)) : 0;
       if (state === 'safe') return;
       const active = state === 'active';
@@ -74,7 +74,7 @@ export class DepthsMachines {
         marks.gleam(a, 0.48, b, 0.18, 0.66, MIST, 0.93);
         // Wisps billow out and fade; no accumulated particles when a snapshot seeks backwards.
         for (let i = 0; i < 5; i++) {
-          const t = (progress * 2.6 + i * 0.2 + dx * dy + 1) % 1;
+          const t = (elapsed / 0.3 + i * 0.2 + dx * dy + 1) % 1;
           marks.shining(false).gleam(a + 0.2 * t * Math.sin(8 * t + dx * 4), 0.26 + t * 1.55, b + dy * 0.31 * t,
             0.18 + 0.62 * t, 0.46 + 0.42 * t, MIST, 0.69 * (1 - t));
         }
@@ -101,13 +101,13 @@ export class DepthsMachines {
     rig.add(lava);
     const { x, z: y } = group.position;
     const patch = (a: number, b: number) => across ? [x + a * sx, y + b * sz] : [x - b * sz, y + a * sx];
-    return ({ state, progress }, marks, lights) => {
+    return ({ state, progress, elapsed }, marks, lights) => {
       lava.visible = state === 'active';
       if (state === 'safe') return;
       if (lava.visible) {
-        material.uniforms.flowTime.value = progress * m.active;
+        material.uniforms.flowTime.value = elapsed * 2;
         for (let i = 0; i < 12; i++) {
-          const t = (progress * 4 + i * 0.37) % 1;
+          const t = (elapsed / 0.42 + i * 0.37) % 1;
           const [a, b] = patch((i % 4 - 1.5) * 0.58 + 0.27 * t, Math.sin(i * 2.4) * 0.7);
           marks.gleam(a, 0.15 + Math.sin(t * Math.PI) * (0.27 + i * 0.039), b, 0.065, 0.14, GOLD, 1 - t);
         }
@@ -162,14 +162,15 @@ export class DepthsMachines {
     });
     const { x, z: y } = group.position;
     return (beat, marks, lights) => {
-      const { state, progress } = beat;
-      const { closed, offset } = crusherAt(m, beat);
+      const { state } = beat;
+      const { closed, offset, sinceImpact } = crusherAt(m, beat);
       for (const set of sides) set(offset);
       if (state === 'safe') return;
+      const impact = sinceImpact < 0 ? 0 : Math.exp(-sinceImpact * 20);
       if (state === 'active') {
-        marks.gleam(x, 0.91, y, across ? 1.4 : 0.35, across ? 0.35 : 1.4, GOLD, (1 - progress) ** 4, false);
+        marks.gleam(x, 0.91, y, across ? 1.4 : 0.35, across ? 0.35 : 1.4, GOLD, impact, false);
       }
-      lights.push(spark(x, 1.12, y, state === 'warn' ? GOLD : HOT, state === 'warn' ? 9 + 20 * closed : 22 + 44 * (1 - progress) ** 5, 3));
+      lights.push(spark(x, 1.12, y, state === 'warn' ? GOLD : HOT, state === 'warn' ? 9 + 20 * closed : 22 + 44 * impact, 3));
     };
   }
 

@@ -115,8 +115,8 @@ it('renders the loaded cart and track at simulation time, warning before departu
 });
 
 it.each(['x', 'y'] as const)('the cart blocks at its rendered rim on %s, including both stops and the return journey', axis => {
-  const { draw, part, sim, fixtures } = rig(axis === 'x' ? { axis, x1: 16, y1: 8 } : { axis });
-  for (const tick of [0, 126, 180, 519, 600, 0]) {
+  const { draw, part, sim, fixtures } = rig(axis === 'x' ? { axis, x1: 16, y1: 8, active: 1.3 } : { axis, active: 1.3 });
+  for (const tick of [0, 111, 150, 511, 570, 0]) {
     draw(tick);
     const bounds = new THREE.Box3().setFromObject(part('orecart'));
     const { x, z: y } = bounds.getCenter(new THREE.Vector3());
@@ -135,10 +135,11 @@ it.each(['x', 'y'] as const)('the cart blocks at its rendered rim on %s, includi
 
 it.each(['x', 'y'] as const)('both visible jaws stop a body on %s but the retracted centre lane is passable', axis => {
   const { draw, sim, fixtures } = rig({ kind: 'crusher', axis, x1: axis === 'x' ? 11 : 13, y1: axis === 'x' ? 10 : 9,
-    period: 4.2, warn: 0.9, active: 0.6 });
+    period: 4.2, warn: 0.9, active: 0.3 });
   const x = axis === 'x' ? 11 : 12, y = axis === 'x' ? 9.5 : 9;
-  for (const tick of [0, 36, 54, 90, 130]) {
+  for (const tick of [0, 36, 54, 56, 60, 72, 74, 82, 130]) {
     draw(tick);
+    const closed = [60, 72, 74].includes(tick);
     const jaws = fixtures.group.getObjectsByProperty('name', 'jaw');
     expect(jaws).toHaveLength(2);
     const chains = fixtures.group.getObjectsByProperty('name', 'chain');
@@ -148,7 +149,7 @@ it.each(['x', 'y'] as const)('both visible jaws stop a body on %s but the retrac
       const links = new THREE.Box3().setFromObject(chain);
       for (const ends of [frames, jaws]) expect(ends.some(end => links.intersectsBox(new THREE.Box3().setFromObject(end)))).toBe(true);
     }
-    if (tick === 54) {
+    if (tick === 60) {
       // The solid area behind each shut jaw must visibly connect to the end of the slide.
       const rams = fixtures.group.getObjectsByProperty('name', 'ram');
       expect(rams).toHaveLength(2);
@@ -164,7 +165,7 @@ it.each(['x', 'y'] as const)('both visible jaws stop a body on %s but the retrac
       expect(sim.map.isFree(pos.x, pos.z, 0.34)).toBe(false);
       const bounds = new THREE.Box3().setFromObject(jaw);
       const body = { x, y, radius: 0.34 };
-      if (tick === 54 || tick === 90) continue;
+      if (closed) continue;
       const dx = Math.sign(pos.x - x), dy = Math.sign(pos.z - y);
       sim.map.move(body, dx * 2, dy * 2);
       const tooth = dx ? (dx > 0 ? bounds.min.x : bounds.max.x) : (dy > 0 ? bounds.min.z : bounds.max.z);
@@ -173,7 +174,6 @@ it.each(['x', 'y'] as const)('both visible jaws stop a body on %s but the retrac
     const body = { x, y, radius: 0.34 };
     body[axis] -= 2;
     sim.map.move(body, axis === 'x' ? 4 : 0, axis === 'y' ? 4 : 0);
-    const closed = tick === 54 || tick === 90;
     expect(body[axis]).toBeCloseTo((axis === 'x' ? x : y) + (closed ? -1.34 : 2), 1);
   }
   fixtures.dispose();
@@ -187,11 +187,16 @@ it('brings the jaws together across the passage exactly on the strike and retrac
   const gap = () => Math.abs(jaw.getWorldPosition(new THREE.Vector3()).x - 12);
   expect(gap()).toBeGreaterThan(1.4);
   draw(54);
+  expect(gap()).toBeGreaterThan(1.4);
+  draw(57);
+  expect(gap()).toBeLessThan(1.4);
+  expect(gap()).toBeGreaterThan(0.4);
+  draw(60);
   expect(gap()).toBeLessThan(0.4);
   expect(fixtures.lights.length).toBeGreaterThan(0);
   draw(130);
   expect(gap()).toBeGreaterThan(1.4);
-  expect(warnings).toEqual([true, false, false]);
+  expect(warnings).toEqual([true, false, false, false, false]);
   expect(fixtures.lights).toHaveLength(0);
   fixtures.dispose();
 });
@@ -219,11 +224,23 @@ it('contains an advecting lava surface inside the exact timed sluice footprint',
   expect(frame.containsBox(bounds)).toBe(true);
   expect(bounds.max.z - bounds.min.z).toBeGreaterThan(3);
   draw(90);
-  expect(melt.material.uniforms.flowTime.value).toBeCloseTo(0.5);
+  expect(melt.material.uniforms.flowTime.value).toBeCloseTo(1);
   draw(179);
   expect(melt.visible).toBe(true);
   draw(180);
   expect(melt.visible).toBe(false);
+  fixtures.dispose();
+});
+
+it('steam wisps rise and renew in 0.3 seconds even with a longer burst window', () => {
+  const { draw, sprites, fixtures } = rig({ kind: 'steamvent', x1: 11, y1: 9, warn: 1, active: 2 });
+  const height = () => sprites.getAttribute('at').getY(2); // first nozzle's first wisp
+  draw(60);
+  const start = height();
+  draw(66);
+  expect(height()).toBeGreaterThan(start + 0.45);
+  draw(78);
+  expect(height()).toBeCloseTo(start);
   fixtures.dispose();
 });
 

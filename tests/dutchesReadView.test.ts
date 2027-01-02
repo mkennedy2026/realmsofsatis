@@ -15,6 +15,7 @@ import { Pieces } from '../src/client/world/things';
 import { DungeonBuilder } from '../src/sim/dungeon/builder';
 import { bladeAt } from '../src/sim/traps';
 import { Simulation } from '../src/sim/world';
+import { thing } from '../src/sim/things';
 import { castFromDisk } from './casts';
 import { Figure } from '../src/client/world/figure';
 import { anchorAt, attackOf } from '../src/sim/combat';
@@ -65,6 +66,21 @@ function rig() {
   return { dungeon, state, fixtures, pieces, meshes, draw, kit, specks, scene, marks, overlay };
 }
 
+it('shows the gathering stone above a pedestal and removes it after the encounter', () => {
+  const { state, pieces, draw } = rig();
+  const stone = thing(state, 'gatherstone', 7, 8, 0);
+  state.things.push(stone);
+  draw();
+  const marker = pieces.group.getObjectByName('gathering stone');
+  const pedestal = pieces.group.getObjectByName('gathering stone pedestal');
+  expect(pedestal?.visible).toBe(true);
+  expect(marker?.position.y).toBeGreaterThan(0.7);
+  expect(marker?.parent?.position.toArray()).toEqual([7, 0, 8]);
+  state.things = state.things.filter(t => t !== stone);
+  draw();
+  expect(pieces.group.getObjectByName('gathering stone')).toBeUndefined();
+});
+
 it('suspends the blade from stone while its visible edge tracks the sim through a complete swing', () => {
   const { dungeon, state, fixtures, draw } = rig();
   const pivot = fixtures.group.getObjectByName('blade pivot')!;
@@ -88,14 +104,28 @@ it('shows pale vibrating spike tips in warning and solid tines while the trap ca
   state.tick = 0;
   draw();
   expect(spikes.visible).toBe(false);
-  state.tick = Math.ceil((t.period - 0.72 - 0.2) * 60);
+  state.tick = Math.ceil((t.period - 0.5 - 0.2) * 60);
   draw();
   expect(spikes.visible).toBe(true);
   expect(spikes.position.y).toBeGreaterThan(-0.54);
   expect(spikes.material.emissive.b).toBeGreaterThan(0);
-  state.tick = Math.ceil((t.period - 0.72 + 0.04) * 60);
+  state.tick = Math.ceil((t.period - 0.5 + 0.04) * 60);
   draw();
   expect(spikes.position.y).toBeGreaterThan(-0.03);
+});
+
+it('uses the blade and spike mechanisms, not red or orange floor warnings', () => {
+  const { state, draw, meshes } = rig();
+  for (let tick = 0; tick < 192; tick += 3) {
+    state.tick = tick;
+    draw();
+    for (const { geometry: g } of meshes) {
+      const tint = g.getAttribute('tint'), at = g.getAttribute('at');
+      for (let i = 0; i < g.instanceCount; i++) {
+        expect(at.getY(i) < 0.15 && tint.getX(i) > 0.6 && tint.getZ(i) < 0.45, `tick ${tick}`).toBe(false);
+      }
+    }
+  }
 });
 
 it('raises the puzzle hints and bell signs to eye level and never projects the tablet through walls', () => {

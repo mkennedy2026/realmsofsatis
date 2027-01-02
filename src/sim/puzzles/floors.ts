@@ -8,7 +8,7 @@ import { BITE, SPIKES, bite, eventOf, inside, partsOf, solve, type PuzzleContext
 /** How near the middle of a flag a foot has to come to tread it. */
 const TREAD = 0.55;
 /** What a wrong step on the penance floor costs. */
-const PENANCE = { squire: 0, knight: 8, lord: 14 };
+const PENANCE = { page: 0, squire: 0, knight: 8, lord: 14 };
 
 const onGrid = (spot: PuzzleSpot, p: PlayerState) => {
   const { x0, y0, x1, y1 } = spot.grid!;

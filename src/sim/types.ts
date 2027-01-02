@@ -65,6 +65,18 @@ export interface PlayerInput {
   choose: number;
   /** Nothing is done with a bag any more. It is only allowed until the net and the controls stop sending it. */
   order?: null;
+  /**
+   * The point under the crosshair of the shoulder view, with its height above the floor: a shot flies from the bow
+   * straight through it. Absent in the overhead view, where shots keep to the flat missile height.
+   */
+  sight?: Sight;
+}
+
+/** A point in the air that the player has put the crosshair on. x, y on the floor as everywhere; h metres up. */
+export interface Sight {
+  x: number;
+  y: number;
+  h: number;
 }
 
 export const NO_INPUT: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1 };
@@ -356,6 +368,14 @@ export interface Bolt {
   vy: number;
   /** Seconds before it drops. */
   life: number;
+  /**
+   * A sighted shot's height above the floor and how fast that changes, metres per second. Without them it keeps to
+   * the flat missile height, as every foe's does.
+   */
+  h?: number;
+  vh?: number;
+  /** Where it last set off from, the bow or a foe it glanced off: nothing is drawn of it further back than this. */
+  from?: { x: number; y: number };
 }
 
 /** A cannonball on its way down. */
@@ -513,6 +533,8 @@ export interface RoomState {
   admitting: boolean;
   /** The first entrant's door, which stays raised until the party is inside. */
   entranceDoor: number | null;
+  /** In a party: seconds every living hero has held its gathering stone together. */
+  gather?: number;
   /** One of two vaults, and the other has been chosen. */
   shut: boolean;
   /** Its boss has made his entrance, and does not make it again. */
@@ -597,7 +619,9 @@ export type SimEvent =
   | { type: 'stage'; actorId: number; stage: number; x: number; y: number }
   | { type: 'crash'; actorId: number; x: number; y: number }
   | { type: 'enraged'; actorId: number; x: number; y: number }
-  | { type: 'boltStopped'; kind: Bolt['kind']; x: number; y: number; dir: number }
+  | { type: 'boltStopped'; kind: Bolt['kind']; x: number; y: number; dir: number; h?: number }
+  /** An arrow has found a foe's head, for harm times `times`; h: how high it struck. */
+  | { type: 'headshot'; actorId: number; targetId: number; times: number; x: number; y: number; h: number }
   | { type: 'charged'; actorId: number }
   | { type: 'drink'; actorId: number }
   | { type: 'heal'; actorId: number; amount: number }

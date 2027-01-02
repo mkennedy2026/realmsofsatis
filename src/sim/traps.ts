@@ -3,16 +3,17 @@ import { hurt, untouchable } from './combat';
 import { boxContact, type Box, type CollisionMap } from './collision';
 import type { DepthsMachine, DepthsMachineKind } from './dungeon/depths-machinery';
 import type { Dungeon, Trap } from './dungeon/types';
-import { clamp, dist } from './math';
+import { angleDiff, clamp, dist, TAU } from './math';
 import type { Entity, SimEvent, WorldState } from './types';
 
 /** Seconds the spikes rattle before they rise, and then stay up. */
 const WARN = 0.55;
-const UP = 0.72;
+const UP = 0.5;
 const SPIKE_DAMAGE = 20;
 const BLADE_DAMAGE = 26;
 /** Half the width of the blade. */
 const BLADE_HALF = 0.5;
+const BLADE_DEPTH = 0.12;
 
 const clock = (state: WorldState, trap: Trap): number => state.tick / 60 + trap.phase;
 
@@ -55,6 +56,38 @@ export function bladeAt(trap: Trap, seconds: number): { x: number; y: number; sw
   return { x: trap.x0 + half + swing * half, y: trap.y0, swing };
 }
 
+/** Wait off the blade's line until the walk fits inside a safe window at either end of its swing. */
+export function waitAtBlade(map: CollisionMap, a: Entity, vx: number, vy: number, time: number, dt: number): boolean {
+  const depth = a.radius + BLADE_DEPTH;
+  const reach = a.radius + BLADE_HALF;
+  for (const t of map.dungeon.traps) {
+    if (t.kind !== 'blade') continue;
+    const gap = t.y0 - a.y;
+    const edge = Math.abs(gap) - depth;
+    // Don't stop anyone already in the sweep, or not about to enter it.
+    if (edge <= 0 || edge > Math.sign(gap) * vy * dt) continue;
+    const enter = edge / Math.abs(vy), leave = enter + 2 * depth / Math.abs(vy);
+    const xEnter = a.x + vx * enter, xLeave = a.x + vx * leave;
+    const lo = Math.min(xEnter, xLeave) - reach, hi = Math.max(xEnter, xLeave) + reach;
+    if (hi < t.x0 || lo > t.x1) continue;
+    const half = (t.x1 - t.x0) / 2;
+    if (half <= 0) continue;
+    const middle = t.x0 + half;
+    // The blade is beyond the crossing when sin(phase) exceeds the east threshold,
+    // or when -sin(phase) exceeds the west one. Each window is centred on a reversal.
+    const east = Math.acos(clamp((hi - middle) / half, -1, 1));
+    const west = Math.acos(clamp((middle - lo) / half, -1, 1));
+    const frame = 1 / 60;
+    const halfCrossing = (leave - enter + frame) * Math.PI / t.period;
+    // If this gait can't fit in any window, don't strand the foe at the blade forever.
+    if (halfCrossing + frame * Math.PI / t.period >= Math.max(east, west)) continue;
+    const phase = (time + t.phase + (enter + leave - frame) / 2) * TAU / t.period;
+    if (Math.abs(angleDiff(phase, Math.PI / 2)) + halfCrossing >= east &&
+        Math.abs(angleDiff(phase, -Math.PI / 2)) + halfCrossing >= west) return true;
+  }
+  return false;
+}
+
 const DAMAGE: Record<DepthsMachineKind, number> = { steamvent: 6, crusher: 12, lavaflow: 8, orecart: 9 };
 
 export function machineryOf(d: Dungeon & { machinery?: DepthsMachine[] }): readonly DepthsMachine[] {
@@ -66,9 +99,9 @@ export function machineAt(m: DepthsMachine, tick: number) {
   const period = Math.round(m.period * 60), warn = Math.round(m.warn * 60), active = Math.round(m.active * 60);
   const time = tick + Math.round(m.phase * 60);
   const cycle = Math.floor(time / period), t = time - cycle * period;
-  if (t < warn) return { cycle, state: 'warn', progress: t / warn } as const;
-  if (t < warn + active) return { cycle, state: 'active', progress: (t - warn) / active } as const;
-  return { cycle, state: 'safe', progress: (t - warn - active) / (period - warn - active) } as const;
+  if (t < warn) return { cycle, state: 'warn', progress: t / warn, elapsed: t / 60 } as const;
+  if (t < warn + active) return { cycle, state: 'active', progress: (t - warn) / active, elapsed: (t - warn) / 60 } as const;
+  return { cycle, state: 'safe', progress: (t - warn - active) / (period - warn - active), elapsed: (t - warn - active) / 60 } as const;
 }
 
 /** Park at the far buffer until the next trip; there is no invisible return run. */
@@ -85,14 +118,21 @@ export function cartAt(m: DepthsMachine, beat: ReturnType<typeof machineAt>): Bo
 }
 
 /** The tooth tips reach 0.41 m past the face pivot. Leave room to run until the actual strike. */
-export function crusherAt(m: DepthsMachine, { state, progress }: ReturnType<typeof machineAt>) {
+export function crusherAt(m: DepthsMachine, { state, progress, elapsed }: ReturnType<typeof machineAt>) {
   const halfX = (m.x1 - m.x0 + 1) / 2, halfY = (m.y1 - m.y0 + 1) / 2;
   const span = m.axis === 'x' ? halfY : halfX;
-  const closed = state === 'warn' ? 0.16 * progress + 0.84 * progress ** 9
-    : state === 'active' ? 1 : Math.max(0, 1 - progress * 7) ** 2;
-  const offset = Math.max(state === 'warn' ? 0.78 : 0.36, 0.36 + (span - 0.54) * (1 - closed));
+  const open = span - 0.18, ready = Math.max(0.78, open - 0.12), shut = 0.36;
+  const slam = 0.1;
+  const ease = (t: number) => {
+    const p = clamp(t, 0, 1);
+    return p * p * (3 - 2 * p);
+  };
+  const offset = state === 'warn' ? open + (ready - open) * progress ** 2
+    : state === 'active' ? ready + (shut - ready) * ease(elapsed / slam)
+      : shut + (open - shut) * ease(elapsed / 0.16);
+  const closed = (open - offset) / (open - shut);
   return { x: m.x0 + halfX, y: m.y0 + halfY, halfX, halfY, escape: m.axis,
-    gap: Math.max(0, offset - 0.41), offset, closed };
+    gap: Math.max(0, offset - 0.41), offset, closed, sinceImpact: state === 'active' ? elapsed - slam : -1 };
 }
 
 /** Rebuild only when the world clock changes, including snapshot restores and online prediction. */
@@ -156,7 +196,7 @@ export function runTraps(state: WorldState, map: CollisionMap, living: Entity[],
     const dir = blade.x >= before.x ? 0 : Math.PI;
     for (const a of living) {
       if (a.action === 'dead' || memory.struck.includes(a.id) || untouchable(a)) continue;
-      if (Math.abs(a.y - blade.y) > a.radius + 0.12 || Math.abs(a.x - blade.x) > a.radius + BLADE_HALF) continue;
+      if (Math.abs(a.y - blade.y) > a.radius + BLADE_DEPTH || Math.abs(a.x - blade.x) > a.radius + BLADE_HALF) continue;
       memory.struck.push(a.id);
       hurt(a, BLADE_DAMAGE, dir, 6, events);
     }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/sim/dungeon/levels';
-import { PER_ALLY, RITE_REST, RITE_TIME } from '../src/sim/revive';
+import { SKILL_TIERS, type SkillId } from '../src/sim/data/skills';
+import { PER_ALLY, QUICK_TIME, RAISE_TIME, RITE_REST, raiseNeeds } from '../src/sim/revive';
 import type { PlayerInput, PlayerState, SimEvent } from '../src/sim/types';
 import { Simulation, TICK } from '../src/sim/world';
 import { CollisionMap } from '../src/sim/collision';
+import { arena, only } from './arena';
 
 const idle: PlayerInput = { moveX: 0, moveY: 0, aim: 0, attack: false, block: false, dodge: false, drink: false, ability: false, use: false, choose: -1, order: null };
 const hold: PlayerInput = { ...idle, use: true };
@@ -24,7 +26,7 @@ const run = (sim: Simulation, seconds: number, a: PlayerInput): SimEvent[] => {
 };
 
 describe('a body beside something', () => {
-  it('does not keep anyone from it when there is no raising them', () => {
+  it('is raised first, without opening the chest beside it, and the chest opens afterwards', () => {
     const { sim, a, b } = party();
     const chest = sim.state.chests.find((c) => !c.open && c.kind !== 'mimic' && !sim.state.enemies.some((e) => e.roomId === c.roomId) && !built.puzzles.some((q) => q.roomId === c.roomId))!;
     Object.assign(a, { x: chest.x, y: chest.y + 0.9 });
@@ -32,7 +34,12 @@ describe('a body beside something', () => {
     sim.state.stones = 0;
     run(sim, 0.1, idle);
     const events = run(sim, 0.5, hold);
-    expect(events.some((e) => e.type === 'denied' && e.why === 'stone')).toBe(false);
+    expect(events.some((e) => e.type === 'denied')).toBe(false);
+    expect(chest.open).toBe(false);
+    run(sim, RAISE_TIME, hold);
+    expect(b.action).toBe('idle');
+    run(sim, 0.1, idle);
+    run(sim, 0.2, hold);
     expect(chest.open).toBe(true);
   });
 });
@@ -101,62 +108,107 @@ describe('bringing back the fallen', () => {
     return t;
   };
 
-  it('takes a stone and a few seconds', () => {
+  it('needs nothing but holding still beside them for a few seconds', () => {
     const { sim, a, b } = ready();
-    sim.state.stones = 1;
-    run(sim, RITE_TIME - 0.3, hold);
+    sim.state.stones = 0;
+    run(sim, RAISE_TIME - 0.3, hold);
     expect(b.action).toBe('dead');
-    expect(a.raising?.time).toBeGreaterThan(3);
+    expect(a.raising?.time).toBeGreaterThan(RAISE_TIME - 1);
     const events = run(sim, 0.6, hold);
     expect(b.action).toBe('idle');
     expect(b.hp).toBeGreaterThan(0);
     expect(b.hp).toBeLessThan(b.maxHp / 2);
-    expect(sim.state.stones).toBe(0);
     expect(events.some((e) => e.type === 'revived')).toBe(true);
+    expect(events.some((e) => e.type === 'denied')).toBe(false);
   });
 
-  it('cannot be done with nothing', () => {
-    const { sim, b } = ready();
-    const events = run(sim, RITE_TIME + 1, hold);
-    expect(b.action).toBe('dead');
-    expect(events.filter((e) => e.type === 'denied')).toHaveLength(1);
+  it('revives on the first interact tick with a stone, and spends it', () => {
+    const { sim, a, b } = ready();
+    sim.state.stones = 1;
+    expect(raiseNeeds(a, sim.state)).toBe(0);
+    const events = run(sim, TICK, hold);
+    expect(b.action).toBe('idle');
+    expect(sim.state.stones).toBe(0);
+    expect(events.filter((e) => e.type === 'revived')).toHaveLength(1);
   });
 
   it.each([['moving', { ...hold, moveX: 1 }], ['striking', { ...hold, attack: true }], ['letting go', idle]])('is lost by %s', (_, input) => {
     const { sim, a, b } = ready();
-    sim.state.stones = 1;
-    run(sim, RITE_TIME - 0.5, hold);
+    sim.state.stones = 0;
+    run(sim, RAISE_TIME - 0.5, hold);
     run(sim, 0.1, input);
     expect(a.raising).toBeNull();
     expect(b.action).toBe('dead');
-    expect(sim.state.stones).toBe(1);
   });
 
   it('starts over after a blow', () => {
     const { sim, a, b } = ready();
-    sim.state.stones = 1;
-    run(sim, RITE_TIME - 0.5, hold);
+    run(sim, RAISE_TIME - 0.5, hold);
     a.hp -= 5;
     run(sim, 1, hold);
     expect(b.action).toBe('dead');
     expect(a.raising!.time).toBeLessThan(1.2);
   });
 
-  it('needs no stone for a paladin with the rite, which then has to come back', () => {
+  it('keeps a stone that was not needed when the slow way was interrupted', () => {
+    const { sim, b } = ready();
+    sim.state.stones = 0;
+    run(sim, 1, hold);
+    run(sim, 0.1, idle);
+    expect(b.action).toBe('dead');
+  });
+
+  it('is quick for a paladin with the rite, spends no stone, and the rite has to come back', () => {
     const { sim, a, b } = ready('paladin', ['rite']);
-    run(sim, RITE_TIME + 0.2, hold);
+    sim.state.stones = 1;
+    run(sim, QUICK_TIME + 0.1, hold);
     expect(b.action).toBe('idle');
+    expect(sim.state.stones).toBe(1);
     expect(a.riteRest).toBeGreaterThan(RITE_REST - 1);
     run(sim, 0.1, idle);
     fell(b);
     Object.assign(b, { x: a.x + 0.8, y: a.y });
-    run(sim, RITE_TIME + 0.2, hold);
+    sim.state.stones = 0;
+    run(sim, QUICK_TIME + 0.1, hold);
     expect(b.action).toBe('dead');
+    run(sim, RAISE_TIME, hold);
+    expect(b.action).toBe('idle');
   });
 
-  it('is not the paladin\'s without having bought it', () => {
+  it('is slow for a paladin without the rite', () => {
     const { sim, b } = ready('paladin');
-    run(sim, RITE_TIME + 0.2, hold);
+    sim.state.stones = 0;
+    run(sim, QUICK_TIME + 0.2, hold);
     expect(b.action).toBe('dead');
+  });
+});
+
+describe("a paladin's Lay on hands", () => {
+  const tiers = SKILL_TIERS.paladin.find((b) => b[2][0] === 'p_hands')!;
+  const paladin = (miracle: boolean) => {
+    const learned: SkillId[] = [tiers[0][0], tiers[1][0], 'p_hands', tiers[3][0], ...(miracle ? ['p_miracle' as const] : [])];
+    const s = arena({ classId: 'paladin', xp: 1e9, skills: { learned, ability: 'p_hands' }, still: true });
+    s.sim.setParty(3);
+    const near = Object.assign(s.sim.addPlayer('p2'), { x: 20, y: 13, hp: 0, action: 'dead' as const });
+    const other = Object.assign(s.sim.addPlayer('p3'), { x: 17, y: 15, hp: 0, action: 'dead' as const });
+    const far = Object.assign(s.sim.addPlayer('p4'), { x: 28, y: 6, hp: 0, action: 'dead' as const });
+    return { s, near, other, far };
+  };
+
+  it('raises every fallen ally in reach at once, needing no stone and no hold', () => {
+    const { s, near, other, far } = paladin(false);
+    s.sim.state.stones = 0;
+    expect(s.me.hp).toBe(s.me.maxHp);
+    const events = s.press({ ability: true }, 0.6);
+    expect([near.action, other.action, far.action]).toEqual(['idle', 'idle', 'dead']);
+    expect(only(events, 'raised').map((e) => e.actorId).sort()).toEqual([near.id, other.id].sort());
+    expect(near.hp).toBe(Math.round(near.maxHp * 0.35));
+  });
+
+  it('brings them up stronger with Miracle', () => {
+    const { s, near, other } = paladin(true);
+    s.press({ ability: true }, 0.6);
+    expect(near.hp).toBe(Math.round(near.maxHp * 0.6));
+    expect(other.hp).toBe(Math.round(other.maxHp * 0.6));
   });
 });

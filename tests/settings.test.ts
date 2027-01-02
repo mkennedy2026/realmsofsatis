@@ -59,7 +59,8 @@ describe('key bindings', () => {
 describe('settings', () => {
   it('fall back to something sensible', () => {
     const fresh = readSettings({});
-    expect([fresh.volume, fresh.music, fresh.difficulty, fresh.classId]).toEqual([0.8, 0.7, 'knight', 'knight']);
+    expect([fresh.volume, fresh.music, fresh.difficulty, fresh.classId]).toEqual([0.8, 0.7, 'squire', 'knight']);
+    expect(readSettings({ difficulty: 'page' }).difficulty).toBe('page');
     // The camera starts further back than the test room did, and remembers where you put it.
     expect(fresh.fov).toBe(0.5);
     expect(readSettings({ fov: 1 })).toMatchObject({ fov: 1 });
